@@ -59,6 +59,14 @@ const STANDARD_EVENT_TYPES: ReadonlySet<string> = new Set([
   'automation.failed',
 ]);
 
+/**
+ * Internal value for the native select's display-only "current multiple
+ * filter" option. It is never sent to the controller: the change handler
+ * ignores it, and choosing the All option (empty value) clears the filter in
+ * one action. Keeping it internal avoids a new public dictionary key or type.
+ */
+const MULTIPLE_FILTER_VALUE = '\u0000timeline-multiple-filters\u0000';
+
 export type TimelineDisplaySettings = {
   readonly locale: string;
   readonly timeZone: string;
@@ -296,6 +304,11 @@ export class TimelineView {
     });
     this.filterSelect.addEventListener('change', () => {
       const value = this.filterSelect.value;
+      if (value === MULTIPLE_FILTER_VALUE) {
+        // The synthetic option only reflects the current multi-type filter.
+        // It has no target state of its own.
+        return;
+      }
       const active = this.controller?.getState().filter.eventTypes ?? [];
       const next = value ? [value] : [];
       if (
@@ -488,6 +501,19 @@ export class TimelineView {
     ].join('\u0000');
     if (contextKey !== this.contextKey) {
       this.contextKey = contextKey;
+      // A new scope/viewer/access generation is a boundary: the previous live
+      // announcement and its duplicate-suppression key belong to the old
+      // generation. Clear both so stale copy is not left in the polite region
+      // and an identical-count ready state in the new generation still
+      // announces. Ordinary same-generation loading keeps its previous text
+      // (buildTimelineStatus returns announce:null there).
+      //
+      // Clear before row teardown: a renderer `destroy()` is host code and may
+      // synchronously re-enter the controller. A nested render then owns the
+      // newer announcement, and this outer render returns below without
+      // erasing it.
+      this.lastAnnounceKey = null;
+      this.announcer.textContent = '';
       this.resetRows();
       if (serial !== this.renderSerial) {
         return;
@@ -542,6 +568,13 @@ export class TimelineView {
       return;
     }
     this.restoreFocus(previousFocus, focusInside);
+    // focus() is synchronous host-observable behavior: a `focusin` listener may
+    // have re-entered the controller (context/access switch, refresh, destroy).
+    // A nested render then owns the DOM; do not repaint this superseded state's
+    // filter, controls, busy flag, or status over it.
+    if (this.destroyed || serial !== this.renderSerial) {
+      return;
+    }
 
     this.renderFilter(state);
     this.renderControls(state);
@@ -565,13 +598,33 @@ export class TimelineView {
   private renderFilter(state: TimelineControllerState): void {
     const t = this.translate;
     const types = [...this.knownTypes].sort();
-    const signature = `${t('timeline.filterAll')}\u0000${types.join('\u0000')}`;
+    const active = state.filter.eventTypes ?? [];
+    const multiple = active.length > 1;
+    // The option set depends on the active filter as well: with two or more
+    // active types the native select needs a display-only current-state option,
+    // otherwise it would show "All types" while the provider is filtered.
+    const signature = [
+      t('timeline.filterAll'),
+      types.join('\u0000'),
+      multiple ? active.join('\u0000') : '',
+    ].join('\u0000');
     if (signature !== this.filterSignature) {
       this.filterSignature = signature;
       const all = createElement('option', undefined, t('timeline.filterAll'));
       all.value = '';
       all.setAttribute('data-all', '');
       const options: HTMLOptionElement[] = [all];
+      if (multiple) {
+        const current = createElement(
+          'option',
+          undefined,
+          active.map((type) => this.eventTypeLabel(type)).join(', '),
+        );
+        current.value = MULTIPLE_FILTER_VALUE;
+        current.setAttribute('data-multiple', '');
+        current.disabled = true;
+        options.push(current);
+      }
       for (const type of types) {
         const option = createElement(
           'option',
@@ -583,8 +636,11 @@ export class TimelineView {
       }
       this.filterSelect.replaceChildren(...options);
     }
-    const active = state.filter.eventTypes ?? [];
-    this.filterSelect.value = active.length === 1 ? (active[0] ?? '') : '';
+    if (multiple) {
+      this.filterSelect.value = MULTIPLE_FILTER_VALUE;
+    } else {
+      this.filterSelect.value = active.length === 1 ? (active[0] ?? '') : '';
+    }
     this.filterSelect.disabled = this.controller === null;
   }
 
@@ -1093,9 +1149,17 @@ export class TimelineView {
     if (this.destroyed) {
       return;
     }
+    const contextKey = this.contextKey;
     const scope = scopeDetail(entry.scope);
     const detail = Object.freeze({ scope, entryId: entry.id });
     this.dispatch('timeline-entry-open', detail);
+    // The DOM event is synchronous host code. A listener may have destroyed the
+    // view or switched scope/viewer/access. The entry belongs to the previous
+    // boundary, so its host callback must not run; an ordinary same-generation
+    // refresh or display change keeps this context key and still routes.
+    if (this.destroyed || this.contextKey !== contextKey) {
+      return;
+    }
     const handler = this.settings.onOpenEntry;
     if (handler) {
       try {

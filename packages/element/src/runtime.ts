@@ -128,6 +128,12 @@ export class TimelineRuntime {
   private unsubscribe: (() => void) | null = null;
   private rendererRegistry: TimelineRuntimeConfig['renderers'] = undefined;
   private rendererSnapshot: ReadonlyMap<string, EntryRenderer> = new Map();
+  /**
+   * Stable fallback for an omitted dictionary. `config.dictionary ?? {}` used
+   * to allocate a new object on every `setConfig` call, so every theme or
+   * readonly change looked like a dictionary change and remounted all rows.
+   */
+  private readonly fallbackDictionary: TimelineDictionary = Object.freeze({});
   private lastErrorKey: string | null = null;
   private destroyed = false;
   private started = false;
@@ -439,7 +445,8 @@ export class TimelineRuntime {
   }
 
   private buildSettings(config: TimelineRuntimeConfig): TimelineDisplaySettings {
-    const dictionary: TimelineDictionary = config.dictionary ?? {};
+    const dictionary: TimelineDictionary =
+      config.dictionary ?? this.fallbackDictionary;
     // Reuse the renderer snapshot while the host keeps the same registry object.
     // Otherwise every theme/readonly attribute change would remount every row.
     if (config.renderers !== this.rendererRegistry) {

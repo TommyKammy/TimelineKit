@@ -21,6 +21,7 @@
 
 import type {
   TimelineContext,
+  TimelineController,
   TimelineSubmissionScheduler,
 } from '@timelinekit/core/controller';
 import type {
@@ -28,6 +29,7 @@ import type {
   TimelineDictionary,
   TimelineElementConfig,
   TimelineOpenEntryHandler,
+  TimelineSubmissionHandle,
   TimelineTheme,
 } from './contract.js';
 import type { TimelineRuntimeConfig } from './runtime-config.js';
@@ -69,9 +71,18 @@ export function createTimelineElementClass(): CustomElementConstructor {
     #shadow: ShadowRoot;
     #config: TimelineRuntimeConfig = {};
     #runtime: TimelineRuntime | null = null;
+    #submissionHandle: TimelineSubmissionHandle | null = null;
+    #handleController: TimelineController | null = null;
     #connected = false;
     #started = false;
     #destroyed = false;
+    /**
+     * Coalesces the "required settings are complete" check into one microtask.
+     * `#startToken` owns the pending task: disconnect/destroy advance it so a
+     * stale microtask cannot start a later connection.
+     */
+    #startScheduled = false;
+    #startToken = 0;
 
     constructor() {
       super();
@@ -105,6 +116,7 @@ export function createTimelineElementClass(): CustomElementConstructor {
       } else {
         this.#config.provider = value;
       }
+      this.#scheduleStart();
     }
 
     get context(): TimelineRuntimeConfig['context'] {
@@ -120,6 +132,7 @@ export function createTimelineElementClass(): CustomElementConstructor {
           this.#runtime.setContext(value);
         }
       }
+      this.#scheduleStart();
     }
 
     get createSubmissionId(): TimelineRuntimeConfig['createSubmissionId'] {
@@ -135,6 +148,7 @@ export function createTimelineElementClass(): CustomElementConstructor {
       } else {
         this.#config.createSubmissionId = value;
       }
+      this.#scheduleStart();
     }
 
     get filter(): TimelineRuntimeConfig['filter'] {
@@ -319,6 +333,38 @@ export function createTimelineElementClass(): CustomElementConstructor {
       this.toggleAttribute('readonly', value === true);
     }
 
+    /**
+     * Posting-only view over this connection's controller. It delegates with
+     * the real controller receiver instead of casting the controller down, so
+     * the handle stays usable when a method is called detached and cannot be
+     * extended with teardown or paging operations. Identity is stable for one
+     * controller; reconnecting creates a new controller and a new handle.
+     */
+    get submissionController(): TimelineSubmissionHandle | null {
+      const controller = this.#runtime?.getController() ?? null;
+      if (controller === null) {
+        this.#handleController = null;
+        this.#submissionHandle = null;
+        return null;
+      }
+      if (
+        this.#handleController === controller &&
+        this.#submissionHandle !== null
+      ) {
+        return this.#submissionHandle;
+      }
+      const handle: TimelineSubmissionHandle = Object.freeze({
+        getState: () => controller.getState(),
+        subscribe: (listener) => controller.subscribe(listener),
+        submit: (input) => controller.submit(input),
+        resolveSubmission: () => controller.resolveSubmission(),
+        retrySubmission: () => controller.retrySubmission(),
+      });
+      this.#handleController = controller;
+      this.#submissionHandle = handle;
+      return handle;
+    }
+
     configure(config: TimelineElementConfig): void {
       if (this.#destroyed) {
         throw new Error('This timeline element has been destroyed.');
@@ -357,6 +403,7 @@ export function createTimelineElementClass(): CustomElementConstructor {
       } else {
         this.#runtime.setConfig(this.#effectiveConfig());
       }
+      this.#scheduleStart();
     }
 
     refresh(): void {
@@ -370,8 +417,11 @@ export function createTimelineElementClass(): CustomElementConstructor {
       this.#destroyed = true;
       this.#connected = false;
       this.#started = false;
+      this.#cancelScheduledStart();
       this.#runtime?.destroy();
       this.#runtime = null;
+      this.#submissionHandle = null;
+      this.#handleController = null;
       this.#shadow.replaceChildren();
     }
 
@@ -390,8 +440,18 @@ export function createTimelineElementClass(): CustomElementConstructor {
       }
       this.#connected = false;
       this.#started = false;
-      this.#runtime?.destroy();
+      this.#cancelScheduledStart();
+      // Detach the element's connection fields BEFORE the controller teardown.
+      // `controller.destroy()` synchronously calls the host's
+      // `onSubmissionDetached`, and a host that re-appends the element from that
+      // callback must get a new runtime and one new initial fetch, not the
+      // destroyed runtime still stored here. The captured old runtime keeps
+      // owning only its own view/style cleanup.
+      const runtime = this.#runtime;
       this.#runtime = null;
+      this.#submissionHandle = null;
+      this.#handleController = null;
+      runtime?.destroy();
     }
 
     attributeChangedCallback(
@@ -452,6 +512,59 @@ export function createTimelineElementClass(): CustomElementConstructor {
       if (runtime.start()) {
         this.#started = true;
       }
+    }
+
+    /**
+     * A required setting was assigned on a connected, not-yet-started element.
+     * Coalesce the completion check into one microtask so settings assigned in
+     * the same synchronous block (pageSize, renderers, ...) belong to the one
+     * initial fetch. Connection and `configure()` keep their synchronous start.
+     *
+     * The token owns the pending microtask. Disconnect and destroy cancel it, so
+     * a stale task never starts a later connection.
+     */
+    #scheduleStart(): void {
+      if (this.#destroyed || !this.#connected || this.#timelineStarted()) {
+        return;
+      }
+      if (!this.#requiredConfigPresent() || this.#startScheduled) {
+        return;
+      }
+      this.#startScheduled = true;
+      const token = (this.#startToken += 1);
+      queueMicrotask(() => {
+        if (token !== this.#startToken) {
+          return;
+        }
+        this.#startScheduled = false;
+        if (this.#destroyed || !this.#connected || this.#timelineStarted()) {
+          return;
+        }
+        if (!this.#requiredConfigPresent()) {
+          return;
+        }
+        try {
+          this.#startIfReady();
+        } catch {
+          // A property assignment must not create a new unhandled exception
+          // from a deferred lifecycle step. `runtime.start()` reports a normal
+          // configuration problem through the shell; an unexpected view error
+          // leaves the element unstarted, and a later setting retries.
+        }
+      });
+    }
+
+    #cancelScheduledStart(): void {
+      this.#startScheduled = false;
+      this.#startToken += 1;
+    }
+
+    #requiredConfigPresent(): boolean {
+      return (
+        this.#config.provider !== undefined &&
+        this.#config.context !== undefined &&
+        this.#config.createSubmissionId !== undefined
+      );
     }
 
     #applyDisplay(): void {

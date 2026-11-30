@@ -191,10 +191,47 @@ export type TimelineCustomEvent<K extends TimelineDomEventName> = CustomEvent<
 >;
 
 /**
+ * Posting-only view of the connection's own controller.
+ *
+ * It exists so a host composer in the `composer` slot can submit through the
+ * same controller, and therefore the same draft/result state machine, as the
+ * standard composer. The surface is deliberately five operations: read state,
+ * subscribe, submit, resolve, and retry. Teardown, paging, scope changes, and
+ * access invalidation stay with the element.
+ *
+ * This is a responsibility limit, not a security sandbox: the wrapper delegates
+ * to the element's real controller. The wrapper is frozen and calls each
+ * operation with the controller receiver, so a detached method still works.
+ * One connection returns the same handle object for the same controller;
+ * `null` means the element is disconnected, unstarted, unconfigured, or
+ * permanently destroyed. A scope/viewer change through the same connection
+ * updates the same controller in place, so the same handle reports and posts
+ * against the latest context. Only a handle captured before an earlier
+ * disconnect stays bound to that earlier (destroyed) controller; it never
+ * follows a later connection.
+ */
+export type TimelineSubmissionHandle = Readonly<
+  Pick<
+    TimelineController,
+    | 'getState'
+    | 'subscribe'
+    | 'submit'
+    | 'resolveSubmission'
+    | 'retrySubmission'
+  >
+>;
+
+/**
  * Element handle. `configure()` starts the first fetch only after all required
  * settings exist; later scope/viewer changes use `setContext()`. Display-only
  * attributes (`theme`, `locale`, `time-zone`, `readonly`) re-render without a
  * fetch.
+ *
+ * Settings assigned individually after connection are coalesced: once the
+ * element is connected and `provider`, `context`, and `createSubmissionId`
+ * are all present, it starts one initial fetch on a microtask, so settings
+ * assigned in the same synchronous block (for example `pageSize` or
+ * `renderers`) are part of that first fetch.
  */
 export type TimelineKitElement = HTMLElement & {
   provider: TimelineProvider | undefined;
@@ -216,6 +253,12 @@ export type TimelineKitElement = HTMLElement & {
   locale: string;
   timeZone: string;
   readonly: boolean;
+  /**
+   * Posting-only controller view for this connection, or `null` while the
+   * element is disconnected, unstarted, or destroyed. Identity is stable while
+   * the same controller is connected; reconnecting yields a new handle.
+   */
+  readonly submissionController: TimelineSubmissionHandle | null;
   configure(config: TimelineElementConfig): void;
   setContext(context: TimelineContext): void;
   refresh(): void;

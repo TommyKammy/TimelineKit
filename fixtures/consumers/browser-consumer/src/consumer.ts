@@ -19,8 +19,121 @@ import type {
   TimelineEntry,
   TimelinePage,
 } from '@timelinekit/core';
-import type { TimelineKitElement } from '@timelinekit/element';
-import type { TimelineProvider } from '@timelinekit/core/controller';
+import type {
+  TimelineInstance,
+  TimelineKitElement,
+  TimelineSubmissionHandle,
+} from '@timelinekit/element';
+import type {
+  TimelineController,
+  TimelineProvider,
+} from '@timelinekit/core/controller';
+
+// ---------------------------------------------------------------------------
+// Compile-time contract for the posting surface. These declarations have no
+// runtime cost; `--noEmit` fails if the published types drift.
+// ---------------------------------------------------------------------------
+
+type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+type Expect<T extends true> = T;
+type HasKey<T, K extends PropertyKey> = K extends keyof T ? true : false;
+type ApprovedHandleOperation =
+  | 'getState'
+  | 'subscribe'
+  | 'submit'
+  | 'resolveSubmission'
+  | 'retrySubmission';
+
+/** The posting surface is exactly the approved five operations. */
+export type ConsumerHandleHasExactlyFiveOperations = Expect<
+  Equal<keyof TimelineSubmissionHandle, ApprovedHandleOperation>
+>;
+
+/** Teardown, paging, scope, filter, and invalidation stay with the element. */
+export type ConsumerHandleHasNoDestroy = Expect<
+  Equal<HasKey<TimelineSubmissionHandle, 'destroy'>, false>
+>;
+export type ConsumerHandleHasNoRefresh = Expect<
+  Equal<HasKey<TimelineSubmissionHandle, 'refresh'>, false>
+>;
+export type ConsumerHandleHasNoLoadMore = Expect<
+  Equal<HasKey<TimelineSubmissionHandle, 'loadMore'>, false>
+>;
+export type ConsumerHandleHasNoSetContext = Expect<
+  Equal<HasKey<TimelineSubmissionHandle, 'setContext'>, false>
+>;
+export type ConsumerHandleHasNoSetFilter = Expect<
+  Equal<HasKey<TimelineSubmissionHandle, 'setFilter'>, false>
+>;
+export type ConsumerHandleHasNoInvalidate = Expect<
+  Equal<HasKey<TimelineSubmissionHandle, 'invalidate'>, false>
+>;
+export type ConsumerHandleHasNoControllerProperty = Expect<
+  Equal<HasKey<TimelineSubmissionHandle, 'controller'>, false>
+>;
+
+/** Each operation keeps the controller's own type. */
+export type ConsumerHandleKeepsControllerOperationTypes = Expect<
+  [
+    Equal<TimelineSubmissionHandle['getState'], TimelineController['getState']>,
+    Equal<
+      TimelineSubmissionHandle['subscribe'],
+      TimelineController['subscribe']
+    >,
+    Equal<TimelineSubmissionHandle['submit'], TimelineController['submit']>,
+    Equal<
+      TimelineSubmissionHandle['resolveSubmission'],
+      TimelineController['resolveSubmission']
+    >,
+    Equal<
+      TimelineSubmissionHandle['retrySubmission'],
+      TimelineController['retrySubmission']
+    >,
+  ] extends [true, true, true, true, true]
+    ? true
+    : false
+>;
+
+/** The element getter is nullable; the functional API keeps the full controller. */
+export type ConsumerElementHandleIsNullable = Expect<
+  Equal<
+    TimelineKitElement['submissionController'],
+    TimelineSubmissionHandle | null
+  >
+>;
+export type ConsumerFunctionalControllerIsComplete = Expect<
+  Equal<TimelineInstance['controller'], TimelineController>
+>;
+
+/**
+ * Compile-only proof that the published handle is read-only and cannot be
+ * widened. The function is exported so `--noEmit` checks it; it is never called.
+ */
+export function consumerRejectsPostingHandleMutations(
+  handle: TimelineSubmissionHandle,
+): void {
+  // @ts-expect-error the posting handle is read-only.
+  handle.submit = async () => undefined;
+  // @ts-expect-error the posting handle is read-only.
+  handle.getState = () => {
+    throw new Error('unreachable');
+  };
+  // @ts-expect-error teardown is not part of the posting surface.
+  handle.destroy();
+  // @ts-expect-error refresh is not part of the posting surface.
+  handle.refresh();
+  // @ts-expect-error paging is not part of the posting surface.
+  handle.loadMore();
+  // @ts-expect-error scope changes are not part of the posting surface.
+  handle.setContext({
+    scope: { tenantId: 't', subject: { type: 'x', id: 'y' } },
+    viewerKey: 'v',
+  });
+  // @ts-expect-error filter changes are not part of the posting surface.
+  handle.setFilter({});
+  // @ts-expect-error access invalidation is not part of the posting surface.
+  handle.invalidate({ reason: 'access' });
+}
 
 type ConsumerResult = {
   ok: boolean;
@@ -227,6 +340,12 @@ async function main(): Promise<void> {
   const element = document.createElement(
     TIMELINE_ELEMENT_TAG,
   ) as TimelineKitElement;
+  const disconnectedHandle: TimelineSubmissionHandle | null =
+    element.submissionController;
+  assert(
+    disconnectedHandle === null,
+    'the posting handle is null while the element is disconnected',
+  );
   element.provider = provider;
   element.context = { scope, viewerKey: 'viewer-browser-element' };
   element.createSubmissionId = () => 'submission-browser-element-1';
@@ -242,6 +361,72 @@ async function main(): Promise<void> {
     'the explicitly defined custom element to render',
   );
   result.customElementRendered = true;
+
+  // The public posting surface: one frozen, five-operation wrapper over the
+  // connection's real controller.
+  const handle = element.submissionController;
+  assert(handle !== null, 'the posting handle exists after the initial fetch');
+  assert(Object.isFrozen(handle), 'the posting handle is frozen');
+  assert(
+    Object.keys(handle).sort().join(',') ===
+      ['getState', 'resolveSubmission', 'retrySubmission', 'submit', 'subscribe']
+        .sort()
+        .join(','),
+    'the posting handle exposes exactly the five approved operations',
+  );
+  assert(
+    element.submissionController === handle,
+    'the posting handle identity is stable for the connection',
+  );
+
+  // A detached method call must still reach the real controller.
+  const detachedGetState = handle.getState;
+  const handleState = detachedGetState();
+  assert(
+    handleState.phase === 'ready' &&
+      handleState.context.viewerKey === 'viewer-browser-element',
+    'a detached getState reads the connected controller state',
+  );
+
+  // Record only; the assertion below runs outside the callback. Reset after
+  // subscribing so only notifications caused by the explicit refresh count.
+  const handlePhases: string[] = [];
+  const unsubscribeHandle = handle.subscribe((next) => {
+    handlePhases.push(next.phase);
+  });
+  handlePhases.length = 0;
+  element.refresh();
+  await waitFor(
+    () => {
+      const loadingIndex = handlePhases.indexOf('loading');
+      return (
+        loadingIndex >= 0 &&
+        handlePhases.indexOf('ready', loadingIndex + 1) > loadingIndex
+      );
+    },
+    'the posting handle subscription to forward the refresh loading and ready states',
+  );
+  unsubscribeHandle();
+  const loadingIndex = handlePhases.indexOf('loading');
+  assert(
+    loadingIndex >= 0 &&
+      handlePhases.indexOf('ready', loadingIndex + 1) > loadingIndex,
+    'handle.subscribe forwards the refresh loading state and the following ready state',
+  );
+
+  element.remove();
+  await waitFor(
+    () => element.submissionController === null,
+    'the posting handle to be null after disconnect',
+  );
+  assert(
+    element.submissionController === null,
+    'the posting handle is null after disconnect',
+  );
+  assert(
+    handle.getState().phase === 'destroyed',
+    'the captured posting handle reports the destroyed controller',
+  );
 
   result.ok = true;
 }

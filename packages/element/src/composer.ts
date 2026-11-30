@@ -116,6 +116,7 @@ export class TimelineComposer {
   private hideUntilCapabilities = true;
   private audienceKey = '';
   private readonly audienceInputs = new Map<Audience, HTMLInputElement>();
+  private readonly audienceTexts = new Map<Audience, HTMLSpanElement>();
   private readonly idPrefix: string;
   private readonly radioName: string;
   private resolveCooldownUntil = 0;
@@ -428,6 +429,14 @@ export class TimelineComposer {
     this.updateCount(this.maxBytesForState());
   }
 
+  private audienceLabel(audience: Audience): string {
+    return this.translate(
+      audience === 'internal'
+        ? 'timeline.composer.audience.internal'
+        : 'timeline.composer.audience.participants',
+    );
+  }
+
   private updateAudienceCopy(): void {
     const t = this.translate;
     const internal = this.activeAudience === 'internal';
@@ -437,11 +446,7 @@ export class TimelineComposer {
         : 'timeline.composer.audienceHint.participants',
     );
     this.audienceStatic.textContent = t('timeline.composer.audienceStatic', {
-      audience: t(
-        internal
-          ? 'timeline.composer.audience.internal'
-          : 'timeline.composer.audience.participants',
-      ),
+      audience: this.audienceLabel(this.activeAudience),
     });
   }
 
@@ -466,6 +471,7 @@ export class TimelineComposer {
     if (key !== this.audienceKey) {
       this.audienceKey = key;
       this.audienceInputs.clear();
+      this.audienceTexts.clear();
       const buttons: HTMLElement[] = [];
       const showRadios = allowed.length > 1;
       for (const audience of showRadios ? allowed : []) {
@@ -481,13 +487,10 @@ export class TimelineComposer {
           }
         });
         const text = document.createElement('span');
-        text.textContent = this.translate(
-          audience === 'internal'
-            ? 'timeline.composer.audience.internal'
-            : 'timeline.composer.audience.participants',
-        );
+        text.textContent = this.audienceLabel(audience);
         label.append(input, text);
         this.audienceInputs.set(audience, input);
+        this.audienceTexts.set(audience, text);
         buttons.push(label);
       }
       this.audienceOptions.replaceChildren(...buttons);
@@ -496,6 +499,16 @@ export class TimelineComposer {
     for (const [audience, input] of this.audienceInputs) {
       input.checked = audience === this.activeAudience;
       input.disabled = locked;
+      // The option structure only changes when the capability list changes, but
+      // a dictionary change must retranslate the existing radio labels without
+      // replacing the inputs (checked, focus, and drafts stay intact).
+      const text = this.audienceTexts.get(audience);
+      if (text) {
+        const label = this.audienceLabel(audience);
+        if (text.textContent !== label) {
+          text.textContent = label;
+        }
+      }
     }
     this.form.classList.toggle('is-internal', this.activeAudience === 'internal');
     this.updateAudienceCopy();
@@ -890,6 +903,10 @@ export class TimelineComposer {
     this.lastDraftSignature = '';
     this.lastCommittedSubmissionId = null;
     this.lastAnnounceKey = '';
+    // A pending announcement belongs to the discarded scope/audience. Left in
+    // place it would be taken by the next view render and announced as if it
+    // described the new generation.
+    this.announcement = null;
   }
 
   private runSubmit(): void {
