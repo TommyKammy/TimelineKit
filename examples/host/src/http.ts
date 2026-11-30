@@ -33,6 +33,18 @@ type SessionLike = {
   token: string;
 };
 
+/**
+ * A syntactically malformed request (invalid request-target or invalid UTF-8
+ * body). These are transport-level 400s and have no handler-side effects; a
+ * semantic contract violation keeps its normal CONTRACT_INVALID status.
+ */
+class MalformedRequestError extends HostError {
+  constructor(detail: string) {
+    super('CONTRACT_INVALID', detail);
+    this.name = 'MalformedRequestError';
+  }
+}
+
 function isLoopback(hostname: string): boolean {
   return LOOPBACK_HOSTS.has(hostname);
 }
@@ -82,10 +94,12 @@ function sendJson(
 
 function sendError(response: ServerResponse, error: unknown): number {
   if (error instanceof HostError) {
-    sendJson(response, httpStatusFor(error.code), {
+    const status =
+      error instanceof MalformedRequestError ? 400 : httpStatusFor(error.code);
+    sendJson(response, status, {
       error: { code: error.code, message: messageForCode(error.code) },
     });
-    return httpStatusFor(error.code);
+    return status;
   }
   // Unknown failures are normalized without SQL text, stacks, or payloads.
   sendJson(response, 503, {
@@ -121,9 +135,23 @@ async function readJsonBody(
   if (total === 0) {
     throw new HostError('CONTRACT_INVALID', 'request body is required');
   }
+  let jsonText: string;
+  try {
+    // Buffer#toString('utf8') replaces invalid byte sequences with U+FFFD,
+    // which lets a malformed body still parse and commit. Decode fatally so an
+    // invalid UTF-8 request is rejected before any handler state change.
+    // ignoreBOM keeps an existing leading BOM in the text (so JSON.parse still
+    // rejects it) instead of silently stripping it.
+    jsonText = new TextDecoder('utf-8', {
+      fatal: true,
+      ignoreBOM: true,
+    }).decode(Buffer.concat(chunks));
+  } catch {
+    throw new MalformedRequestError('request body is not valid UTF-8');
+  }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+    parsed = JSON.parse(jsonText) as unknown;
   } catch {
     throw new HostError('CONTRACT_INVALID', 'request body is not JSON');
   }
@@ -484,18 +512,10 @@ export async function createReferenceHostServer(
     void (async () => {
       try {
         if (url === null) {
-          code = 'CONTRACT_INVALID';
-          status = 400;
-          sendJson(response, status, {
-            error: {
-              code: 'CONTRACT_INVALID',
-              message: messageForCode('CONTRACT_INVALID'),
-            },
-          });
-        } else {
-          await route(request, response, url);
-          status = response.statusCode;
+          throw new MalformedRequestError('request target is invalid');
         }
+        await route(request, response, url);
+        status = response.statusCode;
       } catch (error) {
         if (response.destroyed) {
           status = 499;

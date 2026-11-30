@@ -304,13 +304,17 @@ async function withDeadline(promise, ms, label) {
   }
 }
 
-/** Bounded close; records the reason instead of hanging cleanup. */
-async function closeResource(label, action) {
+/** Bounded close; records the reason in cleanup and the single error authority. */
+async function closeResource(label, action, errors = null) {
   try {
     await withDeadline(Promise.resolve().then(action), DEADLINES.cleanupMs, label);
     return 'closed';
   } catch (error) {
-    return `close failed: ${String(error)}`;
+    const message = `close failed: ${String(error)}`;
+    if (errors !== null) {
+      errors.push({ phase: 'cleanup', message: `${label}: ${message}` });
+    }
+    return message;
   }
 }
 
@@ -1348,10 +1352,6 @@ async function main() {
     }
 
     report.assertions = assertions.records;
-    report.errors = errors.concat(
-      consoleErrors.map((message) => ({ phase: 'console', message })),
-      pageErrors.map((message) => ({ phase: 'pageerror', message })),
-    );
     report.summary = {
       scenariosCompleted: SCENARIO_NAMES,
       assertionsTotal: assertions.records.length,
@@ -1363,16 +1363,16 @@ async function main() {
     errors.push({ phase: 'fatal', message: String(error), stack: error?.stack ?? null });
   } finally {
     if (page !== null) {
-      cleanup.page = await closeResource('page.close', () => page.close());
+      cleanup.page = await closeResource('page.close', () => page.close(), errors);
     }
     if (context !== null) {
-      cleanup.context = await closeResource('context.close', () => context.close());
+      cleanup.context = await closeResource('context.close', () => context.close(), errors);
     }
     if (browser !== null) {
-      cleanup.browser = await closeResource('browser.close', () => browser.close());
+      cleanup.browser = await closeResource('browser.close', () => browser.close(), errors);
     }
     if (server !== null) {
-      cleanup.viteServer = await closeResource('viteServer.close', () => server.close());
+      cleanup.viteServer = await closeResource('viteServer.close', () => server.close(), errors);
     }
     if (cleanup.cdp.startsWith('closed (pending)')) {
       cleanup.cdp = 'closed with page/context';
@@ -1382,6 +1382,14 @@ async function main() {
     }
     cleanup.durationMs = Date.now() - startedAt;
   }
+
+  // Finalize the single error authority only after every cleanup path has run:
+  // fatal errors from the catch, late console/pageerror events raised while the
+  // page/context/browser close, and normal errors all land in this one array.
+  report.errors = errors.concat(
+    consoleErrors.map((message) => ({ phase: 'console', message })),
+    pageErrors.map((message) => ({ phase: 'pageerror', message })),
+  );
 
   const failedAssertions = (report.assertions ?? []).filter((record) => !record.ok);
   if (!report.summary) {
@@ -1418,7 +1426,7 @@ async function main() {
 
   const ok =
     report.summary.assertionsFailed === 0 &&
-    errors.length === 0 &&
+    report.errors.length === 0 &&
     report.summary.scenariosCompleted.length === SCENARIO_NAMES.length;
   process.stdout.write(
     `measure:performance ${ok ? 'OK' : 'FAILED'} — ${report.summary.assertionsPassed}/${report.summary.assertionsTotal} assertions, JSON ${JSON_PATH}, MD ${MARKDOWN_PATH}\n`,
@@ -1428,7 +1436,7 @@ async function main() {
       process.stdout.write(`  assertion failed: ${failure.id} ${JSON.stringify(failure.detail)}\n`);
     }
   }
-  for (const error of errors) {
+  for (const error of report.errors) {
     process.stdout.write(`  error [${error.phase}]: ${error.message}\n`);
   }
   if (!ok) {

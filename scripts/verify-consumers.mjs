@@ -78,6 +78,7 @@ function sha256(buffer) {
 }
 
 const COMMAND_TIMEOUT_MS = 180_000;
+const CLEANUP_TIMEOUT_MS = 15_000;
 
 function run(command, args, options = {}) {
   const timeoutMs = options.timeout ?? COMMAND_TIMEOUT_MS;
@@ -448,20 +449,50 @@ function startStaticServer(directory) {
   };
 }
 
+/**
+ * Bounded close so one stuck resource cannot skip the resources acquired after it.
+ * The deadline only stops waiting; it does not kill a hung browser or engine.
+ */
+async function closeOwnedResource(label, close) {
+  let timer = null;
+  try {
+    await Promise.race([
+      Promise.resolve().then(close),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`${label} exceeded its ${CLEANUP_TIMEOUT_MS} ms cleanup deadline`));
+        }, CLEANUP_TIMEOUT_MS);
+      }),
+    ]);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error));
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 async function runBrowserConsumer(consumerDir) {
   const staticServer = startStaticServer(path.join(consumerDir, 'dist-browser'));
-  const baseUrl = await staticServer.listen();
   const consoleErrors = [];
   const pageErrors = [];
   const requestUrls = [];
-  const browser = await chromium.launch({ headless: true });
+  let baseUrl = null;
+  let browser = null;
+  let context = null;
+  let page = null;
+  let primaryError = null;
   try {
-    const context = await browser.newContext({
+    baseUrl = await staticServer.listen();
+    browser = await chromium.launch({ headless: true });
+    context = await browser.newContext({
       timezoneId: 'Asia/Tokyo',
       locale: 'ja-JP',
       viewport: { width: 960, height: 900 },
     });
-    const page = await context.newPage();
+    page = await context.newPage();
     page.on('console', (message) => {
       if (message.type() === 'error') {
         consoleErrors.push(message.text());
@@ -510,9 +541,43 @@ async function runBrowserConsumer(consumerDir) {
       result,
       sameOriginOnly: true,
     };
+  } catch (error) {
+    primaryError = error;
+    throw error;
   } finally {
-    await browser.close();
-    await staticServer.close();
+    const cleanupErrors = [];
+    if (page !== null) {
+      const error = await closeOwnedResource('page.close', () => page.close());
+      if (error !== null) {
+        cleanupErrors.push(error);
+      }
+    }
+    if (context !== null) {
+      const error = await closeOwnedResource('context.close', () => context.close());
+      if (error !== null) {
+        cleanupErrors.push(error);
+      }
+    }
+    if (browser !== null) {
+      const error = await closeOwnedResource('browser.close', () => browser.close());
+      if (error !== null) {
+        cleanupErrors.push(error);
+      }
+    }
+    const serverError = await closeOwnedResource('staticServer.close', () => staticServer.close());
+    if (serverError !== null) {
+      cleanupErrors.push(serverError);
+    }
+    if (cleanupErrors.length > 0) {
+      if (primaryError === null) {
+        throw cleanupErrors[0];
+      }
+      process.stderr.write(
+        `browser consumer cleanup failed after the primary error: ${cleanupErrors
+          .map((error) => error.message)
+          .join('; ')}\n`,
+      );
+    }
   }
 }
 

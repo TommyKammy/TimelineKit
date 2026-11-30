@@ -12,17 +12,17 @@
 
 | ID | 報告重大度 | 対象・問題 | 当方の状態 |
 |---|---|---|---|
-| H1 | P1 | 全ACL削除後の減権再付与でrevision/accessVersionが再利用され、旧cursorと取得済みinternalのController保持が失効しない | 修正済。独立RED/GREEN・管理者gate成功。先行コミット対象 |
-| H2 | P1 | malformed request-targetのURL parseがHTTP例外境界外でprocessを終了させる | 修正済。独立RED/GREEN・管理者gate成功。先行コミット対象 |
-| H3 | P2 | chunkごとのPromise.raceが同一pending abortPromiseへ反応を蓄積する | 再現・修正待ち |
-| H4 | P2 | HTTP投稿の不正UTF-8を置換して別本文としてcommitする | 再現・修正待ち |
-| H5 | P3 | 継続cursor発行でTTLを延長し、初回から15分の契約と一致しない | 再現・修正待ち |
-| V1 | P2 | 配列descriptor検査後の元要素再読で、Proxyが差し替えたgetterを実行する | 再現・修正方針準備中 |
-| V2 | P3 | 配列own key `4294967295`をindexとして誤認し、値を捨てて受理する | 再現・修正方針準備中 |
-| V3 | P3 | discriminator等を数えずJSON node上限10,000を超えるEntryを受理する | 再現・修正方針準備中 |
-| V4 | P3 | structured dataのobject keyにあるlone surrogateを受理する | 再現・修正方針準備中 |
-| R1 | P2 | consumerのChromium launch失敗で、try外で起動したHTTP serverを回収できない | 再現・修正方針準備中 |
-| R2 | P2 | performance report.errorsと合否参照配列が別で、browser errorを記録しても成功終了する | 再現・修正方針準備中 |
+| H1 | P1 | 全ACL削除後の減権再付与でrevision/accessVersionが再利用され、旧cursorと取得済みinternalのController保持が失効しない | 修正済。独立RED/GREEN・管理者gate成功。`129bb56`で先行コミット済 |
+| H2 | P1 | malformed request-targetのURL parseがHTTP例外境界外でprocessを終了させる | 修正済。独立RED/GREEN・管理者gate成功。`129bb56`で先行コミット済 |
+| H3 | P2 | chunkごとのPromise.raceが同一pending abortPromiseへ反応を蓄積する | 修正済。独立回帰・管理者verify成功。browser等の最終gate待ち |
+| H4 | P2 | HTTP投稿の不正UTF-8を置換して別本文としてcommitする | 修正済。独立回帰・管理者verify成功。browser等の最終gate待ち |
+| H5 | P3 | 継続cursor発行でTTLを延長し、初回から15分の契約と一致しない | 修正済。独立回帰・管理者verify成功。browser等の最終gate待ち |
+| V1 | P2 | 配列descriptor検査後の元要素再読で、Proxyが差し替えたgetterを実行する | 修正済。管理者verify・両Node回帰成功。最終gate待ち |
+| V2 | P3 | 配列own key `4294967295`をindexとして誤認し、値を捨てて受理する | 修正済。管理者verify・両Node回帰成功。最終gate待ち |
+| V3 | P3 | discriminator等を数えずJSON node上限10,000を超えるEntryを受理する | 修正済。管理者verify・両Node回帰成功。最終gate待ち |
+| V4 | P3 | structured dataのobject keyにあるlone surrogateを受理する | 修正済。管理者verify・両Node回帰成功。最終gate待ち |
+| R1 | P2 | consumerのChromium launch失敗で、try外で起動したHTTP serverを回収できない | 修正済。管理者verify・両Node回帰成功。最終gate待ち |
+| R2 | P2 | performance report.errorsと合否参照配列が別で、browser errorを記録しても成功終了する | 修正済。管理者verify・両Node回帰成功。最終gate待ち |
 
 影響の限定:
 
@@ -44,7 +44,7 @@
 
 ### H1/H2のRED（Flash独立担当）
 
-- `test/review-host-independent.test.ts` の新規3 tests。基点の製品source未変更状態で、Node26.13.0および24.22.2の両方で同じ3失敗を確認したとの独立報告を受領。24.22.3で当方が再実行したという意味ではない。
+- [独立P1テスト](../test/review-host-independent.test.ts)の新規3 tests。基点の製品source未変更状態で、Node26.13.0および24.22.2の両方で同じ3失敗を確認したとの独立報告を受領。24.22.3で当方が再実行したという意味ではない。
 - H1 host：internalを含むlimit=1の初回ページのAVと、全grant撤回→participantsのみ再付与後のfresh AVが完全一致。旧cursorが受理される。H1 Controller：ACL切替間にclient要求をせず、次のloadMore後も公開stateに旧internalが残る。
 - H2：port0の自所有子serverへraw TCPで `GET http://[ HTTP/1.1` を送ると応答せずexit1。未捕捉 `TypeError: Invalid URL` はHTTP request listenerのtry外で発生。test workerは生存、子processは所有finalizerで回収。
 - 管理者は対応コードと独立テストの公開host/Controller利用を実読した。
@@ -76,4 +76,42 @@ git diff --check
 
 限定: Node24.22.3での当方再実行ではない。legacy試験は既存DBのcursor namespaceを再現して拒否を確認するもので、旧バイナリ全体のupgrade演習ではない。再起動持続性は実装側回帰で確認し、独立側は同一processの失効・再付与を確認した。H2のmalformed target全種類や本番可用性を網羅したとはしない。
 
-H1/H2を先行承認し追加ローカルコミットへ含める。全体build/verify/browser/integration/tarball/bundle/性能は残るP2/P3修正後の最終ゲートであり、この時点では再実行していない。
+H1/H2を先行承認し `129bb56` で追加ローカルコミットした。この先行コミット時点では全体build/verify/browser/integration/tarball/bundle/性能を再実行していない。
+
+### Phase2（H3〜H5、V1〜V4、R1/R2）
+
+実装とRED/GREEN:
+
+- H3：共有未解決abort Promiseへのchunkごとのraceを除去し、同時に1つだけのpending-read reject slotを設置。管理者レビューで同期abort時の設置順、duck readerのnull戻りによる永久pendingを差戻しし、専用回帰で補強した。同期throw、事前abort、native/duckのnever-settling cancelも検証。
+- H3の独立対比はclosed Pageとしてvalidatorを通るJSON＋末尾whitespaceを1 byteずつ読む。旧版は4,326 chunksにrace 4,327回、修正後0。これは呼出数と機構除去の証拠であってheap定量・OOM・恒久leak解消の証明ではない。abort時の未解決readへの反応1本が残る可能性はあり、任意の非協力的streamの強制終了は保証しない。
+- H4：JSON.parse前にfatal UTF-8 decodeし、invalid byteは400。raw TCPの分割invalid入力でentry/submission/outboxすべて変更0。正常U+FFFD・日本語・分割emojiは本文を保持してcommit。先頭BOMや意味的DTO違反は従来の422のまま。
+- H5：継続cursorが保存済みexpires_atを継承。初回から15分で失効し、新規first pageだけが独立期限を開始する。旧版が既に延長した保存期限から元の初回時刻は復元できないため、その期限は維持されるが追加延長しない。時計後退に対する実時間TTL保証は追加していない。
+- V1/V2：lengthと要素のdata descriptorをsnapshot化し、元配列の[[Get]]を再実行しない。indexは0〜2^32−2かつsnapshot length未満。Proxyのintrospection trap自体の実行は不可避という限界を維持。
+- V3/V4：Entryのroot/value/container/tagを各1回数え、独立counterで10,000受理、10,001/10,007をLIMIT拒否。structured dataのkeyもlone surrogateを拒否し、正常pair/多言語keyは維持。公開API/Schema/LIMITSは不変。
+- V1〜V4は独立担当が `129bb56` の隔離snapshotで両Nodeとも4/4 RED、同じ独立fixtureで4/4 GREEN。実装側も13ケースを追加。
+- R1：listen/launchをtry内へ移し、page/context/browser/serverを独立に有限closeする。途中cleanup失敗が次の回収を飛ばさず、主処理成功でもcleanup失敗はrunner失敗。15秒deadlineは待機を止めるものでhung engineをkillする保証ではない。
+- R2：cleanup後にreport.errorsを確定し、JSON/MD/verdict/stdoutのauthorityを統一。console/pageerror、late console、fatal前consoleに加え、管理者レビューで発見した実close失敗のfalse OKも修正。11ケースで、元scriptから抽出した同一関数・finalizationを実行し、正常351件は成功、障害注入は失敗となる。
+- 実装後の管理者全体型検査で、新規fixtureのreduce推論、callback引数、BodyInit型のエラーを検出し、各Flash所有者に型のみ差戻し。最終版では全体型検査に成功した。
+
+追加テスト:
+
+- [実装側validator回帰](../packages/core/test/review-validator-regressions.test.ts)：13件
+- [独立validator回帰](../test/review-validation-independent.test.ts)：4件
+- [実装側H3〜H5回帰](../test/host-review-secondary.test.ts)：12件
+- [独立H3〜H5回帰](../test/review-secondary-independent.test.ts)：7件
+- [runner回帰](../test/review-runner-regressions.test.ts)：11件（source抽出seamを管理者実読）
+
+管理者gate（2026-11-30、最終source freeze後）:
+
+```sh
+pnpm verify
+# Node26.13.0: build / 全体型検査 / 512 tests・36 files / smoke / package境界 成功
+PATH=/opt/homebrew/opt/node@24/bin:$PATH /opt/homebrew/opt/node@24/bin/node ./node_modules/vitest/vitest.mjs run
+# Node24.22.2: 全512 tests・36 files 成功
+pnpm typecheck:integration
+# 成功
+git diff --check
+# 成功
+```
+
+512件は元457件＋今回55件。runner回帰時のstderrには意図したcleanup障害注入の診断が出るが、実browserのconsole/pageerrorを観測したものではない。この時点の承認はsource修正と上記ゲートまで。実browser3 engine、実HTTP統合、実tarball、bundle、性能の再測定は次の最終ゲートで確認する。

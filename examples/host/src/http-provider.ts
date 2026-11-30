@@ -418,15 +418,17 @@ export function createHttpTimelineProvider(
     let total = 0;
     let text = '';
     const decoder = new TextDecoder('utf-8', { fatal: true });
-    let rejectAbort: ((reason: unknown) => void) | null = null;
-    const abortPromise = new Promise<never>((_resolve, reject) => {
-      rejectAbort = reject;
-    });
-    // The race may finish before an abort; avoid an unhandled rejection then.
-    void abortPromise.catch(() => {});
+    // One pending-read rejection slot instead of racing every chunk against a
+    // shared never-settling abort promise. Racing each read against the same
+    // pending promise leaves one reaction attached to it per chunk for the
+    // lifetime of the request (work proportional to the chunk count). A single
+    // slot preserves abort interruption without accumulating those reactions.
+    let rejectPendingRead: ((reason: unknown) => void) | null = null;
     const onAbort = (): void => {
       cancelBestEffort(reader);
-      rejectAbort?.(abortError());
+      const reject = rejectPendingRead;
+      rejectPendingRead = null;
+      reject?.(abortError());
     };
     signal.addEventListener('abort', onAbort, { once: true });
     try {
@@ -434,7 +436,47 @@ export function createHttpTimelineProvider(
         if (signal.aborted) {
           throw abortError();
         }
-        const result = await Promise.race([reader.read(), abortPromise]);
+        // Install the pending-read rejection slot and invoke read() inside the
+        // same executor. A defensive/duck stream can abort synchronously
+        // inside read(); installing the slot afterwards would lose that abort
+        // and could leave the await pending forever. A null / non-thenable
+        // return value is rejected explicitly instead of being confused with
+        // the "read() threw synchronously" path.
+        const readResult = new Promise<ReadableStreamReadResult<Uint8Array>>(
+          (resolve, reject) => {
+            rejectPendingRead = reject;
+            let read: unknown;
+            try {
+              read = reader.read();
+            } catch (error) {
+              // A synchronous read failure must still release the slot; the
+              // listener and reader lock are released by the outer finally.
+              rejectPendingRead = null;
+              reject(error);
+              return;
+            }
+            if (
+              read === null ||
+              (typeof read !== 'object' && typeof read !== 'function') ||
+              typeof (read as { then?: unknown }).then !== 'function'
+            ) {
+              rejectPendingRead = null;
+              reject(new TypeError('reader.read() did not return a promise'));
+              return;
+            }
+            try {
+              (read as Promise<ReadableStreamReadResult<Uint8Array>>).then(
+                resolve,
+                reject,
+              );
+            } catch (error) {
+              rejectPendingRead = null;
+              reject(error);
+            }
+          },
+        );
+        const result = await readResult;
+        rejectPendingRead = null;
         if (signal.aborted) {
           throw abortError();
         }
@@ -476,6 +518,7 @@ export function createHttpTimelineProvider(
       }
       throw providerError('UNAVAILABLE');
     } finally {
+      rejectPendingRead = null;
       signal.removeEventListener('abort', onAbort);
       try {
         reader.releaseLock();

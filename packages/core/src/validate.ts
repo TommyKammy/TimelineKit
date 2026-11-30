@@ -129,6 +129,11 @@ function enter(context: Context, path: string, depth: number): boolean {
   return true;
 }
 
+/**
+ * Counts one JSON value node. The entry root, every container, and every
+ * property value or array element (including discriminator/tag values) counts
+ * once. Object keys and absent optional properties are not nodes.
+ */
 function countElement(context: Context, path: string): boolean {
   if (context.stopped) {
     return false;
@@ -387,6 +392,54 @@ function readRecord(
   return { values, valid };
 }
 
+/** Exclusive upper bound of canonical array indexes (2^32 - 1). */
+const ARRAY_INDEX_EXCLUSIVE_MAX = 0xffffffff;
+
+/**
+ * Returns the numeric value of a canonical array-index key, or undefined when
+ * the key is not one. A canonical index is `0` or a decimal integer without a
+ * sign or leading zeros, in 0..2^32-2.
+ */
+function canonicalArrayIndex(key: string): number | undefined {
+  if (!/^(0|[1-9][0-9]*)$/.test(key)) {
+    return undefined;
+  }
+  const index = Number(key);
+  if (
+    !Number.isSafeInteger(index) ||
+    index < 0 ||
+    index >= ARRAY_INDEX_EXCLUSIVE_MAX
+  ) {
+    return undefined;
+  }
+  return index;
+}
+
+/**
+ * Snapshots an array's own `length` data descriptor once. The validator never
+ * re-reads `length` through a Proxy `get` trap, and later checks use only this
+ * snapshot.
+ */
+function readArrayLength(
+  context: Context,
+  value: object,
+  path: string,
+): number | undefined {
+  const descriptor = Object.getOwnPropertyDescriptor(value, 'length');
+  if (
+    !descriptor ||
+    !('value' in descriptor) ||
+    typeof descriptor.value !== 'number' ||
+    !Number.isInteger(descriptor.value) ||
+    descriptor.value < 0 ||
+    descriptor.value > ARRAY_INDEX_EXCLUSIVE_MAX
+  ) {
+    record(context, child(path, 'length'), 'TYPE');
+    return undefined;
+  }
+  return descriptor.value;
+}
+
 function readArray(
   context: Context,
   value: unknown,
@@ -402,7 +455,11 @@ function readArray(
     record(context, path, 'TYPE');
     return undefined;
   }
-  if (value.length < minItems || value.length > maxItems) {
+  const length = readArrayLength(context, value, path);
+  if (length === undefined) {
+    return undefined;
+  }
+  if (length < minItems || length > maxItems) {
     record(context, path, 'LIMIT');
     return undefined;
   }
@@ -410,21 +467,28 @@ function readArray(
     if (key === 'length') {
       continue;
     }
-    if (typeof key !== 'string' || !/^(0|[1-9][0-9]*)$/.test(key)) {
+    const indexKey =
+      typeof key === 'string' ? canonicalArrayIndex(key) : undefined;
+    if (indexKey === undefined || indexKey >= length) {
       record(context, path, 'UNKNOWN_PROPERTY');
       return undefined;
     }
   }
-  for (let index = 0; index < value.length; index += 1) {
+  // Snapshot every inspected element value. Nothing below re-reads the original
+  // input, so a Proxy `get` trap or an accessor cannot change or observe what is
+  // validated after descriptor inspection.
+  const values: unknown[] = [];
+  for (let index = 0; index < length; index += 1) {
     const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
     if (!descriptor || !descriptor.enumerable || 'get' in descriptor || 'set' in descriptor) {
       record(context, child(path, index), 'TYPE');
       return undefined;
     }
+    values.push(descriptor.value);
   }
   return {
-    length: value.length,
-    read: (index: number): unknown => value[index],
+    length,
+    read: (index: number): unknown => values[index],
   };
 }
 
@@ -567,6 +631,12 @@ function readActor(
   }
   const kindValue = recordValue.values.get('kind');
   if (
+    recordValue.values.has('kind') &&
+    !countElement(context, child(path, 'kind'))
+  ) {
+    return undefined;
+  }
+  if (
     typeof kindValue !== 'string' ||
     !(ACTOR_KINDS as readonly string[]).includes(kindValue)
   ) {
@@ -617,6 +687,9 @@ function readDisplayValue(
     record(context, child(path, 'state'), 'REQUIRED');
     return undefined;
   }
+  if (!countElement(context, child(path, 'state'))) {
+    return undefined;
+  }
   const state = stateValue.value;
   if (
     typeof state !== 'string' ||
@@ -652,6 +725,9 @@ function readDisplayValue(
   }
   const rawValue = recordValue.values.get('value');
   if (rawValue === null) {
+    if (!countElement(context, child(path, 'value'))) {
+      return undefined;
+    }
     return { state: 'value', value: null };
   }
   switch (typeof rawValue) {
@@ -799,8 +875,12 @@ function readJsonValue(
   context.ancestors.add(value as object);
   try {
     if (Array.isArray(value)) {
+      const length = readArrayLength(context, value, path);
+      if (length === undefined) {
+        return undefined;
+      }
       const values: JsonValue[] = [];
-      for (let index = 0; index < value.length; index += 1) {
+      for (let index = 0; index < length; index += 1) {
         const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
         if (
           !descriptor ||
@@ -826,7 +906,9 @@ function readJsonValue(
         if (key === 'length') {
           continue;
         }
-        if (typeof key !== 'string' || !/^(0|[1-9][0-9]*)$/.test(key)) {
+        const indexKey =
+          typeof key === 'string' ? canonicalArrayIndex(key) : undefined;
+        if (indexKey === undefined || indexKey >= length) {
           record(context, path, 'UNKNOWN_PROPERTY');
           return undefined;
         }
@@ -841,6 +923,12 @@ function readJsonValue(
     for (const key of Reflect.ownKeys(value)) {
       if (typeof key !== 'string') {
         record(context, path, 'TYPE');
+        return undefined;
+      }
+      // Structured-data keys must be well-formed Unicode exactly like values.
+      // The allowed key vocabulary itself stays open (except UNSAFE_KEYS).
+      if (!hasOnlyValidUnicode(key)) {
+        record(context, child(path, key), 'TYPE');
         return undefined;
       }
       if (UNSAFE_KEYS.has(key)) {
@@ -885,6 +973,13 @@ function readBody(
     return undefined;
   }
   const formatDescriptor = Object.getOwnPropertyDescriptor(base, 'format');
+  if (
+    formatDescriptor !== undefined &&
+    'value' in formatDescriptor &&
+    !countElement(context, child(path, 'format'))
+  ) {
+    return undefined;
+  }
   const format = formatDescriptor && 'value' in formatDescriptor
     ? formatDescriptor.value
     : undefined;
@@ -994,6 +1089,12 @@ function readContent(
     return undefined;
   }
   const kindValue = recordValue.values.get('kind');
+  if (
+    recordValue.values.has('kind') &&
+    !countElement(context, child(path, 'kind'))
+  ) {
+    return undefined;
+  }
   if (
     typeof kindValue !== 'string' ||
     !(CONTENT_KINDS as readonly string[]).includes(kindValue)
@@ -1127,6 +1228,12 @@ function readEntry(
   }
 
   const schemaVersion = recordValue.values.get('schemaVersion');
+  if (
+    recordValue.values.has('schemaVersion') &&
+    !countElement(context, child(path, 'schemaVersion'))
+  ) {
+    return undefined;
+  }
   if (schemaVersion !== SUPPORTED_SCHEMA_VERSION) {
     record(
       context,
@@ -1160,6 +1267,12 @@ function readEntry(
     record(context, child(path, 'projectionVersion'), 'LIMIT');
   }
   const familyValue = recordValue.values.get('family');
+  if (
+    recordValue.values.has('family') &&
+    !countElement(context, child(path, 'family'))
+  ) {
+    return undefined;
+  }
   if (
     typeof familyValue !== 'string' ||
     !(ENTRY_FAMILIES as readonly string[]).includes(familyValue)
@@ -1195,6 +1308,12 @@ function readEntry(
     return undefined;
   }
   const audienceValue = recordValue.values.get('audience');
+  if (
+    recordValue.values.has('audience') &&
+    !countElement(context, child(path, 'audience'))
+  ) {
+    return undefined;
+  }
   if (
     typeof audienceValue !== 'string' ||
     !(AUDIENCES as readonly string[]).includes(audienceValue)
@@ -1233,6 +1352,12 @@ function readEntry(
     depth + 1,
   );
   const contentStateValue = recordValue.values.get('contentState');
+  if (
+    recordValue.values.has('contentState') &&
+    !countElement(context, child(path, 'contentState'))
+  ) {
+    return undefined;
+  }
   if (
     typeof contentStateValue !== 'string' ||
     !(CONTENT_STATES as readonly string[]).includes(contentStateValue)

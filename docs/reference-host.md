@@ -227,7 +227,7 @@ host.close();
 
 ### 11.4 投稿の冪等確定
 
-- 受信は closed DTO・深さ 16・要素数 10,000・禁止キー・HTTP body 128 KiB を検査します。本文は CRLF/CR を LF に統一し、空白のみを拒否し、UTF-8 16 KiB を上限とします。改行以外の trim・case fold・Unicode 正規化は行いません。
+- 受信は closed DTO・深さ 16・要素数 10,000・禁止キー・HTTP body 128 KiB を検査します。body の raw byte は fatal UTF-8 decode で検証し、不正 byte は handler・DB 変更の前に `CONTRACT_INVALID` の 400 として拒否します。正規の U+FFFD、日本語 / emoji、chunk 境界で分割された multibyte 文字は拒否しません。先頭 BOM は従来どおり不正 JSON（422）です。本文は CRLF/CR を LF に統一し、空白のみを拒否し、UTF-8 16 KiB を上限とします。改行以外の trim・case fold・Unicode 正規化は行いません。
 - fingerprint は `[tenantId, subject.type, subject.id, audience, 'plain', normalizedText]` を JSON 配列として UTF-8 化し SHA-256（hex）にした固定順です。`submissionId` は含めず、PK `(tenant_id, actor_key, submission_id)` で束縛します。
 - 既存キーの照合 → 現在の結果閲覧権限 → 新規の投稿権限・現在の本文上限、の順です。現在のホスト設定が以前より厳しくても、保存済み fingerprint が一致し `viewResults` が残っていれば同じ receipt / rejected / pending を回収できます。
 - 同じ ID で本文・audience・scope が異なる場合は `IDEMPOTENCY_CONFLICT`。端末・接続エラーや権限拒否は論理投稿の `rejected` に変換せず、terminal 行も書きません。committed / rejected は不変の terminal で、使用済みキーを自動削除しません。
@@ -237,7 +237,7 @@ host.close();
 
 - 一覧は ACL を SQL の `WHERE` に入れた認可済み集合に `LIMIT` と byte 上限を適用します。認可前 window の後段除外はしません。内部メモ閲覧不可の閲覧者には本文・actor・時刻・件数・placeholder を返さず、認可済み候補が 0 なら `nextCursor` は `null` です。
 - 登録位置は scope 行の `last_position` を `BEGIN IMMEDIATE` 内で採番します。`recordedAt` は表示用で、順序は位置です。初回ページで membership upper bound を固定し、後から登録された行・遅い commit・時計後退は旧系列へ混入しません。
-- cursor は 32 byte 乱数（base64url 43 文字）のサーバー参照で、内部位置・件数・主体を埋め込みません。`viewer_key`・`scope_key`・`filter_key`・`view_id`・`access_version`・`upper_position`・`last_position`・`expires_at` を束縛します。TTL は既定 15 分、viewer/scope あたり 1000 枚、全体 10000 枚（option で小さく注入可能）。期限切れ・不一致は `CURSOR_EXPIRED`、access 変更は `VIEW_CHANGED` で、全件取得へ迂回しません。
+- cursor は 32 byte 乱数（base64url 43 文字）のサーバー参照で、内部位置・件数・主体を埋め込みません。`viewer_key`・`scope_key`・`filter_key`・`view_id`・`access_version`・`upper_position`・`last_position`・`expires_at` を束縛します。TTL は既定 15 分で、**初回取得から数えた cursor 系列の期限**です。継続で発行する cursor も受け取った cursor の `expires_at` を継承し、loadMore の繰り返しで延長されません。新しい初回ページは独立した 15 分の系列を開始します。viewer/scope あたり 1000 枚、全体 10000 枚（option で小さく注入可能）の件数制限と旧 cursor の消費は変わりません。期限切れ・不一致は `CURSOR_EXPIRED`、access 変更は `VIEW_CHANGED` で、全件取得へ迂回しません。
 - 継続応答は毎回新しい cursor を発行し、旧 cursor を消費します。境界は最後に実返却した行だけです。lookahead 行・byte 上限で未返却の行は次ページへ残します。page は既定 1 MiB、entry は 64 KiB、limit は 100 以下です。
 - `accessVersion` は「開示条件が変わったか」だけを表し、ページ membership の件数カウンタではありません。閲覧者・scope・ACL revision・ACL permission mask・`position <= upper` の認可済み行のうち `projection_version > 1` の `(entryId, projectionVersion)` を entryId 昇順で digest した値から決まります。新規登録行は `projection_version = 1` で寄与しないため、fresh refresh で `upper` と `viewId` が変わっても `accessVersion` は安定し、SDK Controller は保存済み terminal / receipt を破棄しません。ACL 変更、またはその閲覧者に見える行の redaction / soft delete では変化し、旧 cursor は `VIEW_CHANGED` になります。見えない内部行の追加・変更では変化しません。cursor は `upper_position` を別途束縛し、`upper` より上の行は digest から除外します。
 - ACL の全失効は行を物理削除せず、全 permission flag を 0 にした deny tombstone として保持し、`revision` を単調に進めます。同じ scope を減権して再付与しても revision は 1 に戻らず、プロセス再起動後も戻りません。これにより失効前の cursor / `accessVersion` は再付与で復活しません。旧版が ACL 行を削除して revision 1 で再作成した既存 DB との互換のため、新しい accessVersion は `av3_` namespace を使い、旧 `av2_` cursor は `VIEW_CHANGED` として無効化されます。同じ grant の再適用は revision を進めません（通常 append の AV 安定を維持）。参照ホストは entry の物理削除を提供しません。物理削除を追加するホストは、version 1 行の削除も検知できる tombstone / 単調 revision を別に持つ必要があります。
@@ -254,10 +254,12 @@ host.close();
 
 - ルートは `GET /api/timeline`、`POST /api/timeline/comments`、`GET /api/timeline/submissions/:id`、opt-in `POST /demo/session` です。`port: 0` でテスト所有のポートに bind し、`close()` は keep-alive 接続も閉じます。DSH GUI（56022）は使用しません。
 - Node の HTTP parser が受理しても WHATWG URL として解釈できない request-target（例: `GET http://[ HTTP/1.1`）は、認証・route の前に固定 `CONTRACT_INVALID` の 400 で拒否します。parse 失敗を request handler の外へ投げないため、同一 server は後続の正常要求を処理し続けます。応答・ログに raw target や stack は含めず、ログの `path` は `<invalid-target>` です。
+- POST / demo login の raw body が不正 UTF-8 の場合も、decode 失敗を handler・DB 変更の前に固定 `CONTRACT_INVALID` の 400 にします。`Buffer#toString('utf8')` の U+FFFD 置換で投稿を成立させません。BOM は decode で除去せず、従来どおり JSON parse の 422 に残します。
 - 応答は `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`。エラーは固定 `{error:{code,message}}` で、SQL・stack・本文を返しません。
 - ログは `method` / `path` / `status` / `durationMs` / `code` だけです。本文・Cookie・CSRF token・raw error stack を記録しません。
 - `createHttpTimelineProvider` は transport 層です。Node / サービス側では `sessionToken` を渡して Cookie と Origin を明示し、ブラウザでは `sessionToken` を省略して `credentials: 'include'` により HttpOnly Cookie を browser に任せ、`csrfToken` だけを渡します。ブラウザ用 import は `src/http-provider.ts` に限定し、`src/index.ts`（`node:sqlite` / `node:http`）を bundle しません。HTTP status / error code は `TimelineProviderError` へ写像し、未知の失敗は `UNAVAILABLE` の固定 message です。
 - 応答本文は `ReadableStream` の reader で **実 stream の生 byte** を計数します。成功する list / submit / status は 1 MiB、HTTP error body は 4 KiB の上限で、`Content-Length` は信頼しません。上限を超える最初の chunk で `reader.cancel()` を best-effort で呼び、全文読み切り・JSON parse より前に `CONTRACT_INVALID` にします（error body は安全な HTTP status fallback）。cancel の promise は待たないため、cancel が解決しない stream でも呼び出しは停止します。UTF-8 はストリーミング `TextDecoder` で chunk 分割を復元し、不正 UTF-8 は黙って byte を捨てず `CONTRACT_INVALID` にします。abort は `AbortError`、その他の transport 途絶は `UNAVAILABLE` です。
+- 読み取り loop は 1 つの pending-read 中断スロットだけを使い、chunk ごとに同一の未解決 abort promise へ `Promise.race` reaction を追加しません。tiny chunk が多数あっても中断反応の保持量は chunk 数に比例せず、abort 時は待機中の read を即座に中断して cancel を fire-and-forget します。
 - `SubmissionStatus` 応答は transport で再構築せず、closed shape（`receipt` / `receipt.scope` / `receipt.scope.subject` を含む）を検証して不正なら `CONTRACT_INVALID` にします。未知キーや不正な `retryAfterMs` を黙って捨てません。Page JSON は SDK validator に判定させるためそのまま返します。
 
 ### 11.8 テスト証跡
@@ -275,6 +277,7 @@ host.close();
 | `test/host-concurrency.test.ts` | 別接続 worker の並行 same/different payload、遅い commit、並行 source dedup |
 | `test/host-access-version.test.ts` | 新規 v1 行の追加で `accessVersion` が安定、viewId は更新、authorized redaction / ACL 変更では変化、旧 cursor の固定 upper、core Controller + 実 host Provider で committed receipt が fresh refresh 後も保持 |
 | `test/host-review-regressions.test.ts` | 全失効→減権再付与で旧 cursor / `accessVersion` が復活しないこと、deny tombstone の revision 単調性、旧 `av2_` cursor の無効化、Controller が旧 internal entry を保持しないこと、parser 受理済み不正 request-target が 4xx で同一 server を停止させないこと |
+| `test/host-review-secondary.test.ts` | H3: tiny chunk で abort race reaction が蓄積しないこと、pending read の abort / never-settling cancel / 1 MiB・4 KiB・UTF-8 制約、H4: raw 不正 UTF-8 の 400・DB 変更 0・U+FFFD / 日本語 / emoji / TCP 分割の受理・BOM 422、H5: 初回 15 分期限の継承と継続による延長不可・新規系列の独立 TTL |
 | `test/host-source.test.ts` | 実行時 import 境界、browser-safe な http-provider、schema/migration、SDK への `node:*` 非混入、Node 型ストリッピング直接起動 + 実 HTTP |
 | `test/reference-host-schema.test.ts` | G0 DDL の互換性（変更なし） |
 

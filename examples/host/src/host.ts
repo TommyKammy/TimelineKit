@@ -906,6 +906,7 @@ export function createReferenceTimelineHost(
       let before: number;
       let viewId: string;
       let storedAccessVersion: string | null = null;
+      let cursorExpiresAt: string | null = null;
       let oldCursorExists = false;
       if (cursorId !== null) {
         const row = db
@@ -947,6 +948,7 @@ export function createReferenceTimelineHost(
         before = row.last_position;
         viewId = row.view_id;
         storedAccessVersion = row.access_version;
+        cursorExpiresAt = row.expires_at;
         oldCursorExists = true;
       } else {
         upper = scopeRow.last_position;
@@ -1083,6 +1085,7 @@ export function createReferenceTimelineHost(
         accessVersion,
         hasMore,
         lastPosition,
+        cursorExpiresAt,
         oldCursorExists,
       };
     });
@@ -1102,7 +1105,12 @@ export function createReferenceTimelineHost(
             cursorId,
           );
         }
-        const expiresAt = isoFromMs(now + cursorTtlMs);
+        // ADR-03: the 15 minute lifetime belongs to the whole cursor series,
+        // counted from the first fetch. A continuation inherits the received
+        // cursor's deadline instead of resetting the clock, so repeated
+        // loadMore calls cannot extend a series indefinitely. A fresh first
+        // page has no received deadline and starts a new independent series.
+        const expiresAt = read.cursorExpiresAt ?? isoFromMs(now + cursorTtlMs);
         db.prepare(
           `INSERT INTO timeline_cursor
              (cursor_id, scope_key, viewer_key, filter_key, view_id,
