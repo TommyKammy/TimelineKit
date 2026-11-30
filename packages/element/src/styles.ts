@@ -23,6 +23,7 @@ export const TIMELINE_CSS = `
   --tk-accent: oklch(0.445 0.206 279.1);
   --tk-internal-bg: oklch(0.965 0.012 279);
   --tk-internal-border: oklch(0.85 0.035 279);
+  --tk-on-accent: oklch(0.99 0 0);
   --tk-radius: 8px;
   color-scheme: light;
   display: block;
@@ -54,6 +55,7 @@ export const TIMELINE_CSS = `
   --tk-accent: oklch(0.76 0.15 279);
   --tk-internal-bg: oklch(0.26 0.022 279);
   --tk-internal-border: oklch(0.44 0.045 279);
+  --tk-on-accent: oklch(0.18 0.01 279);
   color-scheme: dark;
 }
 
@@ -68,6 +70,7 @@ export const TIMELINE_CSS = `
     --tk-accent: oklch(0.76 0.15 279);
     --tk-internal-bg: oklch(0.26 0.022 279);
     --tk-internal-border: oklch(0.44 0.045 279);
+    --tk-on-accent: oklch(0.18 0.01 279);
     color-scheme: dark;
   }
 }
@@ -462,6 +465,216 @@ select {
     color 120ms ease-out;
 }
 
+.composer-standard {
+  min-width: 0;
+}
+
+.composer-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--timeline-border, var(--tk-border));
+  border-radius: var(--timeline-radius, var(--tk-radius));
+  background: var(--tk-surface);
+}
+
+.composer-form.is-internal {
+  background: var(--timeline-internal-background, var(--tk-internal-bg));
+  border-color: var(--tk-internal-border);
+}
+
+.audience-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.audience-legend {
+  padding: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--timeline-text, var(--tk-text));
+}
+
+.audience-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1rem;
+}
+
+.audience-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+  color: var(--timeline-text, var(--tk-text));
+}
+
+.audience-option input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--timeline-accent, var(--tk-accent));
+}
+
+.audience-static {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--timeline-text, var(--tk-text));
+}
+
+.audience-hint {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--timeline-muted, var(--tk-muted));
+}
+
+.composer-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--timeline-text, var(--tk-text));
+}
+
+.composer-text {
+  width: 100%;
+  min-height: 6.5rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--tk-control-border);
+  border-radius: 6px;
+  background: var(--tk-surface);
+  color: var(--timeline-text, var(--tk-text));
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.composer-form.is-internal .composer-text {
+  background: var(--timeline-internal-background, var(--tk-internal-bg));
+  border-color: var(--tk-internal-border);
+}
+
+.composer-text[readonly] {
+  background: var(--timeline-background, var(--tk-bg));
+}
+
+.composer-form.is-internal .composer-text[readonly] {
+  background: var(--timeline-internal-background, var(--tk-internal-bg));
+}
+
+.composer-text:focus-visible {
+  outline: 2px solid var(--timeline-accent, var(--tk-accent));
+  outline-offset: 2px;
+}
+
+.composer-text[aria-invalid="true"] {
+  border-color: var(--tk-control-border);
+}
+
+.composer-hint,
+.composer-count {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--timeline-muted, var(--tk-muted));
+}
+
+.composer-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.composer-limit-error {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--timeline-text, var(--tk-text));
+}
+
+.composer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.composer-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+}
+
+.composer-buttons button {
+  min-height: 2.75rem;
+}
+
+@media (pointer: coarse) {
+  .composer-buttons button {
+    min-height: 3rem;
+  }
+}
+
+.composer-submit {
+  background: var(--timeline-accent, var(--tk-accent));
+  border-color: transparent;
+  color: var(--tk-on-accent);
+  font-weight: 650;
+}
+
+.composer-submit:hover:not(:disabled) {
+  background: color-mix(
+    in oklch,
+    var(--timeline-accent, var(--tk-accent)) 86%,
+    var(--timeline-text, var(--tk-text))
+  );
+  border-color: transparent;
+}
+
+.composer-submit:disabled {
+  background: var(--tk-surface);
+  border-color: var(--timeline-border, var(--tk-border));
+  color: var(--timeline-muted, var(--tk-muted));
+}
+
+.composer-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 0.5rem;
+}
+
+.composer-result-actions button {
+  min-height: 2.75rem;
+}
+
+@media (pointer: coarse) {
+  .composer-result-actions button {
+    min-height: 3rem;
+  }
+}
+
+.submission-notice {
+  margin: 0.5rem 0 0;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--timeline-border, var(--tk-border));
+  border-radius: 6px;
+  background: var(--tk-surface);
+  color: var(--timeline-text, var(--tk-text));
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.submission-notice.is-error {
+  border-color: var(--tk-control-border);
+  font-weight: 600;
+}
+
 @container (max-width: 26rem) {
   .header-top {
     align-items: flex-start;
@@ -510,7 +723,11 @@ select {
   .value,
   .status,
   .group-heading,
-  .empty {
+  .empty,
+  .composer-form,
+  .composer-form.is-internal,
+  .composer-text,
+  .submission-notice {
     background: Canvas;
     color: CanvasText;
     border-color: CanvasText;

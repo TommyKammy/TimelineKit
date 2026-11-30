@@ -23,6 +23,7 @@ import type {
   TimelineController,
   TimelineLoadPhase,
   TimelineProvider,
+  TimelineSubmissionScheduler,
 } from '@timelinekit/core/controller';
 
 export const TIMELINE_ELEMENT_TAG = 'timeline-kit' as const;
@@ -139,6 +140,14 @@ export type CreateTimelineOptions = TimelineUiOptions & {
   maxRetainedBytes?: number;
   renderers?: EntryRendererRegistry;
   onSubmissionDetached?: (info: SubmissionDetachedInfo) => void;
+  /**
+   * Optional scheduler for automatic submission status follow-up. When omitted
+   * the browser element supplies one; pass a deterministic scheduler to test or
+   * host the automatic polling behavior.
+   */
+  submissionScheduler?: TimelineSubmissionScheduler;
+  /** Minimum automatic status polling interval in milliseconds (default 2000). */
+  submissionPollIntervalMs?: number;
 };
 
 /** Same shape passed to `element.configure()`; the container is supplied separately. */
@@ -160,8 +169,12 @@ export type TimelineDomEventDetailMap = {
   'timeline-draft-state': {
     readonly scope: Scope;
     readonly audience: Audience;
+    /** True when the audience-specific draft contains any text. Never the text itself. */
     readonly hasDraft: boolean;
+    /** True while submission input is frozen (sending / pending / unknown). */
     readonly frozen: boolean;
+    /** Current submission phase; never a body, receipt, or raw error. */
+    readonly phase: SubmissionPhase;
   };
   'timeline-error': {
     readonly scope: Scope;
@@ -197,6 +210,8 @@ export type TimelineKitElement = HTMLElement & {
   onSubmissionDetached:
     | ((info: SubmissionDetachedInfo) => void)
     | undefined;
+  submissionScheduler: TimelineSubmissionScheduler | undefined;
+  submissionPollIntervalMs: number | undefined;
   theme: TimelineTheme;
   locale: string;
   timeZone: string;

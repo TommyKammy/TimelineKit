@@ -1,0 +1,469 @@
+/**
+ * Browser-safe HTTP `TimelineProvider` adapter for the reference host.
+ *
+ * This module intentionally has **no** `node:*` import and does not import the
+ * server entry (`index.ts`), so a browser application can import just
+ * `examples/host/src/http-provider.ts` without pulling in `node:sqlite`,
+ * `node:http`, or `node:crypto`.
+ *
+ * Two credential modes:
+ * - Node/service client: pass `sessionToken` (and optionally `origin`). The
+ *   adapter sends an explicit Cookie header and an Origin header. This is the
+ *   mode used by the host's Node tests.
+ * - Browser client: omit `sessionToken`; the adapter uses
+ *   `credentials: 'include'` so the browser attaches the host-managed,
+ *   HttpOnly session cookie. It never sets Cookie or Origin manually. Pass only
+ *   the CSRF token obtained from the host page/login response.
+ *
+ * The adapter is transport-only. For `SubmissionStatus` it performs a strict
+ * closed-shape check and returns the original parsed object; it never
+ * reconstructs a value by dropping unknown keys or an invalid `retryAfterMs`.
+ * Page JSON is returned as-is for the SDK validator to judge.
+ */
+
+import type { SubmissionStatus, TimelinePage } from '@timelinekit/core';
+import type {
+  CommentingTimelineProvider,
+  TimelineListRequest,
+  TimelineProviderError,
+} from '@timelinekit/core/controller';
+
+// @ts-ignore Node type stripping requires an explicit .ts specifier.
+import { messageForCode, type HostErrorCode } from './errors.ts';
+
+/**
+ * Options for the browser-safe HTTP provider.
+ *
+ * Node/service mode: set `sessionToken`; Cookie and Origin are sent explicitly.
+ * Browser mode: omit `sessionToken`; the browser sends the HttpOnly cookie via
+ * `credentials: 'include'` and sets Origin itself. Only `csrfToken` is needed
+ * for posting.
+ */
+export type HttpTimelineProviderOptions = {
+  /** Origin only, e.g. `http://127.0.0.1:43210`. */
+  baseUrl: string;
+  /** Node/service cookie mode. Omit for browser-managed cookies. */
+  sessionToken?: string;
+  /** Required for posting; obtain it from the host login response/page. */
+  csrfToken?: string;
+  /** Node cookie mode only. */
+  cookieName?: string;
+  /** Node cookie mode only. Rejected in browser mode. */
+  origin?: string;
+  /** Defaults to `omit` in Node mode and `include` in browser mode. */
+  credentials?: RequestCredentials;
+  fetchImpl?: typeof fetch;
+};
+
+const PAGE_BYTES_MAX = 1024 * 1024;
+const ERROR_BODY_BYTES_MAX = 8 * 1024;
+const utf8Encoder = new TextEncoder();
+
+const ERROR_CODES: readonly HostErrorCode[] = Object.freeze([
+  'ACCESS_DENIED',
+  'SESSION_EXPIRED',
+  'VIEW_CHANGED',
+  'CURSOR_EXPIRED',
+  'RATE_LIMITED',
+  'UNAVAILABLE',
+  'CONTRACT_INVALID',
+  'IDEMPOTENCY_CONFLICT',
+  'RECONCILIATION_REQUIRED',
+]);
+
+function utf8Length(value: string): number {
+  return utf8Encoder.encode(value).length;
+}
+
+function providerError(code: HostErrorCode): TimelineProviderError {
+  return Object.freeze({
+    name: 'TimelineProviderError',
+    code,
+    message: messageForCode(code),
+  });
+}
+
+function abortError(): Error {
+  const error = new Error('The request was aborted.');
+  error.name = 'AbortError';
+  return error;
+}
+
+function isErrorCode(value: unknown): value is HostErrorCode {
+  return (
+    typeof value === 'string' &&
+    (ERROR_CODES as readonly string[]).includes(value)
+  );
+}
+
+function statusToCode(status: number): HostErrorCode {
+  if (status === 401) {
+    return 'SESSION_EXPIRED';
+  }
+  if (status === 403) {
+    return 'ACCESS_DENIED';
+  }
+  if (status === 410) {
+    return 'CURSOR_EXPIRED';
+  }
+  if (status === 429) {
+    return 'RATE_LIMITED';
+  }
+  if (status === 409) {
+    return 'IDEMPOTENCY_CONFLICT';
+  }
+  if (status === 422) {
+    return 'CONTRACT_INVALID';
+  }
+  return 'UNAVAILABLE';
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function own(record: Record<string, unknown>, key: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(record, key);
+  return descriptor !== undefined && 'value' in descriptor
+    ? descriptor.value
+    : undefined;
+}
+
+function hasOwn(record: Record<string, unknown>, key: string): boolean {
+  return Object.getOwnPropertyDescriptor(record, key) !== undefined;
+}
+
+/** Reject accessors, symbols and properties outside the closed shape. */
+function assertOnlyKeys(
+  record: Record<string, unknown>,
+  allowed: readonly string[],
+): void {
+  for (const key of Object.getOwnPropertyNames(record)) {
+    const descriptor = Object.getOwnPropertyDescriptor(record, key);
+    if (descriptor === undefined || !('value' in descriptor)) {
+      throw providerError('CONTRACT_INVALID');
+    }
+    if (!allowed.includes(key)) {
+      throw providerError('CONTRACT_INVALID');
+    }
+  }
+  if (Object.getOwnPropertySymbols(record).length > 0) {
+    throw providerError('CONTRACT_INVALID');
+  }
+}
+
+/**
+ * Strictly validate a submission-status response without rewriting it.
+ *
+ * Unlike the previous version, an unknown key (including one inside
+ * `receipt` / `receipt.scope`), an unknown status string, or a present but
+ * invalid `retryAfterMs` is a contract error. The original object is returned
+ * so the SDK's public validator remains the authority on its wire limits.
+ */
+function readSubmissionStatus(
+  value: unknown,
+  submissionId: string,
+): SubmissionStatus {
+  if (!isRecord(value)) {
+    throw providerError('CONTRACT_INVALID');
+  }
+  const status = own(value, 'status');
+  if (status === 'unknown' || status === 'expired') {
+    assertOnlyKeys(value, ['status']);
+    return value as SubmissionStatus;
+  }
+  if (status === 'pending') {
+    assertOnlyKeys(value, ['status', 'retryAfterMs']);
+    if (hasOwn(value, 'retryAfterMs')) {
+      const retryAfterMs = own(value, 'retryAfterMs');
+      if (
+        typeof retryAfterMs !== 'number' ||
+        !Number.isSafeInteger(retryAfterMs) ||
+        retryAfterMs < 0
+      ) {
+        throw providerError('CONTRACT_INVALID');
+      }
+    }
+    return value as SubmissionStatus;
+  }
+  if (status === 'rejected') {
+    assertOnlyKeys(value, ['status', 'code', 'message']);
+    if (
+      typeof own(value, 'code') !== 'string' ||
+      typeof own(value, 'message') !== 'string'
+    ) {
+      throw providerError('CONTRACT_INVALID');
+    }
+    return value as SubmissionStatus;
+  }
+  if (status === 'committed') {
+    assertOnlyKeys(value, ['status', 'receipt']);
+    const receipt = own(value, 'receipt');
+    if (!isRecord(receipt)) {
+      throw providerError('CONTRACT_INVALID');
+    }
+    assertOnlyKeys(receipt, [
+      'submissionId',
+      'scope',
+      'entryId',
+      'committedAt',
+      'projection',
+    ]);
+    const scope = own(receipt, 'scope');
+    if (!isRecord(scope)) {
+      throw providerError('CONTRACT_INVALID');
+    }
+    assertOnlyKeys(scope, ['tenantId', 'subject']);
+    const subject = own(scope, 'subject');
+    if (!isRecord(subject)) {
+      throw providerError('CONTRACT_INVALID');
+    }
+    assertOnlyKeys(subject, ['type', 'id']);
+    const receiptSubmissionId = own(receipt, 'submissionId');
+    const projection = own(receipt, 'projection');
+    if (
+      typeof receiptSubmissionId !== 'string' ||
+      receiptSubmissionId !== submissionId ||
+      typeof own(scope, 'tenantId') !== 'string' ||
+      typeof own(subject, 'type') !== 'string' ||
+      typeof own(subject, 'id') !== 'string' ||
+      typeof own(receipt, 'entryId') !== 'string' ||
+      typeof own(receipt, 'committedAt') !== 'string' ||
+      (projection !== 'ready' && projection !== 'pending')
+    ) {
+      throw providerError('CONTRACT_INVALID');
+    }
+    return value as SubmissionStatus;
+  }
+  throw providerError('CONTRACT_INVALID');
+}
+
+/**
+ * Page JSON is returned unchanged. The SDK page validator is responsible for
+ * closed-shape checks; the transport only rejects grossly malformed/oversized
+ * responses and cursor misuse.
+ */
+function readTimelinePage(value: unknown): TimelinePage {
+  if (!isRecord(value)) {
+    throw providerError('CONTRACT_INVALID');
+  }
+  const scope = own(value, 'scope');
+  const capabilities = own(value, 'capabilities');
+  if (!isRecord(scope) || !isRecord(capabilities)) {
+    throw providerError('CONTRACT_INVALID');
+  }
+  const subject = own(scope, 'subject');
+  const entries = own(value, 'entries');
+  const nextCursor = own(value, 'nextCursor');
+  if (
+    !isRecord(subject) ||
+    typeof own(scope, 'tenantId') !== 'string' ||
+    typeof own(subject, 'type') !== 'string' ||
+    typeof own(subject, 'id') !== 'string' ||
+    typeof own(value, 'viewId') !== 'string' ||
+    typeof own(value, 'accessVersion') !== 'string' ||
+    !Array.isArray(entries) ||
+    entries.length > 100 ||
+    (nextCursor !== null && typeof nextCursor !== 'string') ||
+    !Array.isArray(own(capabilities, 'commentAudiences')) ||
+    typeof own(capabilities, 'maxCommentBytes') !== 'number'
+  ) {
+    throw providerError('CONTRACT_INVALID');
+  }
+  return value as TimelinePage;
+}
+
+/**
+ * Create an HTTP provider.
+ *
+ * Node/service mode: pass `sessionToken`; Cookie and Origin are set explicitly.
+ * Browser mode: omit `sessionToken`; the browser attaches the host cookie
+ * (`credentials: 'include'`) and sets Origin itself. Only `csrfToken` is needed
+ * for posting.
+ */
+export function createHttpTimelineProvider(
+  options: HttpTimelineProviderOptions,
+): CommentingTimelineProvider {
+  if (options === null || typeof options !== 'object') {
+    throw new TypeError('options must be an object');
+  }
+  const base = String(options.baseUrl ?? '').replace(/\/+$/u, '');
+  let parsedBase: URL;
+  try {
+    parsedBase = new URL(base);
+  } catch {
+    throw new TypeError('baseUrl must be an http(s) URL');
+  }
+  if (parsedBase.protocol !== 'http:' && parsedBase.protocol !== 'https:') {
+    throw new TypeError('baseUrl must be an http(s) URL');
+  }
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  if (typeof fetchImpl !== 'function') {
+    throw new TypeError('a fetch implementation is required');
+  }
+  const nodeMode =
+    typeof options.sessionToken === 'string' &&
+    options.sessionToken.length > 0;
+  if (!nodeMode && options.origin !== undefined) {
+    throw new TypeError(
+      'origin is only supported in Node cookie mode (sessionToken)',
+    );
+  }
+  const cookie = nodeMode
+    ? `${options.cookieName ?? 'tk_session'}=${encodeURIComponent(
+        options.sessionToken!,
+      )}`
+    : null;
+  const originHeader = nodeMode
+    ? (options.origin ?? parsedBase.origin)
+    : undefined;
+  const credentials: RequestCredentials =
+    options.credentials ?? (nodeMode ? 'omit' : 'include');
+  const csrf = options.csrfToken;
+
+  function url(path: string): URL {
+    return new URL(path.replace(/^\/+/u, ''), `${base}/`);
+  }
+
+  function baseHeaders(): Record<string, string> {
+    const headers: Record<string, string> = { accept: 'application/json' };
+    if (cookie !== null) {
+      headers.cookie = cookie;
+    }
+    if (originHeader !== undefined) {
+      headers.origin = originHeader;
+    }
+    return headers;
+  }
+
+  async function readError(response: Response): Promise<never> {
+    let code: HostErrorCode | null = null;
+    try {
+      const text = await response.text();
+      if (utf8Length(text) <= ERROR_BODY_BYTES_MAX) {
+        const parsed = JSON.parse(text) as {
+          error?: { code?: unknown };
+        };
+        if (isErrorCode(parsed.error?.code)) {
+          code = parsed.error.code;
+        }
+      }
+    } catch {
+      // Fall back to the HTTP status below.
+    }
+    throw providerError(code ?? statusToCode(response.status));
+  }
+
+  async function requestJson(
+    target: URL,
+    init: RequestInit,
+    signal: AbortSignal,
+  ): Promise<unknown> {
+    if (signal.aborted) {
+      throw abortError();
+    }
+    let response: Response;
+    try {
+      response = await fetchImpl(target, {
+        ...init,
+        signal,
+        cache: 'no-store',
+        credentials,
+      });
+    } catch (error) {
+      if (signal.aborted || (error as { name?: unknown }).name === 'AbortError') {
+        throw abortError();
+      }
+      throw providerError('UNAVAILABLE');
+    }
+    if (!response.ok) {
+      await readError(response);
+    }
+    let text: string;
+    try {
+      text = await response.text();
+    } catch (error) {
+      if (signal.aborted || (error as { name?: unknown }).name === 'AbortError') {
+        throw abortError();
+      }
+      throw providerError('UNAVAILABLE');
+    }
+    if (utf8Length(text) > PAGE_BYTES_MAX) {
+      throw providerError('CONTRACT_INVALID');
+    }
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      throw providerError('CONTRACT_INVALID');
+    }
+  }
+
+  return {
+    async list(request: TimelineListRequest): Promise<TimelinePage> {
+      const target = url('api/timeline');
+      target.searchParams.set('tenantId', request.scope.tenantId);
+      target.searchParams.set('subjectType', request.scope.subject.type);
+      target.searchParams.set('subjectId', request.scope.subject.id);
+      target.searchParams.set('limit', String(request.limit));
+      if (request.cursor !== undefined) {
+        target.searchParams.set('cursor', request.cursor);
+      }
+      for (const eventType of request.filter.eventTypes ?? []) {
+        target.searchParams.append('eventType', eventType);
+      }
+      const value = await requestJson(
+        target,
+        {
+          method: 'GET',
+          headers: baseHeaders(),
+        },
+        request.signal,
+      );
+      return readTimelinePage(value);
+    },
+
+    async submitComment(request) {
+      if (typeof csrf !== 'string' || csrf.length === 0) {
+        throw providerError('CONTRACT_INVALID');
+      }
+      const value = await requestJson(
+        url('api/timeline/comments'),
+        {
+          method: 'POST',
+          headers: {
+            ...baseHeaders(),
+            accept: 'application/json',
+            'content-type': 'application/json',
+            'x-timeline-csrf': csrf,
+          },
+          body: JSON.stringify({
+            scope: request.scope,
+            submissionId: request.submissionId,
+            audience: request.audience,
+            body: request.body,
+          }),
+        },
+        request.signal,
+      );
+      return readSubmissionStatus(value, request.submissionId);
+    },
+
+    async getSubmissionStatus(request) {
+      const target = url(
+        `api/timeline/submissions/${encodeURIComponent(request.submissionId)}`,
+      );
+      target.searchParams.set('tenantId', request.scope.tenantId);
+      target.searchParams.set('subjectType', request.scope.subject.type);
+      target.searchParams.set('subjectId', request.scope.subject.id);
+      const value = await requestJson(
+        target,
+        {
+          method: 'GET',
+          headers: baseHeaders(),
+        },
+        request.signal,
+      );
+      return readSubmissionStatus(value, request.submissionId);
+    },
+  };
+}

@@ -6,10 +6,10 @@
 
 | Phase | 状態 | 内容 |
 |---|---|---|
-| G0 契約確定 | **実装済み（レビュー待ち）** | 型、JSON Schema、合成 fixture、ADR、README、テスト/ビルド基盤 |
-| T1 Headless 閲覧 | **実装済み（SDK 単体・レビュー待ち）** | 純粋 core、validator、Controller、ページ系列、メモリ Provider。投稿状態機械は T3 |
-| T2 埋め込み UI | **実装済み（レビュー待ち）** | Web Component、関数 API、標準 renderer、日時、テーマ、ja/en、限定 slot、破棄。browser 試験済み |
-| T3 コメント | 未着手 | plain composer、モード別下書き、投稿状態、永続参照ホスト |
+| G0 契約確定 | **完了・管理者承認** | 型、JSON Schema、合成 fixture、ADR、README、テスト/ビルド基盤 |
+| T1 Headless 閲覧 | **完了・管理者承認（SDK 単体）** | 純粋 core、validator、Controller、ページ系列、メモリ Provider。投稿状態機械は T3 |
+| T2 埋め込み UI | **完了・管理者承認** | Web Component、関数 API、標準 renderer、日時、テーマ、ja/en、限定 slot、破棄。browser 試験済み |
+| T3 コメント | **完了・管理者承認** | plain composer、モード別下書き、投稿状態機械、参照SQLite/HTTPホスト、認可・永続冪等性 |
 | T4 v0.1 統合 | 未着手 | ITSM 例、第 2 レコード種別、配布 fixture、browser 試験、文書 |
 | T5 任意リッチ入力 | 延期 | Nobita adapter、rich 投稿契約、本文 renderer、形式版 |
 | T6 追加機能 | 延期 | 添付、メンション、同期、編集等から個別選択 |
@@ -101,11 +101,20 @@ G0 の型は次の検査を書けるようにしてある。
 
 ## T3 コメントと永続ホスト
 
-- plain composer、関係者向け / 内部メモのモード別下書き、送信中状態。
-- `submissionId`、fingerprint、`sending` / `pending` / `unknown` / `committed` / `rejected` / `expired`。
+SDK 側（`flash-t3-sdk`）で実装・検証したもの:
+
+- plain composer、関係者向け / 内部メモのモード別下書き、送信凍結、状態別 action。
+- `submissionId`、LF 正規化 snapshot、`sending` / `pending` / `unknown` / `committed` / `rejected` / `expired`。
+- terminal 固定、同一 ID 照会、lookup-first の同一 ID 再送、矛盾 terminal の `SUBMISSION_TERMINAL_CONFLICT`、不正 receipt の `SUBMISSION_RECEIPT_INVALID`。
+- 注入 scheduler による最大 3 回の自動照会、`retryAfterMs` と最小 interval、context / access / destroy の detach と遅着破棄。
+- `timeline-draft-state`（本文なし）、committed 後の 1 回 refresh、refresh 失敗・projection pending・filter 外の保存済み表示。
+
+参照ホスト（`flash-t3-host`、実装・検証済み）:
+
 - `node:sqlite` 参照ホスト: `BEGIN IMMEDIATE`、WAL、busy_timeout、scope 順序行、opaque cursor、冪等結果、内部 `timeline_source_dedup`。
-- commit 直後の応答喪失、並行再送、権限変更、保持期限の試験。
-- 終了条件: C01〜C10、A01〜A08、D03〜D06、D09 の該当行を更新できる。
+- commit 直後の応答喪失、別接続の並行再送、権限変更、保持期限の試験。
+
+終了条件: C01〜C10、A01〜A08、D03〜D06、D09 の該当行を更新できる。SDK・参照ホストとも[受入追跡表](acceptance-tracking.md)を更新済み。実browser縦断、配布・計測はT4、実機の読み上げ・IMEや本番運用保証は未検証として分離する。
 
 ## T4 v0.1 統合
 

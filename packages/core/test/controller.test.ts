@@ -109,18 +109,16 @@ describe('T1 controller options and state isolation', () => {
     ).toThrow(TypeError);
 
     const controller = createController(provider);
+    // A provider without submitComment + getSubmissionStatus cannot post.
     await expect(
       controller.submit({
         audience: 'participants',
         body: { format: 'plain', text: 'hello' },
       }),
     ).rejects.toBeInstanceOf(TimelineSubmissionUnavailableError);
-    await expect(controller.resolveSubmission()).rejects.toMatchObject({
-      code: 'SUBMISSION_UNAVAILABLE',
-    });
-    await expect(controller.retrySubmission()).rejects.toMatchObject({
-      code: 'SUBMISSION_UNAVAILABLE',
-    });
+    // Status/retry without an unresolved submission are safe no-ops.
+    await expect(controller.resolveSubmission()).resolves.toBeUndefined();
+    await expect(controller.retrySubmission()).resolves.toBeUndefined();
     expect(provider.calls).toHaveLength(0);
     expect(controller.getState().submission.phase).toBe('editing');
   });

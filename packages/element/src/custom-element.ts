@@ -19,7 +19,10 @@
  * without fetching. Scope/viewer changes use `setContext()`.
  */
 
-import type { TimelineContext } from '@timelinekit/core/controller';
+import type {
+  TimelineContext,
+  TimelineSubmissionScheduler,
+} from '@timelinekit/core/controller';
 import type {
   EntryRendererRegistry,
   TimelineDictionary,
@@ -42,6 +45,8 @@ const ADOPTED_PROPERTIES = [
   'maxRetainedBytes',
   'renderers',
   'onSubmissionDetached',
+  'submissionScheduler',
+  'submissionPollIntervalMs',
   'dictionary',
   'theme',
   'locale',
@@ -242,6 +247,32 @@ export function createTimelineElementClass(): CustomElementConstructor {
         delete this.#config.onSubmissionDetached;
       } else {
         this.#config.onSubmissionDetached = value;
+      }
+    }
+
+    get submissionScheduler(): TimelineSubmissionScheduler | undefined {
+      return this.#config.submissionScheduler;
+    }
+
+    set submissionScheduler(value: TimelineSubmissionScheduler | undefined) {
+      this.#assertSettable('submissionScheduler');
+      if (value === undefined) {
+        delete this.#config.submissionScheduler;
+      } else {
+        this.#config.submissionScheduler = value;
+      }
+    }
+
+    get submissionPollIntervalMs(): number | undefined {
+      return this.#config.submissionPollIntervalMs;
+    }
+
+    set submissionPollIntervalMs(value: number | undefined) {
+      this.#assertSettable('submissionPollIntervalMs');
+      if (value === undefined) {
+        delete this.#config.submissionPollIntervalMs;
+      } else {
+        this.#config.submissionPollIntervalMs = value;
       }
     }
 

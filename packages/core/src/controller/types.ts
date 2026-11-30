@@ -6,10 +6,10 @@
  * entry point must never import this subpath. The controller does not use DOM
  * APIs, but it does receive an `AbortSignal` from the host environment.
  *
- * T1 (TK-03/TK-04) implements the read-only viewer here. The submission state
- * machine (TK-10) remains a T3 deliverable: the public submission methods exist
- * so the contract does not change, but this version rejects them with
- * `TimelineSubmissionUnavailableError` instead of performing I/O.
+ * T1 (TK-03/TK-04) implements the read-only viewer here. T3 (TK-10) implements
+ * the comment submission state machine, including the frozen snapshot, same-ID
+ * lookup/retry, terminal guards, generation discard, and optional automatic
+ * status follow-up through an injected scheduler.
  */
 
 import type {
@@ -173,19 +173,17 @@ export type ControllerUnsupportedCode =
   (typeof CONTROLLER_UNSUPPORTED_CODES)[number];
 
 /**
- * Rejection used by `submit`, `resolveSubmission`, and `retrySubmission` in
- * this version. It performs no provider I/O, does not create a `submissionId`,
- * and does not change the controller state. The frozen submission body and the
- * T3 state machine are intentionally absent.
- *
- * Callers must catch this rejection. Hosts that need posting keep using the
- * `TimelineProvider` contract directly until T3 provides the state machine.
+ * Rejection used by `submit` when the injected provider does not implement both
+ * `submitComment` and `getSubmissionStatus`. This is a local configuration
+ * condition: no provider I/O happens and no `submissionId` is created. Once a
+ * commenting provider is configured, T3 implements the state machine and this
+ * error is not used for request failures (those resolve with state instead).
  */
 export class TimelineSubmissionUnavailableError extends Error {
   readonly code: ControllerUnsupportedCode = 'SUBMISSION_UNAVAILABLE';
 
   constructor() {
-    super('Comment submission is not available in this read-only version.');
+    super('Comment submission is unavailable: the provider does not implement submitComment and getSubmissionStatus.');
     this.name = 'TimelineSubmissionUnavailableError';
   }
 }
@@ -248,6 +246,21 @@ export type SubmissionRejection = {
 };
 
 /**
+ * Host-injected timing source for automatic submission-status follow-up.
+ *
+ * The controller never reads an ambient clock or installs its own timer. Without
+ * a scheduler it performs no automatic lookups; hosts (and the standard element
+ * in a browser) may supply one. The scheduler contract is deliberately small so
+ * tests can use a deterministic fake clock: `now()` returns milliseconds,
+ * `setTimeout` schedules one callback, and `clearTimeout` cancels it.
+ */
+export type TimelineSubmissionScheduler = {
+  now(): number;
+  setTimeout(callback: () => void, delayMs: number): unknown;
+  clearTimeout(handle: unknown): void;
+};
+
+/**
  * State of the single unresolved submission that a controller may track.
  *
  * `body` is the frozen payload captured at submit time. It is present only
@@ -269,6 +282,39 @@ export type SubmissionState = {
    * example after an invalid receipt. Automatic retry with a new ID is forbidden.
    */
   readonly reconciliationRequired: boolean;
+  /**
+   * Safe, normalized provider error from the latest submit or status request
+   * (for example `UNAVAILABLE` after a lost response). It never contains a raw
+   * response, stack, or body. The list error remains in
+   * `TimelineControllerState.error`; this field describes the submission only.
+   *
+   * Added in T3. Additive: T1/T2 consumers never received a value.
+   */
+  readonly error: TimelineProviderError | null;
+  /**
+   * True while a `getSubmissionStatus` request is in flight. A concurrent
+   * status lookup is suppressed; one submit request and one status request may
+   * be in flight at the same time.
+   *
+   * Added in T3. Additive.
+   */
+  readonly checking: boolean;
+  /**
+   * Automatic status lookups already performed for the current logical
+   * submission (bounded by `LIMITS.statusPollMax`). Manual
+   * `resolveSubmission()` calls are not included and are not limited.
+   *
+   * Added in T3. Additive.
+   */
+  readonly autoFollowCount: number;
+  /**
+   * True when automatic status follow-up stopped (three automatic attempts, or
+   * a state that needs host reconciliation). Manual `resolveSubmission()`
+   * remains available for pending/unknown while the submission is unresolved.
+   *
+   * Added in T3. Additive.
+   */
+  readonly autoFollowStopped: boolean;
 };
 
 /**
@@ -345,9 +391,23 @@ export type TimelineControllerOptions = {
   maxRetainedBytes?: number;
   /**
    * Called at most once when an unresolved submission is detached without a
-   * terminal result. Never called after `destroy()` completes.
+   * terminal result. Never called after `destroy()` completes. It receives the
+   * submission's original scope and ID only, never the frozen body.
    */
   onSubmissionDetached?: (info: SubmissionDetachedInfo) => void;
+  /**
+   * Optional scheduler for automatic status follow-up after a submission is
+   * `pending` or `unknown`. Without it the controller performs no automatic
+   * lookups (`resolveSubmission()` stays manual). The standard element supplies
+   * a browser scheduler.
+   */
+  submissionScheduler?: TimelineSubmissionScheduler;
+  /**
+   * Minimum delay in milliseconds between automatic status lookups. Defaults to
+   * 2000. A provider `retryAfterMs` always wins when it is longer. Manual
+   * lookups are not throttled by this option.
+   */
+  submissionPollIntervalMs?: number;
 };
 
 /**
@@ -373,13 +433,27 @@ export interface TimelineController {
   /** Starts a new list generation; an unresolved submission stays tracked. */
   setFilter(filter: TimelineFilter): Promise<void>;
 
-  /** Freezes the payload and submission ID, then submits. */
+  /**
+   * Freezes a normalized (LF) copy of the payload and one submission ID, then
+   * submits. A second submit while a submission is unresolved resolves without
+   * I/O and without a new ID. Local invalid input rejects with `TypeError`;
+   * provider and contract failures resolve and are reported through
+   * `submission` / `error` / `contractViolation`.
+   */
   submit(input: TimelineSubmitInput): Promise<void>;
 
-  /** Queries an unresolved submission using the same submission ID. */
+  /**
+   * Queries an unresolved submission using the same submission ID. Concurrent
+   * status lookups are suppressed. Provider and contract failures resolve and
+   * are reported through state; terminal phases never regress.
+   */
   resolveSubmission(): Promise<void>;
 
-  /** Re-sends the stored payload with the same submission ID. */
+  /**
+   * Looks up the stored submission first. Only a lookup result of `unknown`
+   * allows an explicit re-send of the stored payload with the same submission
+   * ID; `pending` is never re-sent. A new ID is never generated here.
+   */
   retrySubmission(): Promise<void>;
 
   /**

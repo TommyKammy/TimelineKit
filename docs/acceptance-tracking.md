@@ -1,8 +1,8 @@
 # 受入追跡表
 
-設計書 v0.1 第 14 章の必須ケースを、実装 Phase と契約カバレッジで追跡します。G0 は契約を固定した段階で、T1 は **SDK 単体で確認できる範囲だけ**を実装・試験しました。ホストの永続化・認可・原子的確定が必要なケースは合格にしていません。
+設計書 v0.1 第 14 章の必須ケースを、実装 Phase と契約カバレッジで追跡します。G0 は契約を固定した段階、T1 は SDK 単体、T2 は埋め込み UI、T3 は SDK の投稿状態と参照永続ホストを実装・試験しました。T3 の参照ホストは **参照実装で確認した範囲**であり、本番の認証・可用性・監査・保持を保証するものではありません。実ブラウザでの ITSM 縦断は T4 の範囲です。
 
-- 状態: `未着手` / `契約固定`（G0 の型・schema はあるが試験は未） / `部分合格（SDK）` / `合格（SDK）` / `部分合格（browser）` / `合格（browser）` / `部分合格（SDK/browser）`。browser は実 engine で確認した範囲だけを指し、screen reader 実機・WCAG 全体の適合を意味しない。
+- 状態: `未着手` / `契約固定`（G0 の型・schema はあるが試験は未） / `部分合格（SDK）` / `合格（SDK）` / `部分合格（browser）` / `合格（browser）` / `部分合格（SDK/browser）` / `部分合格（SDK/host）` / `部分合格（SDK/browser/host）` / `部分合格（host）` / `合格（host）` / `合格（SDK/host）`。host は参照永続ホストの実ファイル DB・別接続 worker・HTTP で確認した範囲を指し、導入先ホストや本番運用の保証ではない。browser は実 engine で確認した範囲だけを指し、screen reader 実機・WCAG 全体の適合を意味しない。
 - 主な検証先は設計書の区分（SDK / ホスト / browser / consumer / 統合例）に従う。
 - 詳細は [contracts.md](contracts.md)、[implementation-plan.md](implementation-plan.md)、[reference-host.md](reference-host.md)、[T1 migration note](migrations/T1-headless-viewer.md) を参照。
 - メモリ Provider と UI の試験だけで、権限分離・原子的確定・障害復旧の受入を完了にしない。
@@ -11,44 +11,44 @@
 
 | ID | 検証ケース | 期待結果 | 主な検証先 | Phase | G0 契約カバレッジ | 状態 |
 |---|---|---|---|---|---|---|
-| A01 | 別 tenant / subject の ID・cursor を指定 | 拒否し、他のレコードを返さない | ホスト | T1/T3 | `Scope` 型、page semantic fixture、cursor 束縛設計 | 未着手 |
-| A02 | 内部メモ閲覧不可の利用者で一覧取得 | 本文、actor、日時、件数、placeholder、非公開行だけを理由とする継続が漏れない | ホスト | T3 | `RestrictedEntry`、`audience`、redacted fixture | 未着手 |
-| A03 | 変更前値・項目名に機密情報を含める | 開示不可の情報を応答前に除去 | ホスト | T3 | `DisplayValue`、`ChangeView` | 未着手 |
-| A04 | 操作途中で権限失効・viewer 変更 | capabilities と旧内容を破棄し、遅着応答で復活しない | SDK とホスト | T1/T3 | `accessVersion`、`generations`、`invalidate({reason:'access'})` | 部分合格（SDK） |
+| A01 | 別 tenant / subject の ID・cursor を指定 | 拒否し、他のレコードを返さない | ホスト | T1/T3 | `Scope` 型、page semantic fixture、cursor 束縛設計 | 合格（host）。tenant / subject 不一致と他 viewer の cursor を拒否（host-paging / host-http） |
+| A02 | 内部メモ閲覧不可の利用者で一覧取得 | 本文、actor、日時、件数、placeholder、非公開行だけを理由とする継続が漏れない | ホスト | T3 | `RestrictedEntry`、`audience`、redacted fixture | 合格（host）。SQL ACL で内部行を除外し、空ページ / nextCursor を漏らさない（host-paging / host-http） |
+| A03 | 変更前値・項目名に機密情報を含める | 開示不可の情報を応答前に除去 | ホスト | T3 | `DisplayValue`、`ChangeView` | 合格（host）。change の label / before / after を redaction で除去（host-events） |
+| A04 | 操作途中で権限失効・viewer 変更 | capabilities と旧内容を破棄し、遅着応答で復活しない | SDK とホスト | T1/T3 | `accessVersion`、`generations`、`invalidate({reason:'access'})` | 部分合格（SDK/host）。SDK の世代破棄と host の accessVersion / cursor VIEW_CHANGED を各層で確認。実 browser 縦断は T4 |
 | A05 | 本文・ラベル・error へ HTML と危険な URL を入力 | スクリプトや非許可外部読込が実行されない | element と adapter | T2 | text-only 方針、DOM イベント detail の最小化 | 部分合格（browser） |
 | A06 | event JSON へ関数相当文字列・renderer URL を注入 | import / eval されず、安全な型検証または fallback | core と element | T1/T2 | `entry.schema.json` の unknown property 拒否、`EntryRenderer` はコード登録のみ | 部分合格（SDK/browser） |
-| A07 | capabilities 改変で内部メモ投稿を直接要求 | ホストが現在の権限で拒否し、投稿を作らない | ホスト | T3 | capabilities は UI ヒントという契約 | 未着手 |
-| A08 | 投稿結果のキーを別主体から照会 | 保存内容・状態を無認可で開示しない | ホスト | T3 | `(tenant, actor, submissionId)` の PK 設計 | 未着手 |
+| A07 | capabilities 改変で内部メモ投稿を直接要求 | ホストが現在の権限で拒否し、投稿を作らない | ホスト | T3 | capabilities は UI ヒントという契約 | 合格（host）。内部 audience の投稿権限なしで ACCESS_DENIED、entry / submission を作らない（host-submission） |
+| A08 | 投稿結果のキーを別主体から照会 | 保存内容・状態を無認可で開示しない | ホスト | T3 | `(tenant, actor, submissionId)` の PK 設計 | 合格（host）。別 actor は unknown、別 tenant は拒否（host-submission / host-http） |
 
 ## 2. データとページング
 
 | ID | 検証ケース | 期待結果 | 主な検証先 | Phase | G0 契約カバレッジ | 状態 |
 |---|---|---|---|---|---|---|
-| D01 | 同時刻・limit+1 先読み・本文量上限で複数ページ取得 | 未返却行を飛ばさず、確定登録順で重複・欠落なく辿れる | SDK とホスト | T1/T3 | page schema の `maxItems`、cursor の upper/last 設計 | 部分合格（SDK） |
-| D02 | 古い occurredAt のイベントが後から登録 | 旧系列へ割り込まず、新しい系列で表示 | ホスト | T3 | `viewId` / membership upper bound の契約 | 未着手 |
-| D03 | 若い登録番号を確保した処理の commit を遅延 | watermark 内へ後から未観測行が出現しない | 永続ホスト | T3 | `BEGIN IMMEDIATE` + scope 順序行ロックの DDL 設計 | 未着手 |
-| D04 | cursor を改変・別 filter で再利用・期限切れ・空/過大 byte | 明示的に拒否し、無制限取得へ切り替えない | ホストと SDK | T1/T3 | `CURSOR_EXPIRED`、`CURSOR_REPEATED`、cursor 束縛設計、`minLength: 1`、T1 の非 ASCII byte 負試験 | 部分合格（SDK） |
-| D05 | cursor payload を利用者が解析 | 非公開の連番・件数・主体情報を読み取れない | ホスト | T3 | サーバー側乱数参照 cursor の設計 | 未着手 |
-| D06 | 同じ sourceEventId を並行再配送 | 1 つの論理イベントとなる | 永続ホスト | T3 | `timeline_source_dedup` の unique key / FK。redaction 後も内部キーを保持 | 未着手 |
+| D01 | 同時刻・limit+1 先読み・本文量上限で複数ページ取得 | 未返却行を飛ばさず、確定登録順で重複・欠落なく辿れる | SDK とホスト | T1/T3 | page schema の `maxItems`、cursor の upper/last 設計 | 合格（SDK/host）。SDK のページ系列と host の limit+1 / byte cut / 全件走査を確認（host-paging） |
+| D02 | 古い occurredAt のイベントが後から登録 | 旧系列へ割り込まず、新しい系列で表示 | ホスト | T3 | `viewId` / membership upper bound の契約 | 合格（host）。旧 cursor の upper は固定、refresh で新しい系列に表示（host-paging） |
+| D03 | 若い登録番号を確保した処理の commit を遅延 | watermark 内へ後から未観測行が出現しない | 永続ホスト | T3 | `BEGIN IMMEDIATE` + scope 順序行ロックの DDL 設計 | 合格（host）。別接続 worker が commit を保留している間、旧 watermark に未観測行が出ないことを確認（host-concurrency） |
+| D04 | cursor を改変・別 filter で再利用・期限切れ・空/過大 byte | 明示的に拒否し、無制限取得へ切り替えない | ホストと SDK | T1/T3 | `CURSOR_EXPIRED`、`CURSOR_REPEATED`、cursor 束縛設計、`minLength: 1`、T1 の非 ASCII byte 負試験 | 合格（SDK/host）。viewer / scope / filter / TTL / 空 / 8 KiB 超を拒否（host-paging / host-http） |
+| D05 | cursor payload を利用者が解析 | 非公開の連番・件数・主体情報を読み取れない | ホスト | T3 | サーバー側乱数参照 cursor の設計 | 合格（host）。32 byte 乱数の base64url で、内部位置・主体・件数を埋め込まない（host-paging） |
+| D06 | 同じ sourceEventId を並行再配送 | 1 つの論理イベントとなる | 永続ホスト | T3 | `timeline_source_dedup` の unique key / FK。redaction 後も内部キーを保持 | 合格（host）。並行 worker 再配送を 1 entry に収束、redaction 後も同じ entry（host-events / host-concurrency） |
 | D07 | 同一 entry 同版の矛盾、未知 schema、scope 不一致 | 契約エラー。raw payload を画面やログへ公開しない | core と Controller | T1 | `PROJECTION_CONFLICT`、`SCOPE_MISMATCH`、semantic fixture | 合格（SDK） |
 | D08 | 正常 schema の未知 eventType | 認可済み summary による安全な表示 | element | T2 | unknown eventType fixture、`summary` 型 | 合格（browser） |
-| D09 | refresh で訂正・伏字・削除を反映 | 旧内容が新一覧へ残らない。存在非公開なら行ごと消える | SDK とホスト | T1/T3 | `projectionVersion`、redacted / deleted 型 | 部分合格（SDK） |
+| D09 | refresh で訂正・伏字・削除を反映 | 旧内容が新一覧へ残らない。存在非公開なら行ごと消える | SDK とホスト | T1/T3 | `projectionVersion`、redacted / deleted 型 | 部分合格（SDK/host）。SDK の refresh と host の redaction / soft delete・version 増加・旧 cursor VIEW_CHANGED を確認。存在も非公開にする行削除は参照 host 未実装 |
 | D10 | 500 件または保持量の上限に到達 | 保持量を抑えながら、明示操作でさらに古い履歴へ進める | Controller と element | T1/T2 | `LIMITS.retainedEntriesMax` / `retainedDtoBytesMax`、pagination | 部分合格（SDK/browser） |
 
 ## 3. 投稿と障害
 
 | ID | 検証ケース | 期待結果 | 主な検証先 | Phase | G0 契約カバレッジ | 状態 |
 |---|---|---|---|---|---|---|
-| C01 | 内部から関係者向けへ入力モード変更 | 本文が自動転記されない。対象が文字で明確 | element | T2 | `Audience`、`SubmissionState.audience`、下書き分離方針 | 未着手 |
-| C02 | 同じ submissionId・同じ内容を並行送信 | 1 件だけ保存され、同じ結果に収束 | 永続ホスト | T3 | `(tenant, actor, submissionId)` PK、fingerprint 設計 | 未着手 |
-| C03 | 同じ ID で本文または audience を変更 | conflict。上書き・追加作成をしない | 永続ホスト | T3 | fingerprint 固定配列、`IDEMPOTENCY_CONFLICT` | 未着手 |
-| C04 | commit 直後に HTTP 応答を喪失 | unknown となり、照会で元の結果を取得。新 ID へ自動変更しない | SDK と永続ホスト | T3 | `SubmissionStatus` の unknown、同一 ID 照会契約 | 未着手 |
-| C05 | 送信中の Abort、不正 receipt、応答順序逆転 | unknown を照合でき、committed 後の古い pending で退行しない | Controller | T3 | terminal 固定、`SUBMISSION_TERMINAL_REGRESSION`、`reconciliationRequired` | 未着手 |
-| C06 | 保存後に投稿権限だけを失う | 結果閲覧が許可されるなら元の確定結果を取得できる | ホスト | T3 | 投稿権限と結果閲覧権限の分離方針 | 未着手 |
-| C07 | 処理中の再送に認証・権限エラーを返す | その要求の拒否と論理投稿の rejected を混同しない | SDK と永続ホスト | T3 | request error と terminal rejected の分離 | 未着手 |
-| C08 | 使用済みキーの保持期限が過ぎる | 同じ ID を初回として再実行しない。expired または照合要求 | ホスト | T3 | `expired`、結果キー自動削除なしの設計 | 未着手 |
-| C09 | 投稿成功後に一覧 refresh が失敗・遅延 | 保存済み表示を維持し、再投稿を促さない | element | T2/T3 | `receipt`、`projection: pending`、`stale` | 未着手 |
-| C10 | 投稿中に filter 変更または scope 変更 | filter 変更は元投稿を追跡。scope 変更は新画面へ旧結果を反映しない | Controller | T3 | `generations.list` と `session` / `access` の独立 | 未着手 |
+| C01 | 内部から関係者向けへ入力モード変更 | 本文が自動転記されない。対象が文字で明確 | element | T3 | `Audience`、audience 別 draft、文字ラベル | 合格（browser） |
+| C02 | 同じ submissionId・同じ内容を並行送信 | 1 件だけ保存され、同じ結果に収束 | 永続ホスト | T3 | `(tenant, actor, submissionId)` PK、fingerprint 設計 | 合格（host）。別接続 worker の並行 same payload が 1 entry / 同一 receipt に収束（host-concurrency） |
+| C03 | 同じ ID で本文または audience を変更 | conflict。上書き・追加作成をしない | 永続ホスト | T3 | fingerprint 固定配列、`IDEMPOTENCY_CONFLICT` | 合格（host）。body / audience / scope 変更を conflict とし、entry を追加しない（host-submission / host-concurrency） |
+| C04 | commit 直後に HTTP 応答を喪失 | unknown となり、照会で元の結果を取得。新 ID へ自動変更しない | SDK と永続ホスト | T3 | `SubmissionStatus` の unknown、同一 ID 照会契約 | 部分合格（SDK/browser/host）。SDK の unknown / 同一 ID 照会と、host の HTTP 応答 drop 後・再起動後の receipt 回収を各層で確認。実 browser 縦断は T4 |
+| C05 | 送信中の Abort、不正 receipt、応答順序逆転 | unknown を照合でき、committed 後の古い pending で退行しない | Controller | T3 | terminal 固定、`SUBMISSION_TERMINAL_CONFLICT`、`SUBMISSION_RECEIPT_INVALID`、`reconciliationRequired` | 部分合格（SDK）。Abort 無視・terminal 順逆・矛盾 receipt を unit で確認 |
+| C06 | 保存後に投稿権限だけを失う | 結果閲覧が許可されるなら元の確定結果を取得できる | ホスト | T3 | 投稿権限と結果閲覧権限の分離方針 | 合格（SDK/host）。SDK は capability で gate せず、host は viewResults 独立で same payload / lookup の receipt を回収（host-submission / host-independent） |
+| C07 | 処理中の再送に認証・権限エラーを返す | その要求の拒否と論理投稿の rejected を混同しない | SDK と永続ホスト | T3 | request error と terminal rejected の分離 | 合格（SDK/host）。SDK は provider rejection を rejected にせず、host は権限エラーで terminal row を作らず後から同じ ID を受理（host-submission） |
+| C08 | 使用済みキーの保持期限が過ぎる | 同じ ID を初回として再実行しない。expired または照合要求 | ホスト | T3 | `expired`、結果キー自動削除なしの設計 | 部分合格（host・無期限保持方式）。参照 host は used key を無期限に保持し、redaction 後・再起動後も同じ receipt を返す。期限切れ方式（expired / 照合要求）は未実装 |
+| C09 | 投稿成功後に一覧 refresh が失敗・遅延 | 保存済み表示を維持し、再投稿を促さない | element | T3 | `receipt`、`projection: pending`、`stale` | 合格（browser）。refresh 失敗・projection pending・filter 外を別文言で確認 |
+| C10 | 投稿中に filter 変更または scope 変更 | filter 変更は元投稿を追跡。scope 変更は新画面へ旧結果を反映しない | Controller | T3 | `generations.list` と `session` / `access` の独立 | 合格（SDK）。filter/refresh は追跡継続、context/access/destroy は detach・late 破棄 |
 
 ## 4. UI と配布
 
@@ -89,7 +89,7 @@
 | `scripts/smoke-node.mjs` | build 済み ESM を Node で import し、DOM なしで validator / 表示変換 / Controller を実行 |
 | `test/dependencies.test.ts`、`tsconfig.pure.json` | pure core の DOM / I/O / 時計 / 乱数 / controller 逆 import 禁止 |
 
-未確認の範囲（T1 時点）: 実ブラウザ、永続 SQLite ホスト、並行 HTTP、認可された集合の決定、cursor の束縛・TTL・秘匿、投稿の冪等・照会・再送（T3）。T2 で実ブラウザの一部を追加確認しましたが、A01〜A03、A07、A08、D02、D03、D05、D06、C01〜C10、P02、P03、I01〜I03 は未着手のままです。
+未確認の範囲（T1 時点・歴史）: 実ブラウザ、永続 SQLite ホスト、並行 HTTP、認可された集合の決定、cursor の束縛・TTL・秘匿、投稿の冪等・照会・再送（T3）。T2 で実ブラウザの一部を追加確認しましたが、A01〜A03、A07、A08、D02、D03、D05、D06、C01〜C10、P02、P03、I01〜I03 は未着手のままです。
 
 ## T2 試験証跡（実ブラウザ）
 
@@ -109,7 +109,57 @@
 | `test/browser/screenshots/` | `demo-light.png`、`demo-dark.png`、`demo-narrow-320.png`（chromium、2026-11-30 実行） |
 | `packages/element/test/display-helpers.test.ts` | 日時整形・日付 run・locale / timeZone fallback、辞書 fallback と own property、status 文言 |
 
-未確認の範囲: screen reader 実機での読み上げ、IME 変換中の送信（composer は T3）、ホスト Provider の認可・永続化、Zoom / 200% 表示、WebKit の macOS 既定 Tab 移動（form control のみ。button は programmatic focus と Enter で確認）、bundle サイズ、tarball consumer、主要 browser の対象バージョン確定（T4）。したがって U01 / U02 / U04 / P04 は部分合格のままで、WCAG 全体への適合は主張しません。
+未確認の範囲（T2 時点）: screen reader 実機での読み上げ、IME 変換中の送信（composer は T3）、ホスト Provider の認可・永続化、Zoom / 200% 表示、WebKit の macOS 既定 Tab 移動（form control のみ。button は programmatic focus と Enter で確認）、bundle サイズ、tarball consumer、主要 browser の対象バージョン確定（T4）。したがって U01 / U02 / U04 / P04 は部分合格のままで、WCAG 全体への適合は主張しません。
+
+## T3 試験証跡（SDK / 実ブラウザ）
+
+`pnpm verify`（build / typecheck / Vitest / Node smoke / package boundary）と `pnpm test:browser`（Playwright / Vite、テスト所有の `127.0.0.1:4173`）で確認しています。この節は SDK / element の証跡です。参照永続ホストの証跡は次の「T3 試験証跡（参照永続ホスト）」に分けて記載します。
+
+| 証跡 | 対象 |
+|---|---|
+| `packages/core/test/submission.test.ts` | capabilities fail-closed、LF 正規化・無 trim・UTF-8 上限、ID 1 回、二重送信抑止、provider rejection / 未知例外の安全化、不正 receipt、terminal 矛盾・非退行、late pending、照会同時抑止、manual 無制限、retry の lookup-first と同一 ID 再送、unknown 以外で再送しない、detach（original scope/ID、body なし、一度だけ、遅着破棄）、callback 再入（ID 生成・購読・detach）、保持上限、injected scheduler の最大 3 回・retryAfter・terminal 停止 |
+| `test/t3-adversarial.test.ts` | 独立担当が所有する敵対試験。実装担当は編集していない |
+| `test/browser/composer.spec.ts` | 標準 composer の表示条件、audience 別 draft と自動転記なし、Enter 改行・IME composition・Ctrl/Cmd+Enter で送信しない、draft-state detail に本文なし、refresh 中の focus/selection 維持、過大 text、readonly、access 無効化での draft 破棄、host composer slot と標準結果 notice、pending 凍結・committed draft 消去、filter 外の保存済み表示、rejected の修正、unknown の照会・同一 ID 再送、自動照会 3 回 |
+| `test/browser/submission.spec.ts` | LF 正規化と 1 回の ID 採番、応答喪失後の status 回収、projection pending、refresh 失敗でも保存済み、複数 instance の独立、pending で retry 非表示 |
+| `packages/element/test/display-helpers.test.ts` ほか | status / 辞書 / 日時整形の回帰 |
+
+2026-11-30 の実行結果: `pnpm test` は 25 files / 423 tests pass（独立 T1 / T3 test、ホスト担当の test を含む）。`pnpm test:browser` は 244 passed / 2 skipped（visual screenshot は chromium のみ。3 engine で T3 composer / submission 24 tests を含む）。同日、参照ホストの 110 tests / 9 files、`pnpm verify` 423 tests、host tsconfig、diff check も親が再実行して成功しています。ホストの並行性・認可・永続復旧は次の host 節で検証済みです。
+
+未確認の範囲（T3 SDK/browser 時点）: 実 IME 入力メソッドでの操作（composition を DOM で模擬）、screen reader 実機、HTTP / SQLite の実障害、投稿結果の保持期限、host composer slot から送信するホスト実装の認可。A01〜A03 / A07 / A08、C02 / C03 / C08、D02 / D03 / D05 / D06 は当時未着手でしたが、現在は参照ホスト節の実ファイル DB 試験で確認済みです。C08 の期限方式と実 browser 縦断は未実装 / T4 です。
+
+## T3 試験証跡（参照永続ホスト）
+
+参照実装（`examples/host`）の実ファイル SQLite・別接続 `worker_threads`・HTTP adapter で確認した証跡です。導入先ホストや本番の認証・可用性・監査・保持を保証するものではありません。設計と限界は [reference-host.md](reference-host.md) を参照してください。
+
+実行コマンド:
+
+```sh
+pnpm vitest run test/host*.test.ts test/reference-host-schema.test.ts
+pnpm exec tsc -p examples/host/tsconfig.json
+pnpm verify
+```
+
+2026-11-30 の実行結果: **110 tests / 9 files pass**（host 担当の実装試験 94 + 独立検証 16。内訳: paging 19、submission 23、events 10、http 16、http-provider 12、concurrency 4、source 6、独立 16、G0 DDL 4）。`pnpm verify` は 423 tests / 25 files、host tsconfig、diff check も成功。HTTP はすべて port 0、既存 DSH GUI（56022）を使用しない。
+
+| 証跡 | 対象 |
+|---|---|
+| `test/host-paging.test.ts` | A01/A02、D01/D02/D04/D05、SQL ACL、内部メモ非開示、cursor 束縛・TTL・cap、byte cut、watermark、clock 後退、accessVersion |
+| `test/host-submission.test.ts` | A07/A08、C02/C03/C06/C07/C08 の逐次系、fingerprint、LF / 16 KiB / blank / closed DTO、actor 偽装、rollback、terminal rejected、再起動回収、旧 limit 回収 |
+| `test/host-events.test.ts` | A03、D06/D09、source dedup、correlation 区別、redaction / soft delete、開示 projection 消去、通知 |
+| `test/host-http.test.ts` | Cookie/CSRF/Origin、actor ヘッダー無視、tenant/scope 分離、HTTP provider、応答喪失、sanitized log、port close |
+| `test/host-http-provider.test.ts` | closed な SubmissionStatus、Node Cookie モード、browser `credentials:'include'` モード、server entry 非依存 |
+| `test/host-concurrency.test.ts` | C02/C03、D03、D06。別接続 worker の並行 same/different payload、遅い commit、並行 source dedup |
+| `test/host-source.test.ts` | 実行時 import 境界、browser-safe な http-provider、schema/migration、SDK への `node:*` 非混入、Node 型ストリッピング直接起動 + 実 HTTP |
+| `test/host-independent.test.ts` | 独立担当が所有する敵対・差分試験 16 件。実装担当は編集していない |
+| `test/reference-host-schema.test.ts` | G0 `schema.sql` の互換性（変更なし）と T3 migration |
+
+層別の扱い:
+
+- A04 は SDK の世代破棄と host の accessVersion / cursor 無効化を各層で確認済みですが、実 browser での権限失効縦断は T4 です。
+- C04 は SDK の unknown / 同一 ID 照会、host の HTTP 応答喪失・再起動後の receipt 回収を各層で確認済みですが、実 browser 縦断は T4 です。
+- C08 は参照 host が used key を無期限保持する方式です。redaction 後も submission row を保持し、再起動後の同一 ID / 同一 payload 再送で同じ receipt を返します。期限切れ方式（expired / 照合要求）は未実装です。
+- D09 の redaction / soft delete と version 増加は host で確認済みです。存在も非公開にする行削除は参照 host の対象外です。
+- I01〜I03 / P02・P03 は T4 の統合例・配布 consumer の範囲で、引き続き未着手です。
 
 ## 更新ルール
 

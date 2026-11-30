@@ -16,7 +16,7 @@
 | G0 | 完了・管理者承認 | G0の初回ローカルコミット（履歴参照） | 型・Schema・fixture・6 ADR・依存境界、整合性検査 |
 | T1 | 完了・管理者承認 | T1ローカルコミット（履歴参照） | pure validator / 表示変換 / Headless閲覧 / 世代・保持上限 / メモリProvider |
 | T2 | 完了・管理者承認 | T2ローカルコミット（履歴参照） | element / 関数API / ja・en / テーマ / renderer / browser検証 |
-| T3 | 次段階 | — | 投稿状態 / 下書き分離 / 永続SQLiteホスト / 認可・冪等性・障害復旧 |
+| T3 | 完了・管理者承認 | T3ローカルコミット（履歴参照） | 投稿状態 / 下書き分離 / 永続SQLiteホスト / 認可・冪等性・障害復旧 |
 | T4 | 未着手 | — | ITSM・第2レコード / tarball consumer / bundle・負荷計測 / 文書 / 全受入 |
 
 ## G0 レビュー記録
@@ -72,6 +72,30 @@
 - 管理者がlight/dark/320pxのスクリーンショットを実見し、文字の可読性、内部メモの区別、変更値状態、狭い画面の折返しを確認。test serverの4173は終了後bind可能、常駐jobなし。
 - 関数APIがnative HTMLElementを返す契約調整を承認。通常importに登録副作用はなく、define entryのみ登録する。
 - T2は閲覧UIとして承認。投稿・IME送信・下書きはT3、screen reader実機・WCAG全体適合は未検証と明記。
+
+## T3 の担当と所有境界
+
+- 基点コミット: `deb8c92`（T2）。
+- `flash-t3-sdk`: 投稿Controller、plain composer、audience別下書き、SDK・browser tests、SDK文書。root configの統合担当。
+- `flash-t3-host`: 参照SQLiteホスト、HTTP/認証・CSRF adapter、実DB・別接続・再起動tests、参照ホスト文書。
+- `flash-t3-adversarial`: 独立した投稿Controller試験のみ。実装担当は編集しない。
+- 初回委任で、terminal非退行、lookup先行の同一ID再送、listとsubmit世代分離、凍結本文の廃棄、通知再入、認可済SQL集合のLIMIT、固定watermark、opaque cursor、永続冪等結果を明示した。
+- ホストの並行性は別DB接続を持つworker/childで、応答喪失はcommit後再起動照会で検証する。同一同期接続のPromise.allを証拠にしない。
+- 契約裁定: SDKもsubmit snapshot取得時にCRLF/CRをLFへ統一し、以降の上限・凍結payloadへ同じtextを使う（trimしない）。ホストの独立した正規化・検査義務は維持する。
+- 契約裁定: Providerの要求失敗・不正receipt・terminal矛盾はPromise rejectionを漏らさずstateで報告する。ローカルの不正引数はprogrammer errorとしてreject可。
+- 初回委任文の `not_found` は誤記。wireへ追加せず、元設計§8.5の「照会unknown後に同一ID/payloadを明示再送」を使う。unknownは未保存保証ではない。pendingは再送しない。
+- 自動照会最大3回は自動反復への上限であり、利用者による手動再照会を生涯3回へ制限しない。retryAfterは尊重し、timer詳細に依存しない独立試験とする。
+- 新規submitはcapabilities未取得ならControllerでも拒否し、I/OとID採番を行わない。既存投稿の結果照会は新規投稿許可と別に扱う。
+- terminal確定後の無効化済要求による遅着pending/unknownは、確定状態を変更せず破棄すればよく、警告の発生までは必須としない。比較可能な同一投稿の相反terminalは照合を要求する。
+- 独立投稿試験20件のpass報告を受領（実装途中の証跡）。親はapplyStatus通知後の旧cleanupが次の論理投稿をabortしないか、retryのlookup後identity、detach callback再入後の上書きを追加レビュー・回帰試験依頼した。
+- 追加の独立回帰試験により、Aの確定通知中にBを開始してもAのcleanupがBをabortしないことを確認（21 tests pass）。afterTerminalのepoch/ID照合で修正済み。retryの異投稿送信は公開APIで再現できず、未確認仮説として扱いゲート阻害とはしない。
+- ホストAPI共有後、`flash-t3-host-independent` を追加。新規host独立試験だけを所有し、実装担当は編集しない。親はUnicode ID長・西暦0〜99の日時・再起動後の既存投稿に対する新規body上限適用順を追加レビュー依頼した。いずれも修正し、独立試験で境界・再起動回収を確認した。返却session.actorと内部actorの参照共有も独立試験で検出・copy/freezeに修正。
+- 親はHTTP providerが未知status/receipt項目・不正retryAfterを再構築で落とす経路を検出。negative 3件が修正前RED→修正後GREEN、独立host計16件pass。HTTP providerはbrowser-safe単独moduleへ分離し、ブラウザ管理cookieモードを追加（実ブラウザ結合はT4）。
+- ホスト実装完了報告を受領後、親がホスト＋DDLの9 files / 110 testsを再実行し成功。恒久host tsconfigの型検査とdiff checkも成功。実DB・HTTP・再起動・別worker接続を含む。
+- composer追加レビュー: readonly中の新規書込不可と既存結果照会を分離し、未解決投稿の照会ボタンを入力form外へ分離。3 engineの回帰試験で修正確認。elementはretryAfter中の手動操作をcooldownし、headless手動照会は回数無制限・即時（暗黙clockなし）、自動照会は注入schedulerで最大3回とする契約を文書化して承認。
+- 管理者の最終再実行: `pnpm verify` が423 tests / 25 files、build、型検査、Node smoke、package境界を含め成功。`pnpm test:browser` は244 passed / 2 skipped（撮影の非Chromiumのみ）。追加host tsconfigとdiff checkも成功。
+- 管理者がブラウザで標準composerを表示し、lightと320px darkの入力・公開範囲・送信ボタンを目視確認。証跡は `test/browser/screenshots/composer-light-review.png` / `composer-dark-narrow-review.png`。consoleはfixtureのfavicon 404のみ。レビュー用の一時Vite jobを終了・回収した。
+- host文書と受入表を統合し、実DB/HTTP/workerの参照ホスト受入と、T4へ残す実ブラウザ縦断・配布・計測、実機IME/読み上げ未検証を区別した。T3を実装段階として承認する。
 
 ## T1以降のレビュー重点
 

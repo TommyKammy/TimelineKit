@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用（G0、2026-11-30）。Controller の状態機械は T3（TK-10）、永続ホストは T3（TK-11）。
+採用（G0、2026-11-30）。Controller の状態機械と plain composer は T3 の SDK で実装済み（TK-10）。参照永続ホスト（TK-11〜13）もT3で実装・検証済み。参照実装の受入範囲は[追跡表](../acceptance-tracking.md)を参照。
 
 ## 背景
 

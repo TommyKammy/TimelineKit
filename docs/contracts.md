@@ -1,14 +1,14 @@
-# 公開契約インデックス（G0 + T1 + T2）
+# 公開契約インデックス（G0 + T1 + T2 + T3）
 
-TimelineKit G0 で固定し、T1 で閲覧 SDK、T2 で埋め込み UI を追加した公開契約の一覧です。設計書 v0.1 の第 3〜9 章・第 12 章・第 15 章を具体化したもので、実装状況は [implementation-plan.md](implementation-plan.md) を参照してください。
+TimelineKit G0 で固定し、T1 で閲覧 SDK、T2 で埋め込み UI、T3 で plain 投稿と投稿状態機械を追加した公開契約の一覧です。設計書 v0.1 の第 3〜9 章・第 12 章・第 15 章を具体化したもので、実装状況は [implementation-plan.md](implementation-plan.md) を参照してください。
 
 ## 1. パッケージとエントリ
 
 | エントリ | 種別 | G0 の内容 | 実装フェーズ |
 |---|---|---|---|
 | `@timelinekit/core` | 純粋 | JSON DTO 型、`LIMITS`、enum 定数、`ValidationResult`、validator、表示変換 | 型は G0、validator / 表示変換は T1 |
-| `@timelinekit/core/controller` | I/O 調整 | `TimelineProvider`、`TimelineController`、`TimelineControllerState`、`TimelineProviderError`、投稿状態 | 型は G0、閲覧 Controller は T1、投稿状態機械は T3 |
-| `@timelinekit/element` | ブラウザ | `createTimeline`、`<timeline-kit>`、`CreateTimelineOptions`、`EntryRenderer`、DOM イベント、slot/part/CSS 変数 | 型は G0、実装は T2 |
+| `@timelinekit/core/controller` | I/O 調整 | `TimelineProvider`、`TimelineController`、`TimelineControllerState`、`TimelineProviderError`、投稿状態、任意 scheduler | 型は G0、閲覧 Controller は T1、投稿状態機械は T3 実装済み（SDK） |
+| `@timelinekit/element` | ブラウザ | `createTimeline`、`<timeline-kit>`、`CreateTimelineOptions`、`EntryRenderer`、plain composer、DOM イベント、slot/part/CSS 変数 | 型は G0、閲覧 UI は T2、composer は T3 |
 | `@timelinekit/element/define` | ブラウザ副作用 | `<timeline-kit>` の明示登録 | T2 |
 | `@timelinekit/element/locales/ja` | 静的データ | 日本語辞書 `ja` | T2 |
 | `@timelinekit/core/schema/entry.schema.json` | JSON Schema | 1 Entry の wire 契約 | G0 |
@@ -164,15 +164,15 @@ export type TimelineProviderError = {
 | `stale` | 一時失敗時に旧表示を保持している |
 | `error` | 正規化済み Provider エラー |
 | `contractViolation` | `CURSOR_REPEATED`、`PAGE_SERIES_BROKEN`、`PROJECTION_CONFLICT`、`SUBMISSION_TERMINAL_REGRESSION`、`SUBMISSION_TERMINAL_CONFLICT`、`SUBMISSION_RECEIPT_INVALID` |
-| `submission` | 未解決投稿 1 件の状態 |
+| `submission` | 未解決投稿 1 件の状態（T3 で `error`、`checking`、`autoFollowCount`、`autoFollowStopped` を追加） |
 
-`submission.body` は送信時に固定した `PlainBody` で、`sending` / `pending` / `unknown` の間だけ保持します。terminal、context 変更、access 無効化で破棄し、DOM イベント detail には載せません。
+`submission.body` は送信時に固定した `PlainBody` で、`sending` / `pending` / `unknown` の間だけ保持します。terminal、context 変更、access 無効化で破棄し、DOM イベント detail には載せません。T3 の追加フィールド `submission.error` は submit / status 要求の安全な正規化 error で、list error とは独立です。`checking` は status 照会中、`autoFollowCount` / `autoFollowStopped` は注入 scheduler による自動照会の回数と停止状態です。
 
 ### Controller メソッド
 
 `createTimelineController(options)` は T1 で読み取り専用の閲覧を実装します。契約上のメソッドは `getState`、`subscribe`、`refresh`、`loadMore`、`setContext`、`setFilter`、`submit`、`resolveSubmission`、`retrySubmission`、`invalidate`、`destroy` です。
 
-T1 の `submit` / `resolveSubmission` / `retrySubmission` は未提供です。Provider I/O・状態変更・submissionId 採番を行わず、`TimelineSubmissionUnavailableError`（`code: 'SUBMISSION_UNAVAILABLE'`）で reject します。T3 で同じメソッド契約のまま実装します。
+T3 で `submit` / `resolveSubmission` / `retrySubmission` を実装しました。詳細は [T3 migration note](migrations/T3-comment-composer.md) と下記の投稿節を参照してください。
 
 - 構築時に I/O を行わず、明示的な `refresh()` で最初の取得を行います。
 - `loadMore` は同時 1 件。空ページの自動追跡は最大 3 回。
@@ -187,14 +187,26 @@ T1 の `submit` / `resolveSubmission` / `retrySubmission` は未提供です。P
 - 同じ cursor の再返却・循環は `CURSOR_REPEATED`、空ページの自動追跡は最大 3 回です。一時失敗した追加取得で未採用だった cursor は系列へ永続化せず、同じ要求の再試行を循環と誤判定しません。
 - `loadMore` の応答が `accessVersion` と `viewId` を同時に変えた場合は、単ページの構造検証後に access を先に比較し、access 世代を進めて旧内容を破棄したうえで初回再取得します。view だけの変更はページ系列破壊として扱います。
 
-## 6. Element 契約（`@timelinekit/element`、T2 実装済み）
+### 投稿状態機械（T3）
+
+- 新規 `submit` は fail-closed です。`capabilities` 未取得、`commentAudiences` にない audience、`maxCommentBytes <= 0`、`submitComment` / `getSubmissionStatus` の片方欠落では、ID を採番せず Provider I/O を行いません。入力不正は `TypeError`、Provider 能力不足は `TimelineSubmissionUnavailableError` です。
+- 1 回の送信で ID は 1 回だけ採番します。CRLF / CR を LF に正規化し、trim せず、正規化後の UTF-8 byte で上限を判定します。body と request は凍結し、Provider へ同じ text を渡します。
+- `sending` / `pending` / `unknown` 中の `submit` は no-op です（新 ID・I/O なし）。`committed` / `rejected` は終端で、後着 `pending` / `unknown` / `expired` で退行しません。同一 session / access / 論理 ID の矛盾 terminal は `SUBMISSION_TERMINAL_CONFLICT` + `reconciliationRequired`、不正 receipt は `SUBMISSION_RECEIPT_INVALID` + `unknown` です。
+- Provider rejection は reject ではなく state で通知します。`state.submission.error` に正規化し、未知例外は `UNAVAILABLE` の固定 message にします。`ACCESS_DENIED` / `SESSION_EXPIRED` / `VIEW_CHANGED` は terminal rejected ではなく、detach と access 世代更新へ回します。
+- `resolveSubmission` は `sending` / `pending` / `unknown` の間だけ同じ ID で照会します。同時 status は 1 件で、手動照会回数に上限はありません。
+- `retrySubmission` は `unknown` のときだけ動作し、照会を先に行います。照会が `unknown` を返した場合だけ、同一 ID・同一 body で再送します。`pending` は照会も再送もせず、照会失敗・terminal 結果では再送しません。新しい ID は採番しません。
+- 自動照会は注入された `submissionScheduler` がある場合だけ動き、最大 3 回（`LIMITS.statusPollMax`）です。`retryAfterMs` と `submissionPollIntervalMs`（既定 2000 ms）の長い方を尊重します。controller は暗黙の clock / timer を持ちません。element はブラウザ scheduler を既定注入します。
+- `setContext`、`invalidate({reason:'access'})`、`destroy`、accessVersion 変更、access 系 Provider error では、未解決投稿を中断し、`onSubmissionDetached({scope, submissionId, reason})` を一度だけ呼びます。本文は渡さず、遅着応答は generation / serial / ID で破棄します。`setFilter` / `refresh` は未解決投稿を追跡し続けます。
+- 外部 callback の再入（ID 生成器、購読者、detach callback、renderer / DOM event listener）で context / access / 新しい投稿が始まった場合、旧操作は新しい state・request・timer を上書き・中断しません。
+
+## 6. Element 契約（`@timelinekit/element`、T2 / T3 実装済み）
 
 ### 6.1 エントリと接続
 
 - `@timelinekit/element` は副作用なしです。`<timeline-kit>` を登録するのは `@timelinekit/element/define` だけです。重複 define は安全に無視します。
 - `createTimeline(container, options)` は native `div` に open shadow root を作り、共有 view を mount します。`customElements` の登録・upgrade を必要とせず、戻り値は `{ controller, element, destroy() }` です。`element` は mount した `div` です。
 - `createTimeline` は接続後に初回 `refresh()` を 1 回だけ行います。`destroy()` は冪等で mount node を除去します。
-- `<timeline-kit>` は property で `provider`、`context`、`createSubmissionId`、`filter`、`pageSize`、`retentionLimit`、`maxRetainedBytes`、`renderers`、`dictionary`、`onOpenEntry`、`onSubmissionDetached`、`locale`、`timeZone`、`theme`、`readonly` を受け取ります。`configure(config)` は同じ形で、接続後の初回 1 回だけ取得を開始します。開始後の `configure()` はエラーとし、scope / viewer 変更は `setContext()` を使います。
+- `<timeline-kit>` は property で `provider`、`context`、`createSubmissionId`、`filter`、`pageSize`、`retentionLimit`、`maxRetainedBytes`、`renderers`、`dictionary`、`onOpenEntry`、`onSubmissionDetached`、`submissionScheduler`、`submissionPollIntervalMs`、`locale`、`timeZone`、`theme`、`readonly` を受け取ります。`configure(config)` は同じ形で、接続後の初回 1 回だけ取得を開始します。開始後の `configure()` はエラーとし、scope / viewer 変更は `setContext()` を使います。
 - 属性は `theme`（`light` / `dark` / `auto`）、`locale`、`time-zone`、`readonly` だけです。表示属性・dictionary・renderers の変更は再描画のみで provider を再呼び出ししません。required 設定がないときは取得を始めず、status に設定不足を表示します。
 - upgrade 前に設定された property は upgrade 時に引き継ぎます。`connectedCallback` で接続世代を作り、不要な取得をしません。切断時は controller・購読・renderer・DOM イベントを止め、再接続は新しい接続世代として初回取得を 1 回行います。
 - 初回取得後の `provider` / `createSubmissionId` / `pageSize` / `retentionLimit` / `maxRetainedBytes` / `onSubmissionDetached` の property 変更は error にします（再マウントが必要）。`context` と `filter` の property 代入は `setContext()` / `setFilter()` と同様に新しい取得を開始します。
@@ -215,7 +227,7 @@ T1 の `submit` / `resolveSubmission` / `retrySubmission` は未提供です。P
 
 ### 6.3 slots / parts / CSS 変数
 
-- slots は `header-extra`、`empty-state`、`composer`。`composer` slot にホストが内容を入れた場合だけ領域を表示します。T2 は標準 composer を持たないため、入力欄・送信ボタンは既定で存在しません。
+- slots は `header-extra`、`empty-state`、`composer`。T3 の標準 composer は Provider・capabilities・`readonly` が揃ったときだけ DOM に現れます。ホストが `composer` slot に内容を入れた場合は標準フォームを DOM から外し、標準の送信結果 notice は残します。
 - parts は `root`、`header`、`status`、`list`、`entry`、`comment`、`activity`、`composer`、`submit-button`、`pagination`。内部 DOM の全階層は公開しません。
 - CSS 変数は `--timeline-background`、`--timeline-text`、`--timeline-muted`、`--timeline-border`、`--timeline-accent`、`--timeline-internal-background`、`--timeline-font-family`、`--timeline-radius`。すべて `var(--timeline-*, fallback)` として読み、ホスト側の指定を上書きしません。既定フォントは system font で、外部 font / image / CDN を読みません。
 
@@ -230,20 +242,29 @@ T1 の `submit` / `resolveSubmission` / `retrySubmission` は未提供です。P
 
 - `timeline-ready` は接続・設定完了後に接続世代ごとに 1 回、`timeline-state-change` / `timeline-error` / `timeline-entry-open` は必要な状態変化で発火します。`bubbles: true`、`composed: true`。`timeline-ready` は接続時に同期発火するため、Custom Element では append 前に listener を付けてください。関数 API では container / document 側で先に listener を付けます。
 - detail は `timeline-ready` / `timeline-entry-open` が scope と entryId、`timeline-state-change` が scope・load phase・submission phase、`timeline-error` が scope・code・任意の diagnosticId だけです。本文・変更値・下書き・raw error を含めません。
-- `timeline-draft-state` は T2 では発火しません（composer 未実装）。ホストの状態変更 listener が同期に access 無効化・context 変更・destroy した場合、旧状態の error を後から発火しません。
+- `timeline-draft-state` は T3 の標準 composer で発火します。detail は `{scope, audience, hasDraft, frozen, phase}` のみで、本文・receipt・raw error を含みません。ホストの状態変更 listener が同期に access 無効化・context 変更・destroy した場合、旧状態の error を後から発火しません。
 
 ### 6.6 dictionary
 
 - `locale` は日時整形だけを決め、UI 文言は明示した `dictionary` が決めます。既定は英語辞書で、未定義キーは英語へ fallback します。値は常に textContent で描画し、HTML として解釈しません。
 - テンプレートは `{name}` の literal 置換だけを行い、式を評価しません。
 - 標準キー: `timeline.label`、`timeline.refresh`、`timeline.filterLabel`、`timeline.filterAll`、`timeline.filterHint`、`timeline.loadOlder`、`timeline.latest`、`timeline.endOfHistory`、`timeline.status.{unconfigured,loading,loadingMore,refreshing,count,countOne,filtered,olderRange,retention,stale,autoFollowStopped,empty,emptyFiltered,error,contractViolation,cursorExpired}`、`timeline.entry.{recorded,occurredLabel,details,initiatedBy}`、`timeline.entry.audience.{participants,internal}`、`timeline.entry.restricted.{redacted,deleted}`、`timeline.body.{showMore,showLess}`、`timeline.change.{before,after}`、`timeline.value.{null,empty,absent,redacted}`、`timeline.empty.title`。
+- T3 composer の標準キー: `timeline.composer.{audienceLabel,label,hint,placeholder,byteCount,tooLong,invalid,check,retry,posting}`、`timeline.composer.audience.{participants,internal}`、`timeline.composer.audienceStatic`、`timeline.composer.audienceHint.{participants,internal}`、`timeline.composer.submit.{participants,internal}`、`timeline.submission.{checking,sending,pending,retryAfter,pendingManual,unknown,unknownManual,reconciliation,conflict,committed,committedProjectionPending,committedFiltered,committedRefreshing,committedRefreshFailed,rejected,rejectedUnknown,rejectedEdit,expired,requestFailed}`。
 - ホストは任意で `eventType.<eventType>` を辞書に入れ、フィルタや将来の表示に使えます（own property のみ）。
 
-### 6.7 T2 で実装しないもの
+### 6.7 T3 の標準 composer
 
-- plain composer、下書き、送信状態、Nobita adapter、rich 投稿、添付、メンション（T3 / T5）。
-- `readonly` は受け付けますが、T2 に submit 操作がないため表示差はありません。
-- `composer` slot はホスト所有 UI 用の領域で、TimelineKit はその送信を検証・実行しません。
+- 入力は native `<textarea>` と radio / button のみです。Enter は改行、送信はボタンだけです。IME composition 中に送信する shortcut はありません。
+- audience 既定は `internal`（許可されていなければ許可された方）で、文字ラベルと背景でも区別します。audience 別 draft はメモリ内だけで、切替時の自動転記、`localStorage` / `sessionStorage` / IndexedDB 保存を行いません。
+- `sending` / `pending` / `unknown` は editor・audience・送信を凍結します。`committed` は送信 draft だけを消し、`rejected` は送信 text を編集可能な draft に戻します（次の送信は新しい ID）。`expired` / 照合待ちは編集を凍結します。
+- 状態に応じて「状態を確認」「同じコメントを再送」を出し、標準の送信結果 notice は host composer でも隠しません。result action は入力 form の外側にあり、`readonly` で入力欄を外しても未解決投稿の照会は残します（再送は `readonly` 中は出しません）。
+- `retryAfterMs` がある pending / unknown では、element が手動の status action を待機時間だけ無効化し、待機を文字で示します。headless controller は注入 scheduler がなければ暗黙の clock を持たず、手動照会は即時・同時 1 件です。自動照会は `retryAfterMs` と最小 interval を守ります。
+- `committed` では element が `refresh()` を 1 回だけ行い、entry を直接挿入しません。refresh 失敗、`projection: 'pending'`、filter が `comment.created` を除外している場合は、保存済みのまま別の文言で示します。
+
+### 6.8 T3 で実装しないもの
+
+- Nobita adapter、rich 投稿、添付、メンション（T5 / T6）。
+- 送信キュー、オフライン投稿、端末再起動後の自動照会。
 - bundle サイズ測定、tarball consumer、主要 3 browser の対象バージョン確定（T4）。
 
 ## 7. 上限値（`LIMITS`）
@@ -279,24 +300,29 @@ byte 上限は validator（T1）が UTF-8 で検査します。JSON Schema の `
 - 公開エントリの追加は互換性判断の対象であり、追加自体を常に破壊的変更とは扱いません。削除・改名・意味変更を破壊的変更として扱います。
 - 未知項目を削って再保存する移行は行いません。ホストの元 payload はホスト側に保持し、TimelineKit の DTO は認可済み projection だけを持ちます。
 
-## 9. T1 の成果物と、まだ実装しないもの
+## 9. T1 / T2 / T3 の成果物と、まだ実装しないもの
 
-T1 / T2 で実装したもの:
+T1 / T2 / T3（SDK）で実装したもの:
 
 - 純粋な Entry / Page / SubmissionStatus validator と表示変換（T1）。
 - Node / ブラウザ共通の Headless 閲覧 Controller（T1）。
 - `<timeline-kit>`、`createTimeline`、標準 renderer、日時・日付グループ、テーマ、ja/en、限定 slot、renderer 拡張、破棄（T2）。
+- T3 の投稿状態機械（sending / pending / unknown / committed / rejected / expired、terminal 固定、同一 ID 照会・再送、任意 scheduler による最大 3 回の自動照会、detach）。
+- T3 の plain composer（audience 別 draft、IME 安全な native textarea、送信凍結、状態別 action、標準送信結果 notice）。
 - `examples/memory-provider/` の非永続・非認可 Provider 例（デモ専用）。
-- unit test、Node smoke、3 engine の Playwright 試験（T2）、薄いデモ（T2）。
+- unit test、Node smoke、3 engine の Playwright 試験（T2 / T3）、薄い閲覧専用デモ。
 
 まだ実装しないもの:
 
-plain composer、下書き、投稿状態機械（T3）、永続ホストのサーバー（T3）、Nobita / rich 入力（T5）、ITSM 縦断例、配布 consumer、bundle サイズ測定、主要 browser の対象バージョン確定（T4）。
+- 導入先の本番認証・認可・可用性の保証。参照永続ホスト（SQLite / HTTP / 認可）はT3で実装・検証済みで、[参照ホスト](reference-host.md)と[受入追跡表](acceptance-tracking.md)に証跡と限界を記録する。
+- Nobita / rich 入力、添付、メンション（T5 / T6）。
+- ITSM 縦断例、配布 consumer、bundle サイズ測定、主要 browser の対象バージョン確定（T4）。
 
 ## 10. Migration notes
 
 - [T1 headless viewer（G0 → T1）](migrations/T1-headless-viewer.md)
 - [T2 embedding UI（T1 → T2）](migrations/T2-embedding-ui.md)
+- [T3 comment composer（T2 → T3）](migrations/T3-comment-composer.md)
 
 ## 11. 関連 ADR
 

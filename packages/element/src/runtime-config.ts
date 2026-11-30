@@ -10,6 +10,7 @@ import type { Scope, TimelineFilter } from '@timelinekit/core';
 import type {
   TimelineContext,
   TimelineProvider,
+  TimelineSubmissionScheduler,
 } from '@timelinekit/core/controller';
 import type {
   EntryRendererRegistry,
@@ -38,4 +39,6 @@ export type TimelineRuntimeConfig = {
   theme?: TimelineTheme;
   readonly?: boolean;
   onOpenEntry?: TimelineOpenEntryHandler;
+  submissionScheduler?: TimelineSubmissionScheduler;
+  submissionPollIntervalMs?: number;
 };

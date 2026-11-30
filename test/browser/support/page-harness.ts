@@ -10,14 +10,18 @@
  */
 
 import type {
+  Audience,
   Capabilities,
   Scope,
+  SubmissionStatus,
   TimelineEntry,
   TimelineFilter,
   TimelinePage,
 } from '@timelinekit/core';
 import type {
+  GetSubmissionStatusRequest,
   ProviderErrorCode,
+  SubmitCommentRequest,
   TimelineController,
   TimelineControllerState,
   TimelineProvider,
@@ -56,6 +60,39 @@ export type ProviderMode = {
   manual?: boolean;
   /** Ignore AbortSignal and still answer (late-response tests). */
   ignoreAbort?: boolean;
+  /** Add submitComment + getSubmissionStatus (posting surface). */
+  commenting?: boolean;
+  commentAudiences?: Audience[];
+  maxCommentBytes?: number;
+  /** Automatic status polling interval; a large value keeps tests manual. */
+  submissionPollIntervalMs?: number;
+};
+
+export type SubmitCallRecord = {
+  readonly submissionId: string;
+  readonly audience: Audience;
+  readonly text: string;
+  readonly signal: AbortSignal;
+};
+
+export type StatusCallRecord = {
+  readonly submissionId: string;
+  readonly signal: AbortSignal;
+};
+
+type PendingStatus = {
+  resolve: (status: SubmissionStatus) => void;
+  reject: (error: unknown) => void;
+};
+
+export type SubmissionControl = {
+  readonly submitCalls: SubmitCallRecord[];
+  readonly statusCalls: StatusCallRecord[];
+  readonly generatedIds: string[];
+  resolveSubmit(index: number, status: SubmissionStatus): void;
+  rejectSubmit(index: number, error: unknown): void;
+  resolveStatus(index: number, status: SubmissionStatus): void;
+  rejectStatus(index: number, error: unknown): void;
 };
 
 export type Harness = {
@@ -68,6 +105,8 @@ export type Harness = {
   release: () => void;
   setError: (error: { code: ProviderErrorCode; message?: string } | null) => void;
   setEntries: (entries: TimelineEntry[]) => void;
+  setCapabilities: (next: { commentAudiences: Audience[]; maxCommentBytes: number }) => void;
+  submission: SubmissionControl;
   destroy: () => void;
   instance?: TimelineInstance;
 };
@@ -101,6 +140,8 @@ export function makeProvider(
   release: () => void;
   setError: (error: { code: ProviderErrorCode; message?: string } | null) => void;
   setEntries: (entries: TimelineEntry[]) => void;
+  setCapabilities: (next: { commentAudiences: Audience[]; maxCommentBytes: number }) => void;
+  submission: SubmissionControl;
 } {
   const calls: CallRecord[] = [];
   const store: { entries: readonly TimelineEntry[] } = {
@@ -110,10 +151,24 @@ export function makeProvider(
   let releaseManual: (() => void) | null = null;
   let cursorSerial = 0;
   const cursorOffsets = new Map<string, number>();
-  const capabilities: Capabilities = {
-    commentAudiences: ['participants', 'internal'],
-    maxCommentBytes: 16384,
+  let capabilities: Capabilities = {
+    commentAudiences: [...(mode.commentAudiences ?? ['participants', 'internal'])],
+    maxCommentBytes: mode.maxCommentBytes ?? 16384,
   };
+  const setCapabilities = (next: {
+    commentAudiences: Audience[];
+    maxCommentBytes: number;
+  }): void => {
+    capabilities = {
+      commentAudiences: [...next.commentAudiences],
+      maxCommentBytes: next.maxCommentBytes,
+    };
+  };
+  const submitCalls: SubmitCallRecord[] = [];
+  const statusCalls: StatusCallRecord[] = [];
+  const generatedIds: string[] = [];
+  const submitDeferreds: PendingStatus[] = [];
+  const statusDeferreds: PendingStatus[] = [];
 
   const provider: TimelineProvider = {
     async list(request): Promise<TimelinePage> {
@@ -173,9 +228,62 @@ export function makeProvider(
     },
   };
 
+  if (mode.commenting === true) {
+    provider.submitComment = (request: SubmitCommentRequest) => {
+      const deferred: PendingStatus = { resolve: () => undefined, reject: () => undefined };
+      const promise = new Promise<SubmissionStatus>((resolve, reject) => {
+        deferred.resolve = resolve;
+        deferred.reject = reject;
+      });
+      void promise.catch(() => undefined);
+      submitCalls.push({
+        submissionId: request.submissionId,
+        audience: request.audience,
+        text: request.body.text,
+        signal: request.signal,
+      });
+      submitDeferreds.push(deferred);
+      return promise;
+    };
+    provider.getSubmissionStatus = (request: GetSubmissionStatusRequest) => {
+      const deferred: PendingStatus = { resolve: () => undefined, reject: () => undefined };
+      const promise = new Promise<SubmissionStatus>((resolve, reject) => {
+        deferred.resolve = resolve;
+        deferred.reject = reject;
+      });
+      void promise.catch(() => undefined);
+      statusCalls.push({
+        submissionId: request.submissionId,
+        signal: request.signal,
+      });
+      statusDeferreds.push(deferred);
+      return promise;
+    };
+  }
+
+  const submission: SubmissionControl = {
+    submitCalls,
+    statusCalls,
+    generatedIds,
+    resolveSubmit(index, status) {
+      submitDeferreds[index]?.resolve(status);
+    },
+    rejectSubmit(index, error) {
+      submitDeferreds[index]?.reject(error);
+    },
+    resolveStatus(index, status) {
+      statusDeferreds[index]?.resolve(status);
+    },
+    rejectStatus(index, error) {
+      statusDeferreds[index]?.reject(error);
+    },
+  };
+
   return {
     provider,
     calls,
+    submission,
+    setCapabilities,
     release() {
       releaseManual?.();
       releaseManual = null;
@@ -236,6 +344,7 @@ export type FunctionalSetup = ProviderMode & {
   retentionLimit?: number;
   renderers?: Record<string, EntryRenderer>;
   openEntry?: boolean;
+  readonly?: boolean;
 };
 
 export function setupFunctional(options: FunctionalSetup = {}): Harness {
@@ -243,11 +352,23 @@ export function setupFunctional(options: FunctionalSetup = {}): Harness {
   const container = document.createElement('div');
   document.body.append(container);
   const entries = options.entries ?? sampleEntries();
-  const { provider, calls, release, setError, setEntries } = makeProvider(
-    entries,
-    options,
-  );
+  const {
+    provider,
+    calls,
+    release,
+    setError,
+    setEntries,
+    setCapabilities,
+    submission,
+  } = makeProvider(entries, options);
   const index = window.__all?.length ?? 0;
+  let submissionSerial = 0;
+  const createSubmissionId = (): string => {
+    submissionSerial += 1;
+    const id = `submission-${index}-${submissionSerial}`;
+    submission.generatedIds.push(id);
+    return id;
+  };
   container.id = `host-container-${index}`;
   const host = document.createElement('div');
   host.id = `host-${index}`;
@@ -265,11 +386,12 @@ export function setupFunctional(options: FunctionalSetup = {}): Harness {
       viewerKey: options.viewerKey ?? 'viewer-t2',
     },
     provider,
-    createSubmissionId: () => 'submission-t2',
+    createSubmissionId,
     locale: options.locale ?? 'en',
     timeZone: options.timeZone ?? 'Asia/Tokyo',
     dictionary: resolveDictionary(options.dictionary),
     theme: options.theme ?? 'light',
+    readonly: options.readonly === true,
     ...(options.pageSize === undefined ? {} : { pageSize: options.pageSize }),
     ...(options.retentionLimit === undefined
       ? {}
@@ -277,6 +399,9 @@ export function setupFunctional(options: FunctionalSetup = {}): Harness {
     ...(options.renderers === undefined
       ? {}
       : { renderers: options.renderers }),
+    ...(options.submissionPollIntervalMs === undefined
+      ? {}
+      : { submissionPollIntervalMs: options.submissionPollIntervalMs }),
     ...(onOpenEntry === undefined ? {} : { onOpenEntry }),
   };
   const instance = createTimeline(host, instanceOptions);
@@ -291,6 +416,8 @@ export function setupFunctional(options: FunctionalSetup = {}): Harness {
     release,
     setError,
     setEntries,
+    setCapabilities,
+    submission,
     instance,
     destroy: () => instance.destroy(),
   };
@@ -310,6 +437,7 @@ export type ElementSetup = ProviderMode & {
   retentionLimit?: number;
   renderers?: Record<string, EntryRenderer>;
   openEntry?: boolean;
+  readonly?: boolean;
   /** Default: start once configured before connecting. */
   startMode?: 'before-connect' | 'after-connect';
   attributes?: Record<string, string>;
@@ -319,6 +447,8 @@ function elementConfig(
   options: ElementSetup,
   provider: TimelineProvider,
   viewerKey: string,
+  createSubmissionId: () => string,
+  readonly: boolean | undefined,
 ): TimelineElementConfig {
   const onOpenEntry =
     options.openEntry === false
@@ -329,11 +459,15 @@ function elementConfig(
   return {
     provider,
     context: { scope, viewerKey },
-    createSubmissionId: () => 'submission-t2',
+    createSubmissionId,
     dictionary: resolveDictionary(options.dictionary),
+    ...(readonly === undefined ? {} : { readonly }),
     ...(options.renderers === undefined
       ? {}
       : { renderers: options.renderers }),
+    ...(options.submissionPollIntervalMs === undefined
+      ? {}
+      : { submissionPollIntervalMs: options.submissionPollIntervalMs }),
     ...(onOpenEntry === undefined ? {} : { onOpenEntry }),
   };
 }
@@ -347,11 +481,24 @@ async function buildElement(
   const container = document.createElement('div');
   document.body.append(container);
   const entries = options.entries ?? sampleEntries();
-  const { provider, calls, release, setError, setEntries } = makeProvider(
-    entries,
-    options,
-  );
+  const {
+    provider,
+    calls,
+    release,
+    setError,
+    setEntries,
+    setCapabilities,
+    submission,
+  } = makeProvider(entries, options);
   const index = window.__all?.length ?? 0;
+  let submissionSerial = 0;
+  const createSubmissionId = (): string => {
+    submissionSerial += 1;
+    const id = `submission-${index}-${submissionSerial}`;
+    submission.generatedIds.push(id);
+    return id;
+  };
+  const readonly = options.readonly;
   container.id = `element-container-${index}`;
   const element = document.createElement('timeline-kit') as HTMLElement & {
     id: string;
@@ -371,10 +518,13 @@ async function buildElement(
   if (options.startMode === 'before-connect' || options.startMode === undefined) {
     element.provider = provider;
     element.context = { scope, viewerKey: options.viewerKey ?? 'viewer-t2' };
-    element.createSubmissionId = () => 'submission-t2';
+    element.createSubmissionId = createSubmissionId;
     element.setAttribute('locale', options.locale ?? 'en');
     element.setAttribute('time-zone', options.timeZone ?? 'Asia/Tokyo');
     element.setAttribute('theme', options.theme ?? 'light');
+    if (readonly === true) {
+      element.setAttribute('readonly', '');
+    }
     if (options.pageSize !== undefined) {
       (element as unknown as { pageSize: number }).pageSize = options.pageSize;
     }
@@ -382,14 +532,30 @@ async function buildElement(
       (element as unknown as { retentionLimit: number }).retentionLimit =
         options.retentionLimit;
     }
-    element.configure?.(elementConfig(options, provider, options.viewerKey ?? 'viewer-t2'));
+    element.configure?.(
+      elementConfig(
+        options,
+        provider,
+        options.viewerKey ?? 'viewer-t2',
+        createSubmissionId,
+        readonly,
+      ),
+    );
   }
   container.append(element);
   if (options.startMode === 'after-connect') {
     element.provider = provider;
     element.context = { scope, viewerKey: options.viewerKey ?? 'viewer-t2' };
-    element.createSubmissionId = () => 'submission-t2';
-    element.configure?.(elementConfig(options, provider, options.viewerKey ?? 'viewer-t2'));
+    element.createSubmissionId = createSubmissionId;
+    element.configure?.(
+      elementConfig(
+        options,
+        provider,
+        options.viewerKey ?? 'viewer-t2',
+        createSubmissionId,
+        readonly,
+      ),
+    );
   }
 
   const harness: Harness = {
@@ -401,6 +567,8 @@ async function buildElement(
     release,
     setError,
     setEntries,
+    setCapabilities,
+    submission,
     destroy: () => {
       element.destroy?.();
     },
@@ -425,11 +593,23 @@ export async function setupPreUpgradeElement(
   const container = document.createElement('div');
   document.body.append(container);
   const entries = options.entries ?? sampleEntries();
-  const { provider, calls, release, setError, setEntries } = makeProvider(
-    entries,
-    options,
-  );
+  const {
+    provider,
+    calls,
+    release,
+    setError,
+    setEntries,
+    setCapabilities,
+    submission,
+  } = makeProvider(entries, options);
   const index = window.__all?.length ?? 0;
+  let submissionSerial = 0;
+  const createSubmissionId = (): string => {
+    submissionSerial += 1;
+    const id = `submission-pre-${index}-${submissionSerial}`;
+    submission.generatedIds.push(id);
+    return id;
+  };
   container.id = `pre-container-${index}`;
   const element = document.createElement('timeline-kit') as HTMLElement & {
     id: string;
@@ -446,7 +626,7 @@ export async function setupPreUpgradeElement(
   // properties. The upgraded element adopts them in its constructor.
   element.provider = provider;
   element.context = { scope, viewerKey: 'viewer-pre-upgrade' };
-  element.createSubmissionId = () => 'submission-t2';
+  element.createSubmissionId = createSubmissionId;
   element.locale = options.locale ?? 'ja-JP';
   element.timeZone = options.timeZone ?? 'Asia/Tokyo';
   element.dictionary = resolveDictionary(options.dictionary ?? 'ja');
@@ -464,6 +644,8 @@ export async function setupPreUpgradeElement(
     release,
     setError,
     setEntries,
+    setCapabilities,
+    submission,
     destroy: () => {
       (element as unknown as { destroy?: () => void }).destroy?.();
     },

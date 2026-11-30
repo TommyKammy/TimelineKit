@@ -1,6 +1,8 @@
 # 参照永続ホスト設計（Node 組込 SQLite）
 
-G0 で選定した参照ホストの設計です。**G0 では DDL と設計だけを置き、サーバー・認証・HTTP adapter は T3 で実装します。** DDL は [examples/host/schema.sql](../examples/host/schema.sql) にあり、Node 組込 SQLite 上で実行するテストを持ちます。
+G0 で選定し、T3（TK-11〜TK-13）で実装した参照永続ホストの設計・実装メモです。DDL は [examples/host/schema.sql](../examples/host/schema.sql)、T3 の追加マイグレーションは [examples/host/migrations/002-t3-host.sql](../examples/host/migrations/002-t3-host.sql)、実装は [examples/host/src/index.ts](../examples/host/src/index.ts) にあります。`node:sqlite` の実ファイル DB を使い、再起動・別接続 worker を含むホスト受入テストを持ちます。
+
+> 参照ホストは**例示用**です。認証・可用性・監査・保持・バックアップ・水平分割は本番ホストの責務であり、この実装はそれらを保証しません。T3 で実装した範囲と限界は「11. T3 実装」を参照してください。
 
 ## 1. 選定
 
@@ -11,6 +13,7 @@ G0 で選定した参照ホストの設計です。**G0 では DDL と設計だ�
 | 想定 | 単一プロセス・単一ライターの参照実装。本番の可用性・水平分割はホストの責務 |
 | 代替 | 本番ホストは Provider の背後で任意の DB / API に置き換えられる。v0.1 で複数 SQL adapter を作らない |
 | G0 の検証 | `test/reference-host-schema.test.ts` が DDL を `:memory:` に実行し、テーブル・index・CHECK 制約を確認 |
+| T3 の検証 | 実ファイル DB、再起動、別接続 worker、HTTP adapter、認証・CSRF、冪等、redaction、source dedup を `test/host*.test.ts` で確認 |
 
 `node:sqlite` は同期 API です。参照ホストは要求ごとに短いトランザクションを開き、`BEGIN IMMEDIATE` で書き込みを直列化します。ライブラリ本体（core / element）は `node:sqlite` を import しません。
 
@@ -162,11 +165,128 @@ COMMIT;
 - restore で配送をやり直す場合も、source dedup と投稿の冪等キーを維持する。
 - TimelineKit の再読込で外部処理を再実行する設計にしない。
 
-## 11. G0 で作らないもの
+## 11. T3 実装
 
-- HTTP サーバー、認証・認可の実装、cookie / CSRF の具体処理
-- `TimelineProvider` の実装、`node:sqlite` の repository クラス
-- cursor の清掃ジョブ、保持期限ジョブ
-- 複数 DB の adapter 抽象化
+### 11.1 実行形態と公開 API
 
-これらは T3 の TK-11〜TK-13 で、この DDL と設計を基準に実装します。G0 の DDL テストは構文・制約・選定の妥当性だけを確認するもので、永続性・認可・障害復旧の受入ではありません。
+参照ホストは TypeScript ソース（`examples/host/src/*.ts`）として置き、ビルド成果物を要求しません。Node.js 26 の型ストリッピングで直接実行でき、Vitest からは相対 import で利用できます。`@timelinekit/*` への import は **型だけ** で、実行時の外部依存は 0（`node:*` のみ）です。`node:sqlite` は SDK の `packages/core` / `packages/element` へ漏らしません。
+
+```ts
+import {
+  createReferenceTimelineHost,
+  createProvider,
+  createServer,
+  createHttpTimelineProvider,
+} from '../examples/host/src/index.ts';
+
+const host = createReferenceTimelineHost({ databasePath: '/var/lib/app/timeline.db' });
+const session = host.createSession({
+  viewer: { tenantId: 'tenant_a', viewerKey: 'user_1', actor: { kind: 'user', label: 'A' } },
+  access: {
+    scopes: [{
+      subject: { type: 'incident', id: 'INC-1' },
+      read: ['participants'],
+      comment: ['participants'],
+      viewResults: true,
+    }],
+  },
+});
+
+const provider = session.provider;          // or createProvider(host, session)
+const server = await createServer({ host, port: 0 });
+// const httpProvider = createHttpTimelineProvider({
+//   baseUrl: server.url,
+//   sessionToken: session.token,
+//   csrfToken: session.csrfToken,
+// });
+await server.close();
+host.close();
+```
+
+| export | 役割 |
+|---|---|
+| `createReferenceTimelineHost(options)` | 同期 API のホスト。`createSession`、`updateAccess`、`createProvider`、`getSession`、`listPage`、`submitComment`、`getSubmissionStatus`、`ingestSourceEvent`、`redactEntry`、`listNotifications`、`close` |
+| `createProvider(host, session)` | セッション束縛済み in-process `TimelineProvider` の別名 |
+| `createReferenceHostServer(options)` / `createServer` | HTTP adapter。`port: 0` 既定、`url` / `port` / `close()` を返す |
+| `createHttpTimelineProvider(options)` / `createHttpProvider` | Cookie + CSRF を付与する HTTP `TimelineProvider` |
+| `HostError` / `HOST_ERROR_CODES` / `messageForCode` | 固定エラー語彙。wire に `NOT_FOUND` は無い |
+| 公開型 | `HostViewer`、`HostAccess`、`HostSession`、`ReferenceHostOptions`、`ReferenceHostServerOptions`、`HostSourceEventInput` 等 |
+
+### 11.2 接続設定とマイグレーション
+
+`openHostDatabase` は接続ごとに `PRAGMA busy_timeout = 5000`、`foreign_keys = ON`、`journal_mode = WAL` を設定し、G0 の `schema.sql` を実行した後、明示的な T3 マイグレーションを実行します。G0 の `schema.sql` は変更せず、`timeline_acl`（SQL 認可用）と `timeline_outbox`（通知意図）を `002-t3-host.sql` で追加します。G0 の DDL テストは `schema.sql` 単体を従来どおり検証でき、ホスト側テストは `user_version = 2` を確認します。
+
+### 11.3 認証・セッション・CSRF
+
+- `createSession({viewer, access})` は**信頼済みサーバーコード専用**のプログラムマティックログインです。`viewer` の actor はサーバーが決め、ACL を永続化します。HTTP から任意の viewer / access を作る経路はありません。
+- セッション token と CSRF token はそれぞれ 32 byte の乱数です。セッションはメモリに保持し、期限切れは `SESSION_EXPIRED` です。プロセス再起動後は再ログインが必要です（ACL・投稿結果・cursor は DB に残ります）。
+- Cookie は `HttpOnly`、`SameSite=Strict`、`Path=/`、必要なら `Secure`。値は opaque token で、本文・ログ・DOM イベントへ出しません。
+- 変更系 HTTP は **Origin の完全一致**と **`x-timeline-csrf` の一致**の両方を要求します。どちらか欠落・不一致は 403 です。GET は安全メソッドとして CSRF を要求しません。
+- 認証は Cookie セッションだけから導出します。`X-Actor` 等のヘッダーは参照せず、payload の `actor` は closed DTO の未知項目として拒否します。既定は拒否（ACL なし）です。
+- `/demo/session` は明示 opt-in のループバック専用デモログインです。固定ユーザー設定だけを使い、リクエストで access を指定させません。本番認証（MFA・パスワード管理・セッション失効・レート制限）の代替ではありません。
+
+### 11.4 投稿の冪等確定
+
+- 受信は closed DTO・深さ 16・要素数 10,000・禁止キー・HTTP body 128 KiB を検査します。本文は CRLF/CR を LF に統一し、空白のみを拒否し、UTF-8 16 KiB を上限とします。改行以外の trim・case fold・Unicode 正規化は行いません。
+- fingerprint は `[tenantId, subject.type, subject.id, audience, 'plain', normalizedText]` を JSON 配列として UTF-8 化し SHA-256（hex）にした固定順です。`submissionId` は含めず、PK `(tenant_id, actor_key, submission_id)` で束縛します。
+- 既存キーの照合 → 現在の結果閲覧権限 → 新規の投稿権限・現在の本文上限、の順です。現在のホスト設定が以前より厳しくても、保存済み fingerprint が一致し `viewResults` が残っていれば同じ receipt / rejected / pending を回収できます。
+- 同じ ID で本文・audience・scope が異なる場合は `IDEMPOTENCY_CONFLICT`。端末・接続エラーや権限拒否は論理投稿の `rejected` に変換せず、terminal 行も書きません。committed / rejected は不変の terminal で、使用済みキーを自動削除しません。
+- entry・position・submission・outbox は同一 `BEGIN IMMEDIATE` トランザクションです。失敗時の rollback はテスト専用 `faults` コンストラクタ option で注入でき、通常 HTTP から操作できません。
+
+### 11.5 一覧・cursor・認可
+
+- 一覧は ACL を SQL の `WHERE` に入れた認可済み集合に `LIMIT` と byte 上限を適用します。認可前 window の後段除外はしません。内部メモ閲覧不可の閲覧者には本文・actor・時刻・件数・placeholder を返さず、認可済み候補が 0 なら `nextCursor` は `null` です。
+- 登録位置は scope 行の `last_position` を `BEGIN IMMEDIATE` 内で採番します。`recordedAt` は表示用で、順序は位置です。初回ページで membership upper bound を固定し、後から登録された行・遅い commit・時計後退は旧系列へ混入しません。
+- cursor は 32 byte 乱数（base64url 43 文字）のサーバー参照で、内部位置・件数・主体を埋め込みません。`viewer_key`・`scope_key`・`filter_key`・`view_id`・`access_version`・`upper_position`・`last_position`・`expires_at` を束縛します。TTL は既定 15 分、viewer/scope あたり 1000 枚、全体 10000 枚（option で小さく注入可能）。期限切れ・不一致は `CURSOR_EXPIRED`、access 変更は `VIEW_CHANGED` で、全件取得へ迂回しません。
+- 継続応答は毎回新しい cursor を発行し、旧 cursor を消費します。境界は最後に実返却した行だけです。lookahead 行・byte 上限で未返却の行は次ページへ残します。page は既定 1 MiB、entry は 64 KiB、limit は 100 以下です。
+- `accessVersion` は閲覧者・ACL revision・`position <= upper` の認可済み行の件数と `projectionVersion` 合計から決まります。ACL 変更、またはその閲覧者に見える行の redaction / soft delete で変化し、旧 cursor は `VIEW_CHANGED` になります。見えない内部行の変更では変化しません。
+- list / status は業務アクション・外部送信・entry ID の再発行を行いません。cursor 行の作成・清掃だけが書き込みです。
+
+### 11.6 source event dedup と redaction
+
+- `ingestSourceEvent` は信頼済みホストコード専用です。`(scope_key, source_name, source_event_id)` を内部専用 `timeline_source_dedup` に保持し、entry と同一トランザクションで登録します。再配送は同じ entry を返し、`correlationId` だけでは重複排除しません。同じ correlation の承認・業務確定・外部完了は別 `sourceEventId` として別 entry になります。
+- entry ID は scope / source / sourceEventId から決定的に作ります。再配送で新しい ID を採番しません。内部キーは開示 projection に含めません（`source` は開示可能な name だけ）。
+- `redactEntry({scope, entryId, mode})` は `content_json` を NULL にし、summary / actor / initiatedBy / source / occurredAt を固定の開示可能値へ置換し、`projection_version` を上げます。元本文・変更値・秘密・内部識別子を page / log / cache に残しません。`timeline_source_dedup` は削除せず、redaction 後の再配送も同じ entry に収束します。
+- redaction / soft delete / ACL 変更は同一トランザクションで `timeline_outbox` に通知意図を記録します。参照ホストは配信 worker を持たず、`listNotifications` で内部記録を読めます（本文は含みません）。
+
+### 11.7 HTTP adapter とログ
+
+- ルートは `GET /api/timeline`、`POST /api/timeline/comments`、`GET /api/timeline/submissions/:id`、opt-in `POST /demo/session` です。`port: 0` でテスト所有のポートに bind し、`close()` は keep-alive 接続も閉じます。DSH GUI（56022）は使用しません。
+- 応答は `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`。エラーは固定 `{error:{code,message}}` で、SQL・stack・本文を返しません。
+- ログは `method` / `path` / `status` / `durationMs` / `code` だけです。本文・Cookie・CSRF token・raw error stack を記録しません。
+- `createHttpTimelineProvider` は transport 層です。Node / サービス側では `sessionToken` を渡して Cookie と Origin を明示し、ブラウザでは `sessionToken` を省略して `credentials: 'include'` により HttpOnly Cookie を browser に任せ、`csrfToken` だけを渡します。ブラウザ用 import は `src/http-provider.ts` に限定し、`src/index.ts`（`node:sqlite` / `node:http`）を bundle しません。HTTP status / error code は `TimelineProviderError` へ写像し、未知の失敗は `UNAVAILABLE` の固定 message です。
+- `SubmissionStatus` 応答は transport で再構築せず、closed shape（`receipt` / `receipt.scope` / `receipt.scope.subject` を含む）を検証して不正なら `CONTRACT_INVALID` にします。未知キーや不正な `retryAfterMs` を黙って捨てません。Page JSON は SDK validator に判定させるためそのまま返します。
+
+### 11.8 テスト証跡
+
+`test/host*.test.ts`（実ファイル DB、別接続 worker、Node 直接起動を含む）:
+
+| ファイル | 主な受入 |
+|---|---|
+| `test/host-paging.test.ts` | A01/A02/A07、D01/D04/D05、SQL ACL、内部メモ非開示、cursor 束縛・TTL・cap、byte cut、watermark、clock 後退、accessVersion |
+| `test/host-submission.test.ts` | C02/C03/C04/C06/C07/C08、fingerprint、LF/16 KiB/blank/closed DTO、actor 偽装、rollback、terminal rejected、再起動回収、旧 limit 回収 |
+| `test/host-events.test.ts` | D06/D09、source dedup、correlation 区別、redaction / soft delete、開示 projection 消去、通知 |
+| `test/host-http.test.ts` | Cookie/CSRF/Origin、actor ヘッダー無視、tenant/scope 分離、HTTP provider、応答喪失、sanitized log、port close |
+| `test/host-http-provider.test.ts` | closed な SubmissionStatus（unknown/receipt/scope/retryAfter）、Node Cookie モード、browser `credentials:'include'` モード、server entry 非依存 |
+| `test/host-concurrency.test.ts` | 別接続 worker の並行 same/different payload、遅い commit、並行 source dedup |
+| `test/host-source.test.ts` | 実行時 import 境界、browser-safe な http-provider、schema/migration、SDK への `node:*` 非混入、Node 型ストリッピング直接起動 + 実 HTTP |
+| `test/reference-host-schema.test.ts` | G0 DDL の互換性（変更なし） |
+
+実行:
+
+```sh
+pnpm vitest run test/host*.test.ts test/reference-host-schema.test.ts
+pnpm exec tsc -p examples/host/tsconfig.json
+pnpm verify
+```
+
+### 11.9 既知の限界（本番前）
+
+- 認証は trusted programmatic login とデモログインだけです。実 IdP、MFA、セッション失効・ローテーション、レート制限、監査ログ、アカウント管理は未実装です。
+- 単一プロセス・単一ライター前提です。水平分割、複数 writer、フェイルオーバー、バックアップ / restore 手順は保証しません。
+- cursor 清掃は機会ベースです。常駐ジョブ、保持期限、投稿結果の expiry はありません（使用済みキーは無期限に保持）。
+- 通知は outbox 記録だけで、配信 worker・push・購読者への即時無効化通知はありません。ホストが `listNotifications` / accessVersion を基に実装します。
+- redaction は行単位の全消去です。項目単位の部分マスクや「存在も非公開」の行削除はモデル化していません。削除は物理削除ではなく `deleted` projection です。
+- source event の HTTP 取込ルートはありません（trusted host code のみ）。HTTP は TLS 終端を要求せず、`Secure` Cookie は明示 option です。
+- ブラウザ統合は同一 origin 前提です（SameSite=Strict Cookie + Origin 完全一致）。参照ホストは CORS ヘッダーを返さず、別 origin への配備はホスト側の設計対象です。
+- `accessVersion` は内容変更の検知用であり、権限の証明ではありません。クライアントの改変・古い capability を信頼しません。

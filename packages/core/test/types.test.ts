@@ -138,6 +138,10 @@ const SUBMISSION_STATE_KEYS = [
   'rejection',
   'retryAfterMs',
   'reconciliationRequired',
+  'error',
+  'checking',
+  'autoFollowCount',
+  'autoFollowStopped',
 ] as const;
 
 export type EntryBaseKeys = Expect<KeysCheck<
@@ -291,6 +295,10 @@ export const sampleControllerState = {
     rejection: null,
     retryAfterMs: null,
     reconciliationRequired: false,
+    error: null,
+    checking: false,
+    autoFollowCount: 0,
+    autoFollowStopped: false,
   },
 } satisfies TimelineControllerState;
 

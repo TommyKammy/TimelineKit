@@ -41,6 +41,7 @@ import {
   resolveTimeZone,
 } from './format.js';
 import { createTranslator, type Translate } from './i18n.js';
+import { TimelineComposer } from './composer.js';
 import { buildTimelineStatus } from './status.js';
 
 /**
@@ -63,6 +64,10 @@ export type TimelineDisplaySettings = {
   readonly timeZone: string;
   readonly dictionary: TimelineDictionary;
   readonly readonly: boolean;
+  /** Posting is possible: not readonly and the provider implements both methods. */
+  readonly canComment: boolean;
+  /** Result lookup is possible: the provider implements both methods (even when readonly). */
+  readonly canResolve: boolean;
   readonly renderers: ReadonlyMap<string, EntryRenderer>;
   readonly onOpenEntry?: TimelineOpenEntryHandler;
 };
@@ -162,6 +167,8 @@ export class TimelineView {
   private readonly latestButton: HTMLButtonElement;
   private readonly composerRegion: HTMLDivElement;
   private readonly composerSlot: HTMLSlotElement;
+  private readonly composerHost: HTMLDivElement;
+  private readonly composer: TimelineComposer;
   private readonly filterField: HTMLDivElement;
   private readonly extraSlot: HTMLSlotElement;
 
@@ -252,7 +259,17 @@ export class TimelineView {
     this.composerRegion.hidden = true;
     this.composerSlot = createElement('slot');
     this.composerSlot.name = 'composer';
-    this.composerRegion.append(this.composerSlot);
+    this.composerHost = createElement('div', 'composer-standard');
+    this.composerRegion.append(this.composerSlot, this.composerHost);
+    this.composer = new TimelineComposer(
+      this.composerHost,
+      {
+        canComment: settings.canComment,
+        canResolve: settings.canResolve,
+      },
+      this.translate,
+      dispatch,
+    );
     this.composerSlot.addEventListener('slotchange', () => {
       this.updateComposerVisibility();
     });
@@ -322,6 +339,7 @@ export class TimelineView {
       return;
     }
     this.controller = controller;
+    this.composer.attach(controller);
   }
 
   /** Replaces display settings without remounting rows or refetching. */
@@ -340,11 +358,13 @@ export class TimelineView {
       return;
     }
     this.controller = null;
+    this.composer.clear();
     this.resetRows();
     this.lastStatusText = null;
     this.lastAnnounceKey = null;
     this.announcer.textContent = '';
     this.renderShell();
+    this.updateComposerVisibility();
   }
 
   showConfigurationProblem(): void {
@@ -393,6 +413,7 @@ export class TimelineView {
     this.destroyed = true;
     this.renderSerial += 1;
     this.controller = null;
+    this.composer.destroy();
     this.resetRows();
     this.root.remove();
   }
@@ -410,6 +431,13 @@ export class TimelineView {
     if (allOption) {
       allOption.textContent = t('timeline.filterAll');
     }
+    this.composer.setSettings(
+      {
+        canComment: this.settings.canComment,
+        canResolve: this.settings.canResolve,
+      },
+      this.translate,
+    );
   }
 
   private eventTypeLabel(eventType: string): string {
@@ -520,6 +548,18 @@ export class TimelineView {
     this.renderEmpty(state);
     this.renderListBusy(state);
     this.renderStatus(state);
+    if (this.destroyed || serial !== this.renderSerial) {
+      return;
+    }
+    this.composer.render(state);
+    if (this.destroyed || this.controller?.getState() !== state) {
+      return;
+    }
+    const announcement = this.composer.takeAnnouncement();
+    if (announcement !== null) {
+      this.announcer.textContent = announcement;
+    }
+    this.updateComposerVisibility();
   }
 
   private renderFilter(state: TimelineControllerState): void {
@@ -600,6 +640,9 @@ export class TimelineView {
   }
 
   private updateComposerVisibility(): void {
+    if (this.destroyed) {
+      return;
+    }
     const assigned = this.composerSlot.assignedNodes({ flatten: true });
     const hasContent = assigned.some(
       (node) =>
@@ -607,7 +650,8 @@ export class TimelineView {
         (node.nodeType === Node.TEXT_NODE &&
           (node.textContent ?? '').trim() !== ''),
     );
-    this.composerRegion.hidden = !hasContent;
+    this.composer.setHostReplaced(hasContent);
+    this.composerRegion.hidden = !hasContent && !this.composer.isVisible();
   }
 
   private placeGroups(desired: readonly Row[]): void {

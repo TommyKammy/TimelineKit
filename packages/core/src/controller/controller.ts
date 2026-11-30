@@ -1,20 +1,28 @@
 /**
- * T1 headless, read-only timeline controller.
+ * Headless timeline controller.
  *
- * The controller performs list I/O only through the injected provider. It
- * never fetches, touches the DOM, reads the clock, or uses randomness. Late
- * provider results are discarded by an internal request serial even when the
- * provider ignores the abort signal.
+ * T1 implements the read-only list series. T3 adds the comment submission state
+ * machine. The controller performs I/O only through the injected provider and
+ * never fetches, touches the DOM, reads an ambient clock, or uses randomness.
+ * Late provider results are discarded by internal request serials and
+ * submission generations even when the provider ignores the abort signal.
+ * Automatic status follow-up is optional and requires an injected scheduler.
  */
 
 import {
+  AUDIENCES,
   LIMITS,
+  type Audience,
+  type Capabilities,
+  type PlainBody,
   type Scope,
+  type SubmissionReceipt,
+  type SubmissionStatus,
   type TimelineEntry,
   type TimelineFilter,
   type TimelinePage,
 } from '../model.js';
-import { validateTimelinePage } from '../validate.js';
+import { validateSubmissionStatus, validateTimelinePage } from '../validate.js';
 import {
   canonicalJson,
   codePointLength,
@@ -29,11 +37,13 @@ import {
   PROVIDER_ERROR_CODES,
   TimelineSubmissionUnavailableError,
   type ControllerContractViolation,
+  type GetSubmissionStatusRequest,
   type InvalidateInput,
   type ProviderErrorCode,
   type SubmissionDetachedInfo,
   type SubmissionDetachedReason,
   type SubmissionState,
+  type SubmitCommentRequest,
   type TimelineContext,
   type TimelineController,
   type TimelineControllerOptions,
@@ -44,12 +54,16 @@ import {
   type TimelineProviderError,
   type TimelineStateListener,
   type TimelineSubmitInput,
+  type TimelineSubmissionScheduler,
 } from './types.js';
 
 const EMPTY_ENTRIES: readonly TimelineEntry[] = Object.freeze([]);
 
 const FALLBACK_MESSAGE = 'The timeline request failed.';
 const CONTRACT_MESSAGE = 'The timeline response did not satisfy the contract.';
+const REJECTION_FALLBACK_MESSAGE = 'The comment was rejected.';
+
+const TERMINAL_PHASES: ReadonlySet<string> = new Set(['committed', 'rejected']);
 
 type EntryIndex = Map<string, { version: number; canonical: string }>;
 
@@ -215,6 +229,10 @@ function initialSubmissionState(): SubmissionState {
     rejection: null,
     retryAfterMs: null,
     reconciliationRequired: false,
+    error: null,
+    checking: false,
+    autoFollowCount: 0,
+    autoFollowStopped: false,
   });
 }
 
@@ -225,6 +243,119 @@ function isUnresolvedSubmission(submission: SubmissionState): boolean {
       submission.phase === 'pending' ||
       submission.phase === 'unknown')
   );
+}
+
+function isTerminalSubmission(submission: SubmissionState): boolean {
+  return TERMINAL_PHASES.has(submission.phase);
+}
+
+/** CRLF / CR -> LF. The text is otherwise preserved verbatim (no trim). */
+function normalizeLineEndings(text: string): string {
+  return text.replace(/\r\n?/g, '\n');
+}
+
+function normalizeSubmitInput(
+  input: unknown,
+  capabilities: Capabilities | null,
+): { audience: Audience; body: PlainBody } {
+  if (!isPlainObject(input)) {
+    throw new TypeError('submit input must be a plain object');
+  }
+  const audience = ownValue(input, 'audience');
+  if (
+    typeof audience !== 'string' ||
+    !(AUDIENCES as readonly string[]).includes(audience)
+  ) {
+    throw new TypeError('submit.audience must be "participants" or "internal"');
+  }
+  const body = ownValue(input, 'body');
+  if (!isPlainObject(body)) {
+    throw new TypeError('submit.body must be a plain object');
+  }
+  if (ownValue(body, 'format') !== 'plain') {
+    throw new TypeError('submit.body.format must be "plain"');
+  }
+  const rawText = ownValue(body, 'text');
+  if (typeof rawText !== 'string') {
+    throw new TypeError('submit.body.text must be a string');
+  }
+  if (!hasOnlyValidUnicode(rawText)) {
+    throw new TypeError('submit.body.text must be valid Unicode text');
+  }
+  const text = normalizeLineEndings(rawText);
+  if (text.trim().length === 0) {
+    throw new TypeError('submit.body.text must not be empty or whitespace only');
+  }
+  // Fail closed: submission requires the current capability hints. This is a
+  // UI hint for authorization, not a substitute for the host's per-request
+  // check, but the SDK must not start a logical submission before it knows the
+  // record's posting surface.
+  if (capabilities === null) {
+    throw new TypeError('capabilities are not loaded; refresh before submitting');
+  }
+  if (!capabilities.commentAudiences.includes(audience as Audience)) {
+    throw new TypeError('submit.audience is not offered by the current capabilities');
+  }
+  if (capabilities.maxCommentBytes <= 0) {
+    throw new TypeError('comment submission is not offered by the current capabilities');
+  }
+  const limit = Math.min(LIMITS.plainTextBytesMax, capabilities.maxCommentBytes);
+  if (utf8ByteLength(text) > limit) {
+    throw new TypeError('submit.body.text exceeds the maximum comment size');
+  }
+  return {
+    audience: audience as Audience,
+    body: deepFreeze({ format: 'plain', text }) as PlainBody,
+  };
+}
+
+function receiptsEqual(
+  left: SubmissionReceipt | null,
+  right: SubmissionReceipt,
+): boolean {
+  return left !== null && canonicalJson(left) === canonicalJson(right);
+}
+
+function normalizeRejection(
+  code: string,
+  message: string,
+): { code: string; message: string } {
+  const safeCode =
+    code.length > 0 &&
+    codePointLength(code) <= LIMITS.identifierCharsMax &&
+    hasOnlyValidUnicode(code) &&
+    !hasControlCharacters(code)
+      ? code
+      : 'REJECTED';
+  const safeMessage =
+    message.length > 0 &&
+    hasOnlyValidUnicode(message) &&
+    utf8ByteLength(message) <= LIMITS.errorMessageBytesMax
+      ? message
+      : REJECTION_FALLBACK_MESSAGE;
+  return { code: safeCode, message: safeMessage };
+}
+
+function readScheduler(value: unknown): TimelineSubmissionScheduler | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (
+    value === null ||
+    (typeof value !== 'object' && typeof value !== 'function') ||
+    typeof memberValue(value, 'now') !== 'function' ||
+    typeof memberValue(value, 'setTimeout') !== 'function' ||
+    typeof memberValue(value, 'clearTimeout') !== 'function'
+  ) {
+    throw new TypeError('submissionScheduler must provide now, setTimeout, and clearTimeout');
+  }
+  const scheduler = value as TimelineSubmissionScheduler;
+  return {
+    now: () => scheduler.now(),
+    setTimeout: (callback, delayMs) =>
+      scheduler.setTimeout(callback, delayMs),
+    clearTimeout: (handle) => scheduler.clearTimeout(handle),
+  };
 }
 
 function errorMember(value: object, key: string): unknown {
@@ -322,6 +453,16 @@ function violationForPage(issues: readonly { code: string }[]): ControllerContra
 class HeadlessTimelineController implements TimelineController {
   private readonly listCall: (request: TimelineListRequest) => Promise<unknown>;
 
+  private readonly submitCall:
+    | ((request: SubmitCommentRequest) => Promise<unknown>)
+    | null;
+
+  private readonly statusCall:
+    | ((request: GetSubmissionStatusRequest) => Promise<unknown>)
+    | null;
+
+  private readonly createSubmissionId: () => string;
+
   private readonly pageSize: number;
 
   private readonly retentionLimit: number;
@@ -332,9 +473,11 @@ class HeadlessTimelineController implements TimelineController {
     | ((info: SubmissionDetachedInfo) => void)
     | undefined;
 
-  private readonly listeners = new Set<TimelineStateListener>();
+  private readonly submissionScheduler: TimelineSubmissionScheduler | undefined;
 
-  private readonly detachedSubmissions = new Set<string>();
+  private readonly submissionPollIntervalMs: number;
+
+  private readonly listeners = new Set<TimelineStateListener>();
 
   private state: TimelineControllerState;
 
@@ -350,6 +493,37 @@ class HeadlessTimelineController implements TimelineController {
   private activeAbort: AbortController | null = null;
 
   private destroyed = false;
+
+  /**
+   * Submission work is bound to one logical submission attempt: the frozen
+   * scope/ID, a generation, and separate submit/status request serials. A
+   * context or access discard bumps the generation so late results cannot
+   * resurrect a discarded body or result.
+   */
+  private submissionEpoch = 0;
+
+  private submitSerial = 0;
+
+  private statusSerial = 0;
+
+  private submitInFlight = false;
+
+  private statusInFlight = false;
+
+  /** True while a host ID generator runs; re-entrant submits are ignored. */
+  private submissionStarting = false;
+
+  private submissionAbort: AbortController | null = null;
+
+  private statusAbort: AbortController | null = null;
+
+  private submissionScope: Scope | null = null;
+
+  private detachedSubmissionId: string | null = null;
+
+  private autoTimerHandle: unknown = null;
+
+  private autoTimerToken = 0;
 
   constructor(options: TimelineControllerOptions) {
     const optionRecord: unknown = options;
@@ -372,6 +546,28 @@ class HeadlessTimelineController implements TimelineController {
         provider,
         request,
       );
+    const submitComment = memberValue(provider, 'submitComment');
+    const getSubmissionStatus = memberValue(provider, 'getSubmissionStatus');
+    this.submitCall =
+      typeof submitComment === 'function' && typeof getSubmissionStatus === 'function'
+        ? (request: SubmitCommentRequest): Promise<unknown> =>
+            (
+              submitComment as (
+                this: unknown,
+                request: SubmitCommentRequest,
+              ) => Promise<unknown>
+            ).call(provider, request)
+        : null;
+    this.statusCall =
+      typeof getSubmissionStatus === 'function' && typeof submitComment === 'function'
+        ? (request: GetSubmissionStatusRequest): Promise<unknown> =>
+            (
+              getSubmissionStatus as (
+                this: unknown,
+                request: GetSubmissionStatusRequest,
+              ) => Promise<unknown>
+            ).call(provider, request)
+        : null;
 
     const context = normalizeContext(ownValue(optionRecord, 'context'));
     const filter = normalizeFilter(ownValue(optionRecord, 'filter'));
@@ -379,6 +575,17 @@ class HeadlessTimelineController implements TimelineController {
     if (typeof createSubmissionId !== 'function') {
       throw new TypeError('options.createSubmissionId must be a function');
     }
+    this.createSubmissionId = createSubmissionId as () => string;
+    this.submissionScheduler = readScheduler(
+      ownValue(optionRecord, 'submissionScheduler'),
+    );
+    this.submissionPollIntervalMs = readLimit(
+      ownValue(optionRecord, 'submissionPollIntervalMs'),
+      2000,
+      0,
+      600_000,
+      'submissionPollIntervalMs',
+    );
     const detach = ownValue(optionRecord, 'onSubmissionDetached');
     if (detach !== undefined && typeof detach !== 'function') {
       throw new TypeError('options.onSubmissionDetached must be a function');
@@ -589,6 +796,7 @@ class HeadlessTimelineController implements TimelineController {
     const operation = this.beginOperation();
     this.seenCursors = new Set();
     this.rebuildIndex(EMPTY_ENTRIES);
+    this.cancelSubmissionWork();
     this.detachSubmission('context-change');
     if (!this.isOperationCurrent(operation)) {
       return;
@@ -637,16 +845,156 @@ class HeadlessTimelineController implements TimelineController {
     await this.fetchFirstPageSeries(operation, true);
   }
 
-  submit(_input: TimelineSubmitInput): Promise<void> {
-    return Promise.reject(new TimelineSubmissionUnavailableError());
+  async submit(input: TimelineSubmitInput): Promise<void> {
+    if (this.destroyed) {
+      return;
+    }
+    // A second submit while one is unresolved stops without I/O, a new ID, or
+    // a state change. The UI disables the control; this guard is the contract.
+    if (isUnresolvedSubmission(this.state.submission)) {
+      return;
+    }
+    if (this.submissionStarting) {
+      return;
+    }
+    if (this.submitCall === null || this.statusCall === null) {
+      throw new TimelineSubmissionUnavailableError();
+    }
+    const normalized = normalizeSubmitInput(input, this.state.capabilities);
+    const epochBefore = this.submissionEpoch;
+    this.submissionStarting = true;
+    let submissionId: string;
+    try {
+      submissionId = this.createSubmissionId();
+    } finally {
+      this.submissionStarting = false;
+    }
+    if (this.destroyed || epochBefore !== this.submissionEpoch) {
+      // The host ID generator re-entered and invalidated/destroyed the
+      // controller. The generated ID is discarded and no request is sent.
+      return;
+    }
+    if (!isIdentifier(submissionId)) {
+      throw new TypeError('createSubmissionId() must return a valid identifier');
+    }
+    // A previous logical submission may still have a late request in flight.
+    // Starting a new one aborts it and invalidates its serials; the generation
+    // bump below also keeps any late terminal result out of this submission.
+    this.submissionAbort?.abort();
+    this.submissionAbort = null;
+    this.statusAbort?.abort();
+    this.statusAbort = null;
+    this.submitInFlight = false;
+    this.statusInFlight = false;
+    this.submitSerial += 1;
+    this.statusSerial += 1;
+    const scope = deepFreeze({
+      tenantId: this.state.context.scope.tenantId,
+      subject: deepFreeze({
+        type: this.state.context.scope.subject.type,
+        id: this.state.context.scope.subject.id,
+      }),
+    }) as Scope;
+    const epoch = (this.submissionEpoch += 1);
+    this.submissionScope = scope;
+    this.detachedSubmissionId = null;
+    this.update({
+      contractViolation: this.state.contractViolation?.startsWith('SUBMISSION_')
+        ? null
+        : this.state.contractViolation,
+      submission: deepFreeze({
+        phase: 'sending',
+        audience: normalized.audience,
+        submissionId,
+        body: normalized.body,
+        receipt: null,
+        rejection: null,
+        retryAfterMs: null,
+        reconciliationRequired: false,
+        error: null,
+        checking: false,
+        autoFollowCount: 0,
+        autoFollowStopped: false,
+      }),
+    });
+    if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
+      return;
+    }
+    await this.sendSubmission({
+      epoch,
+      submissionId,
+      scope,
+      audience: normalized.audience,
+      body: normalized.body,
+    });
   }
 
-  resolveSubmission(): Promise<void> {
-    return Promise.reject(new TimelineSubmissionUnavailableError());
+  async resolveSubmission(): Promise<void> {
+    if (this.destroyed) {
+      return;
+    }
+    const submission = this.state.submission;
+    if (!isUnresolvedSubmission(submission) || submission.submissionId === null) {
+      return;
+    }
+    if (this.statusInFlight || this.statusCall === null) {
+      return;
+    }
+    await this.performStatusLookup();
   }
 
-  retrySubmission(): Promise<void> {
-    return Promise.reject(new TimelineSubmissionUnavailableError());
+  async retrySubmission(): Promise<void> {
+    if (this.destroyed) {
+      return;
+    }
+    const submission = this.state.submission;
+    if (
+      submission.phase !== 'unknown' ||
+      submission.submissionId === null ||
+      submission.body === null ||
+      submission.reconciliationRequired
+    ) {
+      return;
+    }
+    if (this.statusInFlight || this.submitInFlight) {
+      return;
+    }
+    if (this.submitCall === null || this.statusCall === null) {
+      return;
+    }
+    const retryEpoch = this.submissionEpoch;
+    const retryId = submission.submissionId;
+    const outcome = await this.performStatusLookup();
+    if (
+      this.destroyed ||
+      outcome !== 'unknown' ||
+      !this.isSubmissionAttemptCurrent(retryEpoch, retryId)
+    ) {
+      return;
+    }
+    // Lookup-first contract: only an `unknown` lookup result permits an
+    // explicit re-send of the stored payload with the same ID. It is not proof
+    // that nothing was saved. Re-check the logical submission after the lookup
+    // notification could have re-entered the controller.
+    const current = this.state.submission;
+    if (
+      current.submissionId === null ||
+      current.submissionId !== retryId ||
+      current.body === null ||
+      current.phase !== 'unknown' ||
+      current.reconciliationRequired ||
+      this.submissionScope === null
+    ) {
+      return;
+    }
+    this.clearAutoTimer();
+    await this.sendSubmission({
+      epoch: this.submissionEpoch,
+      submissionId: current.submissionId,
+      scope: this.submissionScope,
+      audience: current.audience,
+      body: current.body,
+    });
   }
 
   invalidate(input: InvalidateInput): void {
@@ -669,7 +1017,14 @@ class HeadlessTimelineController implements TimelineController {
     this.operationSerial += 1;
     this.seenCursors = new Set();
     this.rebuildIndex(EMPTY_ENTRIES);
+    this.cancelSubmissionWork();
+    const stateBeforeDetach = this.state;
     this.detachSubmission('access');
+    // The detach callback is host code. If it destroyed the controller or
+    // started a newer operation, that operation owns the state.
+    if (this.destroyed || this.state !== stateBeforeDetach) {
+      return;
+    }
     this.update({
       ...this.clearedDisplay(),
       generations: this.generations({ access: 1 }),
@@ -691,6 +1046,7 @@ class HeadlessTimelineController implements TimelineController {
     this.activeAbort = null;
     this.requestSerial += 1;
     this.operationSerial += 1;
+    this.cancelSubmissionWork();
     this.detachSubmission('destroy');
     this.listeners.clear();
     this.state = Object.freeze({
@@ -965,6 +1321,7 @@ class HeadlessTimelineController implements TimelineController {
     ) {
       this.invalidateRequest();
       this.seenCursors = new Set();
+      this.cancelSubmissionWork();
       this.detachSubmission('access');
       this.rebuildIndex(EMPTY_ENTRIES);
       if (!this.isOperationCurrent(operation)) {
@@ -1052,6 +1409,7 @@ class HeadlessTimelineController implements TimelineController {
     }
     this.invalidateRequest();
     this.seenCursors = new Set();
+    this.cancelSubmissionWork();
     this.detachSubmission('access');
     this.rebuildIndex(EMPTY_ENTRIES);
     if (!this.isOperationCurrent(operation)) {
@@ -1258,24 +1616,632 @@ class HeadlessTimelineController implements TimelineController {
     };
   }
 
+  private isSubmissionAttemptCurrent(
+    epoch: number,
+    submissionId: string,
+  ): boolean {
+    return (
+      !this.destroyed &&
+      epoch === this.submissionEpoch &&
+      this.state.submission.submissionId === submissionId
+    );
+  }
+
+  private isStatusCurrent(
+    epoch: number,
+    submissionId: string,
+    serial: number,
+  ): boolean {
+    return (
+      this.isSubmissionAttemptCurrent(epoch, submissionId) &&
+      serial === this.statusSerial
+    );
+  }
+
+  private updateSubmission(patch: Partial<SubmissionState>): void {
+    this.update({
+      submission: deepFreeze({ ...this.state.submission, ...patch }),
+    });
+  }
+
+  private async sendSubmission(input: {
+    readonly epoch: number;
+    readonly submissionId: string;
+    readonly scope: Scope;
+    readonly audience: Audience;
+    readonly body: PlainBody;
+  }): Promise<void> {
+    if (this.destroyed || this.submitCall === null) {
+      return;
+    }
+    if (!this.isSubmissionAttemptCurrent(input.epoch, input.submissionId)) {
+      return;
+    }
+    this.clearAutoTimer();
+    const serial = (this.submitSerial += 1);
+    const abort = new AbortController();
+    this.submissionAbort = abort;
+    this.submitInFlight = true;
+    const request: SubmitCommentRequest = Object.freeze({
+      scope: input.scope,
+      submissionId: input.submissionId,
+      audience: input.audience,
+      body: input.body,
+      signal: abort.signal,
+    });
+    let value: unknown;
+    try {
+      value = await this.submitCall(request);
+    } catch (error) {
+      if (
+        !this.isSubmissionAttemptCurrent(input.epoch, input.submissionId) ||
+        serial !== this.submitSerial
+      ) {
+        return;
+      }
+      this.submitInFlight = false;
+      this.submissionAbort = null;
+      if (isTerminalSubmission(this.state.submission)) {
+        // The terminal result was already accepted from the concurrent lookup;
+        // a request failure (including an abort we issued at terminal time)
+        // must not turn it back into unknown.
+        return;
+      }
+      this.handleSubmissionFailure(
+        error,
+        'submit',
+        input.epoch,
+        input.submissionId,
+      );
+      return;
+    }
+    if (
+      !this.isSubmissionAttemptCurrent(input.epoch, input.submissionId) ||
+      serial !== this.submitSerial
+    ) {
+      return;
+    }
+    this.submitInFlight = false;
+    this.submissionAbort = null;
+    let validated: ReturnType<typeof validateSubmissionStatus>;
+    try {
+      validated = validateSubmissionStatus(value, {
+        expectedScope: input.scope,
+        expectedSubmissionId: input.submissionId,
+      });
+    } catch {
+      this.applyInvalidReceipt(input.epoch, input.submissionId);
+      return;
+    }
+    if (!validated.ok) {
+      this.applyInvalidReceipt(input.epoch, input.submissionId);
+      return;
+    }
+    this.applyStatus(
+      validated.value,
+      'submit',
+      input.epoch,
+      input.submissionId,
+    );
+  }
+
+  private async performStatusLookup(): Promise<
+    SubmissionStatus['status'] | 'superseded' | 'invalid' | 'error'
+  > {
+    const submission = this.state.submission;
+    const submissionId = submission.submissionId;
+    if (
+      submissionId === null ||
+      !isUnresolvedSubmission(submission) ||
+      this.statusCall === null ||
+      this.destroyed
+    ) {
+      return 'superseded';
+    }
+    if (this.statusInFlight) {
+      return 'superseded';
+    }
+    const epoch = this.submissionEpoch;
+    const scope = this.submissionScope ?? this.state.context.scope;
+    this.clearAutoTimer();
+    const serial = (this.statusSerial += 1);
+    const abort = new AbortController();
+    this.statusAbort = abort;
+    this.statusInFlight = true;
+    this.updateSubmission({ checking: true, error: null });
+    if (!this.isStatusCurrent(epoch, submissionId, serial)) {
+      this.statusInFlight = false;
+      this.statusAbort = null;
+      return 'superseded';
+    }
+    let value: unknown;
+    try {
+      value = await this.statusCall(
+        Object.freeze({
+          scope,
+          submissionId,
+          signal: abort.signal,
+        }),
+      );
+    } catch (error) {
+      if (!this.isStatusCurrent(epoch, submissionId, serial)) {
+        return 'superseded';
+      }
+      this.statusInFlight = false;
+      this.statusAbort = null;
+      if (isTerminalSubmission(this.state.submission)) {
+        return 'superseded';
+      }
+      this.handleSubmissionFailure(error, 'status', epoch, submissionId);
+      return 'error';
+    }
+    if (!this.isStatusCurrent(epoch, submissionId, serial)) {
+      return 'superseded';
+    }
+    this.statusInFlight = false;
+    this.statusAbort = null;
+    let validated: ReturnType<typeof validateSubmissionStatus>;
+    try {
+      validated = validateSubmissionStatus(value, {
+        expectedScope: scope,
+        expectedSubmissionId: submissionId,
+      });
+    } catch {
+      this.applyInvalidReceipt(epoch, submissionId);
+      return 'invalid';
+    }
+    if (!validated.ok) {
+      this.applyInvalidReceipt(epoch, submissionId);
+      return 'invalid';
+    }
+    return this.applyStatus(validated.value, 'status', epoch, submissionId);
+  }
+
+  /**
+   * Applies one validated status. Terminal phases never regress; conflicting
+   * terminal results keep the first result and demand manual reconciliation.
+   * A late non-terminal result is discarded without changing the terminal state.
+   */
+  private applyStatus(
+    status: SubmissionStatus,
+    origin: 'submit' | 'status',
+    epoch: number,
+    submissionId: string,
+  ): SubmissionStatus['status'] | 'superseded' {
+    if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
+      return 'superseded';
+    }
+    const current = this.state.submission;
+    const terminal = isTerminalSubmission(current);
+    if (status.status === 'committed') {
+      if (terminal) {
+        if (current.phase === 'committed' && receiptsEqual(current.receipt, status.receipt)) {
+          this.finishLateResult(epoch, submissionId);
+          return 'committed';
+        }
+        this.terminalConflict(epoch, submissionId);
+        return 'committed';
+      }
+      this.updateSubmission({
+        phase: 'committed',
+        receipt: status.receipt,
+        rejection: null,
+        body: null,
+        retryAfterMs: null,
+        reconciliationRequired: false,
+        error: null,
+        checking: false,
+        autoFollowStopped: false,
+      });
+      this.afterTerminal(origin, epoch, submissionId);
+      return 'committed';
+    }
+    if (status.status === 'rejected') {
+      const rejection = deepFreeze(normalizeRejection(status.code, status.message));
+      if (terminal) {
+        if (
+          current.phase === 'rejected' &&
+          current.rejection !== null &&
+          current.rejection.code === rejection.code &&
+          current.rejection.message === rejection.message
+        ) {
+          this.finishLateResult(epoch, submissionId);
+          return 'rejected';
+        }
+        this.terminalConflict(epoch, submissionId);
+        return 'rejected';
+      }
+      this.updateSubmission({
+        phase: 'rejected',
+        receipt: null,
+        rejection,
+        body: null,
+        retryAfterMs: null,
+        reconciliationRequired: false,
+        error: null,
+        checking: false,
+        autoFollowStopped: false,
+      });
+      this.afterTerminal(origin, epoch, submissionId);
+      return 'rejected';
+    }
+    if (terminal) {
+      // A response from an older concurrent request must not move a terminal
+      // submission back to pending/unknown/expired.
+      this.finishLateResult(epoch, submissionId);
+      return current.phase === 'committed' ? 'committed' : 'rejected';
+    }
+    if (status.status === 'pending') {
+      this.updateSubmission({
+        phase: 'pending',
+        retryAfterMs: status.retryAfterMs ?? null,
+        reconciliationRequired: false,
+        error: null,
+        checking: false,
+      });
+      this.scheduleAutoFollow(
+        status.retryAfterMs ?? 0,
+        epoch,
+        submissionId,
+      );
+      return 'pending';
+    }
+    if (status.status === 'unknown') {
+      this.updateSubmission({
+        phase: 'unknown',
+        retryAfterMs: null,
+        error: null,
+        checking: false,
+      });
+      this.scheduleAutoFollow(0, epoch, submissionId);
+      return 'unknown';
+    }
+    this.clearAutoTimer();
+    this.updateSubmission({
+      phase: 'expired',
+      body: null,
+      retryAfterMs: null,
+      error: null,
+      checking: false,
+      reconciliationRequired: true,
+      autoFollowStopped: true,
+    });
+    return 'expired';
+  }
+
+  private finishLateResult(epoch: number, submissionId: string): void {
+    if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
+      return;
+    }
+    if (this.state.submission.checking && !this.statusInFlight) {
+      this.updateSubmission({ checking: false });
+    }
+  }
+
+  private terminalConflict(epoch: number, submissionId: string): void {
+    if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
+      return;
+    }
+    this.clearAutoTimer();
+    const submission = this.state.submission;
+    this.update({
+      contractViolation: 'SUBMISSION_TERMINAL_CONFLICT',
+      submission: deepFreeze({
+        ...submission,
+        checking: false,
+        reconciliationRequired: true,
+        autoFollowStopped: true,
+      }),
+    });
+  }
+
+  private applyInvalidReceipt(epoch: number, submissionId: string): void {
+    if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
+      return;
+    }
+    if (isTerminalSubmission(this.state.submission)) {
+      this.finishLateResult(epoch, submissionId);
+      return;
+    }
+    this.clearAutoTimer();
+    this.update({
+      contractViolation: 'SUBMISSION_RECEIPT_INVALID',
+      submission: deepFreeze({
+        ...this.state.submission,
+        phase: 'unknown',
+        receipt: null,
+        rejection: null,
+        retryAfterMs: null,
+        reconciliationRequired: true,
+        error: contractError(),
+        checking: false,
+        autoFollowStopped: true,
+      }),
+    });
+  }
+
+  private handleSubmissionFailure(
+    error: unknown,
+    origin: 'submit' | 'status',
+    epoch: number,
+    submissionId: string,
+  ): void {
+    if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
+      return;
+    }
+    const normalized = normalizeProviderError(error);
+    if (
+      normalized.code === 'ACCESS_DENIED' ||
+      normalized.code === 'SESSION_EXPIRED' ||
+      normalized.code === 'VIEW_CHANGED'
+    ) {
+      this.handleSubmissionAccessFailure(
+        normalized,
+        normalized.code === 'SESSION_EXPIRED',
+      );
+      return;
+    }
+    if (
+      normalized.code === 'RECONCILIATION_REQUIRED' ||
+      normalized.code === 'IDEMPOTENCY_CONFLICT' ||
+      normalized.code === 'CONTRACT_INVALID'
+    ) {
+      this.clearAutoTimer();
+      this.updateSubmission({
+        phase: 'unknown',
+        retryAfterMs: null,
+        error: normalized,
+        checking: false,
+        reconciliationRequired: true,
+        autoFollowStopped: true,
+      });
+      return;
+    }
+    const phase =
+      origin === 'submit'
+        ? 'unknown'
+        : this.state.submission.phase === 'pending'
+          ? 'pending'
+          : 'unknown';
+    const retryAfterMs =
+      normalized.retryAfterMs ??
+      (origin === 'status' ? this.state.submission.retryAfterMs : null);
+    this.updateSubmission({
+      phase,
+      retryAfterMs,
+      error: normalized,
+      checking: false,
+    });
+    this.scheduleAutoFollow(retryAfterMs ?? 0, epoch, submissionId);
+  }
+
+  /**
+   * An access denial while posting is not a terminal rejection. The submission
+   * is handed to the host with its original scope/ID, old display is discarded,
+   * and the generation advances so a late result cannot revive it.
+   */
+  private handleSubmissionAccessFailure(
+    error: TimelineProviderError,
+    sessionExpired: boolean,
+  ): void {
+    this.cancelSubmissionWork();
+    this.invalidateRequest();
+    this.operationSerial += 1;
+    this.seenCursors = new Set();
+    this.rebuildIndex(EMPTY_ENTRIES);
+    const stateBeforeDetach = this.state;
+    this.detachSubmission('access');
+    // The detach callback is host code. If it started a newer operation
+    // (destroy, setContext, invalidate, refresh), that operation owns the state;
+    // the old access failure must not overwrite it.
+    if (this.destroyed || this.state !== stateBeforeDetach) {
+      return;
+    }
+    this.update({
+      ...this.clearedDisplay(),
+      generations: this.generations({
+        access: 1,
+        ...(sessionExpired ? { session: 1 } : {}),
+      }),
+      phase: 'error',
+      stale: false,
+      error,
+      contractViolation: null,
+      pagination: resetPagination(),
+      submission: initialSubmissionState(),
+    });
+  }
+
+  /**
+   * Cancels submission work and invalidates late results. The current state is
+   * left for the caller to clear after detaching the original scope/ID.
+   */
+  private cancelSubmissionWork(): void {
+    this.submissionEpoch += 1;
+    this.submitSerial += 1;
+    this.statusSerial += 1;
+    this.submitInFlight = false;
+    this.statusInFlight = false;
+    this.submissionAbort?.abort();
+    this.submissionAbort = null;
+    this.statusAbort?.abort();
+    this.statusAbort = null;
+    this.clearAutoTimer();
+  }
+
+  private afterTerminal(
+    origin: 'submit' | 'status',
+    epoch: number,
+    submissionId: string,
+  ): void {
+    // A subscriber may synchronously start a new logical submission, switch
+    // context, or invalidate access from the terminal notification. In that
+    // case the old operation must not touch the new operation's timer or abort
+    // controller.
+    if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
+      return;
+    }
+    this.clearAutoTimer();
+    // Ask the concurrent request for the same logical submission to stop, but
+    // keep its generation and serial valid. A provider that ignores the abort
+    // may still return a contradictory terminal result, which must be detected
+    // as SUBMISSION_TERMINAL_CONFLICT for the same session/access/ID. A provider
+    // that honors the abort ends in an ignored request failure (the state is
+    // already terminal). Context/access/destroy detach uses
+    // cancelSubmissionWork, which does invalidate the generation instead.
+    if (origin === 'status') {
+      this.submissionAbort?.abort();
+    } else {
+      this.statusAbort?.abort();
+    }
+  }
+
+  private clearAutoTimer(): number {
+    this.autoTimerToken += 1;
+    const handle = this.autoTimerHandle;
+    this.autoTimerHandle = null;
+    if (handle !== null && this.submissionScheduler !== undefined) {
+      try {
+        this.submissionScheduler.clearTimeout(handle);
+      } catch {
+        // A host scheduler defect cannot break controller teardown.
+      }
+    }
+    return this.autoTimerToken;
+  }
+
+  /**
+   * Schedules one automatic status lookup. It never installs an ambient timer:
+   * without an injected scheduler, follow-up stays manual. `retryAfterMs` and
+   * the configured minimum interval are both honored.
+   */
+  private scheduleAutoFollow(
+    retryAfterMs: number,
+    epoch: number,
+    submissionId: string,
+  ): void {
+    const scheduler = this.submissionScheduler;
+    if (scheduler === undefined || this.destroyed) {
+      return;
+    }
+    const submission = this.state.submission;
+    if (
+      !isUnresolvedSubmission(submission) ||
+      submission.submissionId !== submissionId ||
+      submission.reconciliationRequired
+    ) {
+      return;
+    }
+    if (submission.autoFollowCount >= LIMITS.statusPollMax) {
+      if (!submission.autoFollowStopped) {
+        this.updateSubmission({ autoFollowStopped: true });
+      }
+      return;
+    }
+    const token = this.clearAutoTimer();
+    const delay = Math.max(this.submissionPollIntervalMs, retryAfterMs, 0);
+    let now: number;
+    try {
+      now = scheduler.now();
+    } catch {
+      return;
+    }
+    const scheduledAt = now + delay;
+    let handle: unknown;
+    try {
+      handle = scheduler.setTimeout(() => {
+        this.fireAutoFollow(token, scheduledAt, epoch, submissionId);
+      }, delay);
+    } catch {
+      return;
+    }
+    this.autoTimerHandle = handle;
+  }
+
+  private fireAutoFollow(
+    token: number,
+    scheduledAt: number,
+    epoch: number,
+    submissionId: string,
+  ): void {
+    if (this.destroyed || token !== this.autoTimerToken) {
+      return;
+    }
+    this.autoTimerHandle = null;
+    const scheduler = this.submissionScheduler;
+    if (scheduler === undefined) {
+      return;
+    }
+    let now: number;
+    try {
+      now = scheduler.now();
+    } catch {
+      return;
+    }
+    if (now < scheduledAt) {
+      // A scheduler fired early (or its clock moved backwards): wait out the
+      // remaining cooldown instead of issuing a too-short repeated request.
+      try {
+        this.autoTimerHandle = scheduler.setTimeout(
+          () => this.fireAutoFollow(token, scheduledAt, epoch, submissionId),
+          scheduledAt - now,
+        );
+      } catch {
+        // Ignore a host scheduler defect; manual resolution remains possible.
+      }
+      return;
+    }
+    const submission = this.state.submission;
+    if (
+      epoch !== this.submissionEpoch ||
+      submission.submissionId !== submissionId ||
+      !isUnresolvedSubmission(submission) ||
+      submission.reconciliationRequired
+    ) {
+      return;
+    }
+    if (submission.autoFollowCount >= LIMITS.statusPollMax) {
+      if (!submission.autoFollowStopped) {
+        this.updateSubmission({ autoFollowStopped: true });
+      }
+      return;
+    }
+    this.updateSubmission({
+      autoFollowCount: submission.autoFollowCount + 1,
+    });
+    if (
+      this.destroyed ||
+      epoch !== this.submissionEpoch ||
+      this.state.submission.submissionId !== submissionId
+    ) {
+      return;
+    }
+    void this.performStatusLookup().catch(() => {
+      // Request failures are reported through state; nothing is thrown.
+    });
+  }
+
   private detachSubmission(reason: SubmissionDetachedReason): void {
     const submission = this.state.submission;
     if (!isUnresolvedSubmission(submission) || submission.submissionId === null) {
       return;
     }
-    if (this.detachedSubmissions.has(submission.submissionId)) {
+    if (this.detachedSubmissionId === submission.submissionId) {
       return;
     }
-    this.detachedSubmissions.add(submission.submissionId);
+    this.detachedSubmissionId = submission.submissionId;
+    const scope = this.submissionScope ?? this.state.context.scope;
+    const info: SubmissionDetachedInfo = Object.freeze({
+      scope,
+      submissionId: submission.submissionId,
+      reason,
+    });
+    this.submissionScope = null;
     if (!this.onSubmissionDetached) {
       return;
     }
     try {
-      this.onSubmissionDetached({
-        scope: this.state.context.scope,
-        submissionId: submission.submissionId,
-        reason,
-      });
+      this.onSubmissionDetached(info);
     } catch {
       // The host callback cannot break controller teardown.
     }

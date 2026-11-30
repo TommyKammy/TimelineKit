@@ -19,6 +19,7 @@ import {
   type TimelineControllerOptions,
   type TimelineControllerState,
   type TimelineProvider,
+  type TimelineSubmissionScheduler,
 } from '@timelinekit/core/controller';
 import type { Scope, TimelineFilter } from '@timelinekit/core';
 import { resolveLocale, resolveTimeZone } from './format.js';
@@ -38,6 +39,19 @@ import {
 } from './view.js';
 
 export type { TimelineRuntimeConfig } from './runtime-config.js';
+
+/**
+ * Browser timing source for automatic submission-status follow-up. It lives in
+ * the element layer, never in the headless controller; a deterministic host or
+ * test can inject its own scheduler instead.
+ */
+const browserSubmissionScheduler: TimelineSubmissionScheduler = {
+  now: () => Date.now(),
+  setTimeout: (callback, delayMs) => globalThis.setTimeout(callback, delayMs),
+  clearTimeout: (handle) => {
+    globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>);
+  },
+};
 
 function copyScope(scope: Scope): Scope {
   return Object.freeze({
@@ -118,6 +132,7 @@ export class TimelineRuntime {
   private destroyed = false;
   private started = false;
   private startError: unknown = null;
+  private lastRefreshedSubmissionId: string | null = null;
 
   constructor(host: HTMLElement, shadow: ShadowRoot, config: TimelineRuntimeConfig) {
     this.host = host;
@@ -220,6 +235,11 @@ export class TimelineRuntime {
     }
     if (onSubmissionDetached !== undefined) {
       options.onSubmissionDetached = onSubmissionDetached;
+    }
+    options.submissionScheduler =
+      this.config.submissionScheduler ?? browserSubmissionScheduler;
+    if (this.config.submissionPollIntervalMs !== undefined) {
+      options.submissionPollIntervalMs = this.config.submissionPollIntervalMs;
     }
     let controller: TimelineController;
     try {
@@ -345,18 +365,49 @@ export class TimelineRuntime {
     const key = this.errorKey(state);
     if (key !== null && key !== this.lastErrorKey) {
       this.lastErrorKey = key;
-      const code = state.error?.code ?? 'CONTRACT_INVALID';
+      const code =
+        state.error?.code ??
+        state.submission.error?.code ??
+        ('CONTRACT_INVALID' as const);
       const detail: { scope: Scope; code: typeof code; diagnosticId?: string } = {
         scope: copyScope(state.context.scope),
         code,
       };
-      if (state.error?.diagnosticId !== undefined) {
-        detail.diagnosticId = state.error.diagnosticId;
+      const diagnosticId =
+        state.error?.diagnosticId ?? state.submission.error?.diagnosticId;
+      if (diagnosticId !== undefined) {
+        detail.diagnosticId = diagnosticId;
       }
       this.emit('timeline-error', Object.freeze(detail));
     } else if (key === null) {
       this.lastErrorKey = null;
     }
+    if (this.destroyed || this.controller?.getState() !== state) {
+      return;
+    }
+    this.maybeRefreshAfterCommit(state);
+  }
+
+  /**
+   * A committed receipt triggers the standard list refresh, never a direct
+   * insertion. The composer keeps showing the saved result even if the refresh
+   * fails or the current filter excludes the new comment.
+   */
+  private maybeRefreshAfterCommit(state: TimelineControllerState): void {
+    const submission = state.submission;
+    if (
+      submission.phase !== 'committed' ||
+      submission.submissionId === null ||
+      submission.submissionId === this.lastRefreshedSubmissionId
+    ) {
+      return;
+    }
+    this.lastRefreshedSubmissionId = submission.submissionId;
+    const filterTypes = state.filter.eventTypes ?? [];
+    if (filterTypes.length > 0 && !filterTypes.includes('comment.created')) {
+      return;
+    }
+    this.run(() => this.controller?.refresh());
   }
 
   private errorKey(state: TimelineControllerState): string | null {
@@ -365,6 +416,9 @@ export class TimelineRuntime {
     }
     if (state.error) {
       return `${state.error.code}:${state.error.diagnosticId ?? ''}`;
+    }
+    if (state.submission.error) {
+      return `SUBMISSION:${state.submission.error.code}:${state.submission.error.diagnosticId ?? ''}`;
     }
     return null;
   }
@@ -392,11 +446,20 @@ export class TimelineRuntime {
       this.rendererRegistry = config.renderers;
       this.rendererSnapshot = rendererMap(config.renderers);
     }
+    const provider = config.provider;
+    const supportsCommenting =
+      provider !== undefined &&
+      typeof provider.submitComment === 'function' &&
+      typeof provider.getSubmissionStatus === 'function';
+    const canComment = config.readonly !== true && supportsCommenting;
+    const canResolve = supportsCommenting;
     const base = {
       locale: resolveLocale(config.locale),
       timeZone: resolveTimeZone(config.timeZone),
       dictionary,
       readonly: config.readonly === true,
+      canComment,
+      canResolve,
       renderers: this.rendererSnapshot,
     };
     const onOpenEntry: TimelineOpenEntryHandler | undefined =
