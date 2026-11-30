@@ -146,6 +146,9 @@ function countElement(context: Context, path: string): boolean {
 }
 
 function mergeIssues(target: Context, source: Context): void {
+  if (target.stopped) {
+    return;
+  }
   for (const issue of source.issues) {
     const key = `${issue.path}\u0000${issue.code}`;
     if (!target.issueKeys.has(key)) {
@@ -154,6 +157,7 @@ function mergeIssues(target: Context, source: Context): void {
     }
     if (target.issues.length >= MAX_ISSUES) {
       target.stopped = true;
+      break;
     }
   }
 }
@@ -1692,6 +1696,9 @@ function validatePageWithContext(
   const deduped: TimelineEntry[] = [];
   const seen = new Map<string, { version: number; canonical: string }>();
   for (let index = 0; index < entries.length; index += 1) {
+    if (context.stopped) {
+      break;
+    }
     const entryContext = createContext(limits, scope);
     const entry = readEntry(
       entryContext,
@@ -1700,6 +1707,9 @@ function validatePageWithContext(
       1,
     );
     mergeIssues(context, entryContext);
+    if (context.stopped) {
+      break;
+    }
     if (entry === undefined || entryContext.issues.length > 0) {
       continue;
     }
@@ -1731,6 +1741,9 @@ function validatePageWithContext(
       canonical,
     });
     deduped.push(entry);
+  }
+  if (context.stopped) {
+    return failure(context);
   }
   // Check the size of the sanitized original rows (duplicates included) plus
   // the page envelope before deduplication. Otherwise a response made of many
