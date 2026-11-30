@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "TimelineKit workspace: headless timeline contracts and Web Component (G0 contract freeze)",
+  "description": "TimelineKit workspace: headless timeline contracts and Web Component embedding UI",
   "packageManager": "pnpm@10.34.9",
   "engines": {
     "node": ">=24.0.0",
@@ -18,13 +18,16 @@
     "check:packages": "node scripts/check-packages.mjs",
     "verify": "pnpm build && pnpm typecheck:only && pnpm test && pnpm smoke && pnpm check:packages",
     "clean": "pnpm -r --if-present run clean",
-    "smoke": "node scripts/smoke-node.mjs"
+    "smoke": "node scripts/smoke-node.mjs",
+    "test:browser": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@types/node": "^26.6.11",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "typescript": "^7.0.2",
+    "vite": "^8.4.0",
     "vitest": "^5.1.2"
   }
 }

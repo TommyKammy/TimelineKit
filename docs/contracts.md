@@ -1,6 +1,6 @@
-# 公開契約インデックス（G0 + T1）
+# 公開契約インデックス（G0 + T1 + T2）
 
-TimelineKit G0 で固定し、T1 で閲覧 SDK を追加した公開契約の一覧です。設計書 v0.1 の第 3〜9 章・第 12 章・第 15 章を具体化したもので、実装状況は [implementation-plan.md](implementation-plan.md) を参照してください。
+TimelineKit G0 で固定し、T1 で閲覧 SDK、T2 で埋め込み UI を追加した公開契約の一覧です。設計書 v0.1 の第 3〜9 章・第 12 章・第 15 章を具体化したもので、実装状況は [implementation-plan.md](implementation-plan.md) を参照してください。
 
 ## 1. パッケージとエントリ
 
@@ -8,12 +8,14 @@ TimelineKit G0 で固定し、T1 で閲覧 SDK を追加した公開契約の一
 |---|---|---|---|
 | `@timelinekit/core` | 純粋 | JSON DTO 型、`LIMITS`、enum 定数、`ValidationResult`、validator、表示変換 | 型は G0、validator / 表示変換は T1 |
 | `@timelinekit/core/controller` | I/O 調整 | `TimelineProvider`、`TimelineController`、`TimelineControllerState`、`TimelineProviderError`、投稿状態 | 型は G0、閲覧 Controller は T1、投稿状態機械は T3 |
-| `@timelinekit/element` | ブラウザ | `CreateTimelineOptions`、`EntryRenderer`、DOM イベント、slot/part/CSS 変数 | 型は G0、実装は T2 |
+| `@timelinekit/element` | ブラウザ | `createTimeline`、`<timeline-kit>`、`CreateTimelineOptions`、`EntryRenderer`、DOM イベント、slot/part/CSS 変数 | 型は G0、実装は T2 |
+| `@timelinekit/element/define` | ブラウザ副作用 | `<timeline-kit>` の明示登録 | T2 |
+| `@timelinekit/element/locales/ja` | 静的データ | 日本語辞書 `ja` | T2 |
 | `@timelinekit/core/schema/entry.schema.json` | JSON Schema | 1 Entry の wire 契約 | G0 |
 | `@timelinekit/core/schema/page.schema.json` | JSON Schema | 1 Page の wire 契約 | G0 |
 | `@timelinekit/core/schema/submission-status.schema.json` | JSON Schema | 投稿結果の wire 契約 | G0 |
 
-G0 では `@timelinekit/element/define` と `@timelinekit/element/locales/ja` を公開しません。副作用登録と辞書キーは T2 で確定します。
+`@timelinekit/element` の通常 import は副作用を持ちません。`@timelinekit/element/define` の import だけが `<timeline-kit>` を 1 回登録します。element の Node import は保証対象外で、実行時確認は browser 試験で行います。
 
 ### 依存方向
 
@@ -185,15 +187,64 @@ T1 の `submit` / `resolveSubmission` / `retrySubmission` は未提供です。P
 - 同じ cursor の再返却・循環は `CURSOR_REPEATED`、空ページの自動追跡は最大 3 回です。一時失敗した追加取得で未採用だった cursor は系列へ永続化せず、同じ要求の再試行を循環と誤判定しません。
 - `loadMore` の応答が `accessVersion` と `viewId` を同時に変えた場合は、単ページの構造検証後に access を先に比較し、access 世代を進めて旧内容を破棄したうえで初回再取得します。view だけの変更はページ系列破壊として扱います。
 
-## 6. Element 契約（`@timelinekit/element`）
+## 6. Element 契約（`@timelinekit/element`、T2 実装済み）
 
-- `CreateTimelineOptions` は `context`、`provider`、同期の `createSubmissionId`、任意の filter / pageSize / retentionLimit / maxRetainedBytes / renderers / onSubmissionDetached、表示設定（dictionary、locale、timeZone、theme、readonly、onOpenEntry）を受け取ります。
+### 6.1 エントリと接続
+
+- `@timelinekit/element` は副作用なしです。`<timeline-kit>` を登録するのは `@timelinekit/element/define` だけです。重複 define は安全に無視します。
+- `createTimeline(container, options)` は native `div` に open shadow root を作り、共有 view を mount します。`customElements` の登録・upgrade を必要とせず、戻り値は `{ controller, element, destroy() }` です。`element` は mount した `div` です。
+- `createTimeline` は接続後に初回 `refresh()` を 1 回だけ行います。`destroy()` は冪等で mount node を除去します。
+- `<timeline-kit>` は property で `provider`、`context`、`createSubmissionId`、`filter`、`pageSize`、`retentionLimit`、`maxRetainedBytes`、`renderers`、`dictionary`、`onOpenEntry`、`onSubmissionDetached`、`locale`、`timeZone`、`theme`、`readonly` を受け取ります。`configure(config)` は同じ形で、接続後の初回 1 回だけ取得を開始します。開始後の `configure()` はエラーとし、scope / viewer 変更は `setContext()` を使います。
+- 属性は `theme`（`light` / `dark` / `auto`）、`locale`、`time-zone`、`readonly` だけです。表示属性・dictionary・renderers の変更は再描画のみで provider を再呼び出ししません。required 設定がないときは取得を始めず、status に設定不足を表示します。
+- upgrade 前に設定された property は upgrade 時に引き継ぎます。`connectedCallback` で接続世代を作り、不要な取得をしません。切断時は controller・購読・renderer・DOM イベントを止め、再接続は新しい接続世代として初回取得を 1 回行います。
+- 初回取得後の `provider` / `createSubmissionId` / `pageSize` / `retentionLimit` / `maxRetainedBytes` / `onSubmissionDetached` の property 変更は error にします（再マウントが必要）。`context` と `filter` の property 代入は `setContext()` / `setFilter()` と同様に新しい取得を開始します。
+- `destroy()` は冪等で、以降の DOM イベント・描画・遅着応答を止めます。`timeline-ready` の listener が同期に refresh / setContext / destroy した場合、開始側は追加の初回取得を行いません。
+
+### 6.2 標準表示
+
+- 日付グループは `recordedAt` を指定 `timeZone` で整形した連続 run ごとに付きます。同じ日が別の日の後ろに再登場すれば、その位置に新しい見出しを付けます。並び順は provider の返却順を尊重し、クライアントで再ソートしません。
+- 正確な日時は常に可視の `<time datetime>` として表示し、hover や相対時刻だけに置きません。`occurredAt` は別行として表示します。
+- コメントは読みやすい本文カード、変更は簡潔な活動行として表示します。`audience` は内部メモ・関係者向けを文字ラベルでも示します。内部メモは淡い別背景と文字ラベルを併用します。
+- `DisplayValue` は `null` / 空文字 / `absent` / `redacted` を別の文字列として表示します。
+- 未知の `eventType` は、既知 family でも認可済み `summary` だけの汎用行にします。raw payload を表示しません。`redacted` / `deleted` は固定の制限文言と記録日時だけを表示し、actor・summary・変更値を出しません。
+- 本文は最大 2,000 code point の preview で開始し、native button で展開・折りたたみます。同じ `id` + `projectionVersion` の refresh では行 DOM を再利用するため展開状態を保ちます。structured 本文は認可済み `plainText` のみを使います。
+- 種別フィルタは現在の保持範囲と選択中 filter から毎回再構築します。別 scope / access 世代でだけ見えた eventType を持ち越しません。フィルタ変更は `setFilter()` により新しい一覧世代を作ります。
+- status はフィルタ・表示範囲・古い範囲・保持上限・stale・error・cursor 期限切れ・latest 導線を文字で示します。aria-live は 1 つの polite status に限定し、loading は可視表示のみで読み上げません。list は `aria-busy` で更新状態を示します。
+- theme は `light` / `dark` / `auto`。`auto` は `prefers-color-scheme` に従います。reduced motion では transition を止め、forced colors では system color を使います。
+- 標準 status とエラーは slot で隠せません。
+
+### 6.3 slots / parts / CSS 変数
+
+- slots は `header-extra`、`empty-state`、`composer`。`composer` slot にホストが内容を入れた場合だけ領域を表示します。T2 は標準 composer を持たないため、入力欄・送信ボタンは既定で存在しません。
+- parts は `root`、`header`、`status`、`list`、`entry`、`comment`、`activity`、`composer`、`submit-button`、`pagination`。内部 DOM の全階層は公開しません。
+- CSS 変数は `--timeline-background`、`--timeline-text`、`--timeline-muted`、`--timeline-border`、`--timeline-accent`、`--timeline-internal-background`、`--timeline-font-family`、`--timeline-radius`。すべて `var(--timeline-*, fallback)` として読み、ホスト側の指定を上書きしません。既定フォントは system font で、外部 font / image / CDN を読みません。
+
+### 6.4 renderer
+
 - `EntryRenderer` は `eventType` ごとにホストがコードで登録します。JSON からコードを import / eval しません。
+- renderer は行の本文領域だけを担当します。actor・正確な日時・audience・詳細操作は標準 UI が保持します。`mount()` の例外はその行だけ標準表示へ fallback し、`destroy()` の例外は次の処理を止めません。
+- `projectionVersion` 変更、entry 消滅、locale / timeZone / dictionary / renderers 変更、context / access 世代変更、destroy で古い renderer を `destroy()` して再 mount します。同じ `id` + `projectionVersion` の refresh では再 mount しません。
 - `EntryRendererRegistry` と `TimelineDictionary` は own-property lookup のみを使います。prototype chain のキー（`constructor` 等）を renderer や文言として解決しません。
-- slots は `header-extra`、`empty-state`、`composer`。
-- parts は `root`、`header`、`status`、`list`、`entry`、`comment`、`activity`、`composer`、`submit-button`、`pagination`。
-- CSS 変数は `--timeline-background`、`--timeline-text`、`--timeline-muted`、`--timeline-border`、`--timeline-accent`、`--timeline-internal-background`、`--timeline-font-family`、`--timeline-radius`。
-- DOM イベントは `timeline-ready`、`timeline-state-change`、`timeline-entry-open`、`timeline-draft-state`、`timeline-error`。detail は scope、entryId、操作状態、診断コードに限定し、本文・変更値・下書き・raw error を含めません。
+
+### 6.5 DOM イベント
+
+- `timeline-ready` は接続・設定完了後に接続世代ごとに 1 回、`timeline-state-change` / `timeline-error` / `timeline-entry-open` は必要な状態変化で発火します。`bubbles: true`、`composed: true`。`timeline-ready` は接続時に同期発火するため、Custom Element では append 前に listener を付けてください。関数 API では container / document 側で先に listener を付けます。
+- detail は `timeline-ready` / `timeline-entry-open` が scope と entryId、`timeline-state-change` が scope・load phase・submission phase、`timeline-error` が scope・code・任意の diagnosticId だけです。本文・変更値・下書き・raw error を含めません。
+- `timeline-draft-state` は T2 では発火しません（composer 未実装）。ホストの状態変更 listener が同期に access 無効化・context 変更・destroy した場合、旧状態の error を後から発火しません。
+
+### 6.6 dictionary
+
+- `locale` は日時整形だけを決め、UI 文言は明示した `dictionary` が決めます。既定は英語辞書で、未定義キーは英語へ fallback します。値は常に textContent で描画し、HTML として解釈しません。
+- テンプレートは `{name}` の literal 置換だけを行い、式を評価しません。
+- 標準キー: `timeline.label`、`timeline.refresh`、`timeline.filterLabel`、`timeline.filterAll`、`timeline.filterHint`、`timeline.loadOlder`、`timeline.latest`、`timeline.endOfHistory`、`timeline.status.{unconfigured,loading,loadingMore,refreshing,count,countOne,filtered,olderRange,retention,stale,autoFollowStopped,empty,emptyFiltered,error,contractViolation,cursorExpired}`、`timeline.entry.{recorded,occurredLabel,details,initiatedBy}`、`timeline.entry.audience.{participants,internal}`、`timeline.entry.restricted.{redacted,deleted}`、`timeline.body.{showMore,showLess}`、`timeline.change.{before,after}`、`timeline.value.{null,empty,absent,redacted}`、`timeline.empty.title`。
+- ホストは任意で `eventType.<eventType>` を辞書に入れ、フィルタや将来の表示に使えます（own property のみ）。
+
+### 6.7 T2 で実装しないもの
+
+- plain composer、下書き、送信状態、Nobita adapter、rich 投稿、添付、メンション（T3 / T5）。
+- `readonly` は受け付けますが、T2 に submit 操作がないため表示差はありません。
+- `composer` slot はホスト所有 UI 用の領域で、TimelineKit はその送信を検証・実行しません。
+- bundle サイズ測定、tarball consumer、主要 3 browser の対象バージョン確定（T4）。
 
 ## 7. 上限値（`LIMITS`）
 
@@ -230,20 +281,22 @@ byte 上限は validator（T1）が UTF-8 で検査します。JSON Schema の `
 
 ## 9. T1 の成果物と、まだ実装しないもの
 
-T1（SDK 単体・レビュー待ち）で実装したもの:
+T1 / T2 で実装したもの:
 
-- 純粋な Entry / Page / SubmissionStatus validator と表示変換。
-- Node / ブラウザ共通の Headless 閲覧 Controller（refresh、filter、loadMore、context、access、destroy、保持上限、空ページ追跡、cursor 循環検査）。
-- `examples/memory-provider/` の非永続・非認可 Provider 例（デモ専用。永続性・ACL・cursor 秘匿を保証しない）。
-- unit test と、build 済み ESM を Node で読み込む smoke test（`scripts/smoke-node.mjs`）。
+- 純粋な Entry / Page / SubmissionStatus validator と表示変換（T1）。
+- Node / ブラウザ共通の Headless 閲覧 Controller（T1）。
+- `<timeline-kit>`、`createTimeline`、標準 renderer、日時・日付グループ、テーマ、ja/en、限定 slot、renderer 拡張、破棄（T2）。
+- `examples/memory-provider/` の非永続・非認可 Provider 例（デモ専用）。
+- unit test、Node smoke、3 engine の Playwright 試験（T2）、薄いデモ（T2）。
 
-まだ実装しないもの（G0 の記載を維持）:
+まだ実装しないもの:
 
-Web Component、`createTimeline`、標準 renderer、composer、永続ホストのサーバー、投稿の状態機械・冪等処理、ITSM 縦断例、配布 consumer、bundle サイズ測定。UI は T2、投稿と永続ホストは T3、統合は T4 で扱います。
+plain composer、下書き、投稿状態機械（T3）、永続ホストのサーバー（T3）、Nobita / rich 入力（T5）、ITSM 縦断例、配布 consumer、bundle サイズ測定、主要 browser の対象バージョン確定（T4）。
 
-## 10. T1 の migration note
+## 10. Migration notes
 
 - [T1 headless viewer（G0 → T1）](migrations/T1-headless-viewer.md)
+- [T2 embedding UI（T1 → T2）](migrations/T2-embedding-ui.md)
 
 ## 11. 関連 ADR
 

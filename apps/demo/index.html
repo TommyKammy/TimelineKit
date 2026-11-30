@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TimelineKit 埋め込みデモ</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --host-bg: oklch(0.985 0 0);
+        --host-text: oklch(0.25 0.01 279);
+        --host-muted: oklch(0.47 0.012 279);
+        --host-border: oklch(0.89 0.006 279);
+        --host-accent: oklch(0.445 0.206 279.1);
+        --host-control-border: oklch(0.58 0.02 279);
+        font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Kaku Gothic ProN",
+          "Noto Sans JP", sans-serif;
+        background: var(--host-bg);
+        color: var(--host-text);
+      }
+
+      :root[data-demo-theme="dark"] {
+        --host-bg: oklch(0.16 0.008 279);
+        --host-text: oklch(0.94 0.006 279);
+        --host-muted: oklch(0.76 0.01 279);
+        --host-border: oklch(0.32 0.012 279);
+        --host-accent: oklch(0.76 0.15 279);
+        --host-control-border: oklch(0.58 0.02 279);
+        color-scheme: dark;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-demo-theme="light"]):not([data-demo-theme="dark"]) {
+          --host-bg: oklch(0.16 0.008 279);
+          --host-text: oklch(0.94 0.006 279);
+          --host-muted: oklch(0.76 0.01 279);
+          --host-border: oklch(0.32 0.012 279);
+          --host-accent: oklch(0.76 0.15 279);
+          --host-control-border: oklch(0.58 0.02 279);
+        }
+      }
+
+      body {
+        margin: 0;
+        padding: 2rem 1rem 4rem;
+        line-height: 1.6;
+      }
+
+      main {
+        max-width: 72ch;
+        margin: 0 auto;
+      }
+
+      h1 {
+        margin: 0 0 0.375rem;
+        font-size: 1.375rem;
+        letter-spacing: -0.01em;
+      }
+
+      h2 {
+        margin: 2rem 0 0.5rem;
+        font-size: 1.0625rem;
+      }
+
+      .lede,
+      .note {
+        margin: 0 0 1.5rem;
+        color: var(--host-muted);
+        font-size: 0.9375rem;
+      }
+
+      .note {
+        margin-top: 2rem;
+        padding-top: 1rem;
+        border-top: 1px solid var(--host-border);
+      }
+
+      .demo-surface {
+        min-height: 1rem;
+      }
+
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: end;
+        gap: 0.75rem;
+        margin-bottom: 1rem;
+      }
+
+      .toolbar label {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        font-size: 0.8125rem;
+        color: var(--host-muted);
+      }
+
+      .toolbar select {
+        min-height: 2.25rem;
+        padding: 0.25rem 0.5rem;
+        border: 1px solid var(--host-control-border);
+        border-radius: 6px;
+        background: var(--host-bg);
+        color: var(--host-text);
+        font: inherit;
+        font-size: 0.875rem;
+      }
+
+      .toolbar select:focus-visible {
+        outline: 2px solid var(--host-accent);
+        outline-offset: 2px;
+      }
+
+      .fn-mount {
+        min-height: 1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>TimelineKit 埋め込みデモ</h1>
+      <p class="lede">
+        合成データのインシデント1件を、Custom Element と関数APIの両方で表示します。
+        投稿はこのプレビューには含まれていません。
+      </p>
+
+      <section aria-labelledby="element-demo-heading">
+        <h2 id="element-demo-heading">&lt;timeline-kit&gt;</h2>
+        <div class="toolbar">
+          <label for="theme-select">
+            テーマ
+            <select id="theme-select">
+              <option value="light" selected>light</option>
+              <option value="dark">dark</option>
+              <option value="auto">auto</option>
+            </select>
+          </label>
+          <label for="locale-select">
+            表示言語
+            <select id="locale-select">
+              <option value="ja" selected>日本語</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+        </div>
+        <div class="demo-surface">
+          <timeline-kit
+            id="incident-timeline"
+            theme="light"
+            locale="ja-JP"
+            time-zone="Asia/Tokyo"
+          ></timeline-kit>
+        </div>
+      </section>
+
+      <section aria-labelledby="function-demo-heading">
+        <h2 id="function-demo-heading">関数API</h2>
+        <div id="function-mount" class="fn-mount"></div>
+      </section>
+
+      <p class="note">
+        このプレビューは閲覧専用です。コメント投稿、下書き、送信状態は次の実装段階（T3）で追加します。
+      </p>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

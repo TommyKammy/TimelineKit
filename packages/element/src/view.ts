@@ -1,0 +1,1060 @@
+/**
+ * Standard timeline view shared by `createTimeline` and `<timeline-kit>`.
+ *
+ * The view is deliberately framework-free and side-effect free until a
+ * controller is bound. It reuses row DOM keyed by `entry.id + projectionVersion`
+ * so a refresh keeps existing rows, focus, and scroll; a projection change, a
+ * locale/time-zone/dictionary change, an access-generation change, or a
+ * registry change destroys and re-mounts the affected renderer.
+ *
+ * Row-level renderer exceptions are isolated. Any re-entrant controller
+ * notification (a host renderer or event listener calling `invalidate`,
+ * `refresh`, `destroy`...) invalidates the in-flight render token, so an older
+ * render can never resurrect rows after access was discarded.
+ */
+
+import {
+  createTextPreview,
+  type ChangeView,
+  type DisplayValue,
+  type Scope,
+  type TimelineEntry,
+} from '@timelinekit/core';
+import type {
+  TimelineController,
+  TimelineControllerState,
+} from '@timelinekit/core/controller';
+import type {
+  EntryRenderer,
+  EntryRendererContext,
+  EntryRendererHandle,
+  TimelineDictionary,
+  TimelineDomEventDetail,
+  TimelineDomEventName,
+  TimelineOpenEntryHandler,
+} from './contract.js';
+import {
+  dayKey,
+  formatDayLabel,
+  formatExactDateTime,
+  resolveLocale,
+  resolveTimeZone,
+} from './format.js';
+import { createTranslator, type Translate } from './i18n.js';
+import { buildTimelineStatus } from './status.js';
+
+/**
+ * Event types that have a standard representation. Any other authorized
+ * `eventType` (and no host renderer) falls back to the authorized `summary`
+ * only; unknown types never dump raw payloads and never select code.
+ */
+const STANDARD_EVENT_TYPES: ReadonlySet<string> = new Set([
+  'comment.created',
+  'record.fieldsChanged',
+  'record.created',
+  'approval.decided',
+  'operation.committed',
+  'fulfillment.completed',
+  'automation.failed',
+]);
+
+export type TimelineDisplaySettings = {
+  readonly locale: string;
+  readonly timeZone: string;
+  readonly dictionary: TimelineDictionary;
+  readonly readonly: boolean;
+  readonly renderers: ReadonlyMap<string, EntryRenderer>;
+  readonly onOpenEntry?: TimelineOpenEntryHandler;
+};
+
+export type TimelineDispatch = <K extends TimelineDomEventName>(
+  name: K,
+  detail: TimelineDomEventDetail<K>,
+) => void;
+
+let viewSerial = 0;
+let bodySerial = 0;
+
+type Row = {
+  readonly key: string;
+  readonly entry: TimelineEntry;
+  readonly li: HTMLLIElement;
+  readonly dayKey: string;
+  readonly handle: EntryRendererHandle | null;
+  destroy(): void;
+};
+
+function createElement<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const element = document.createElement(tag);
+  if (className) {
+    element.className = className;
+  }
+  if (text !== undefined) {
+    element.textContent = text;
+  }
+  return element;
+}
+
+function ownString(
+  record: Readonly<Record<string, string>> | undefined,
+  key: string,
+): string | null {
+  if (!record || typeof record !== 'object') {
+    return null;
+  }
+  const descriptor = Object.getOwnPropertyDescriptor(record, key);
+  if (!descriptor || !('value' in descriptor)) {
+    return null;
+  }
+  return typeof descriptor.value === 'string' ? descriptor.value : null;
+}
+
+function scopeDetail(scope: Scope): Scope {
+  return Object.freeze({
+    tenantId: scope.tenantId,
+    subject: Object.freeze({ type: scope.subject.type, id: scope.subject.id }),
+  });
+}
+
+function normalizeHandle(value: unknown): EntryRendererHandle | null {
+  if (value === null || typeof value !== 'object') {
+    return null;
+  }
+  const destroy = (value as { destroy?: unknown }).destroy;
+  if (typeof destroy !== 'function') {
+    return null;
+  }
+  let destroyed = false;
+  return {
+    destroy() {
+      if (destroyed) {
+        return;
+      }
+      destroyed = true;
+      (destroy as () => void).call(value);
+    },
+  };
+}
+
+export class TimelineView {
+  private readonly parent: ParentNode;
+  private readonly dispatch: TimelineDispatch;
+  private settings: TimelineDisplaySettings;
+  private translate: Translate;
+
+  private readonly root: HTMLDivElement;
+  private readonly heading: HTMLHeadingElement;
+  private readonly filterLabel: HTMLLabelElement;
+  private readonly filterSelect: HTMLSelectElement;
+  private readonly filterHint: HTMLParagraphElement;
+  private readonly refreshButton: HTMLButtonElement;
+  private readonly statusEl: HTMLParagraphElement;
+  private readonly announcer: HTMLParagraphElement;
+  private readonly listEl: HTMLDivElement;
+  private readonly emptyEl: HTMLDivElement;
+  private readonly emptyFallback: HTMLParagraphElement;
+  private readonly paginationEl: HTMLDivElement;
+  private readonly loadOlderButton: HTMLButtonElement;
+  private readonly latestButton: HTMLButtonElement;
+  private readonly composerRegion: HTMLDivElement;
+  private readonly composerSlot: HTMLSlotElement;
+  private readonly filterField: HTMLDivElement;
+  private readonly extraSlot: HTMLSlotElement;
+
+  private controller: TimelineController | null = null;
+  private readonly rows = new Map<string, Row>();
+  private groups: HTMLElement[] = [];
+  private contextKey = '';
+  private knownTypes = new Set<string>();
+  private filterSignature = '';
+  private renderSerial = 0;
+  private suspended = false;
+  private resumePending = false;
+  private destroyed = false;
+  private lastStatusText: string | null = null;
+  private lastAnnounceKey: string | null = null;
+
+  constructor(
+    parent: ParentNode,
+    settings: TimelineDisplaySettings,
+    dispatch: TimelineDispatch,
+  ) {
+    this.parent = parent;
+    this.settings = settings;
+    this.translate = createTranslator(settings.dictionary);
+    this.dispatch = dispatch;
+    viewSerial += 1;
+    const filterId = `timeline-filter-${viewSerial}`;
+    const filterHintId = `timeline-filter-hint-${viewSerial}`;
+
+    this.root = createElement('div', 'root');
+    this.root.setAttribute('part', 'root');
+
+    const header = createElement('div', 'header');
+    header.setAttribute('part', 'header');
+    const headerTop = createElement('div', 'header-top');
+    this.heading = createElement('h2', 'heading');
+    this.heading.id = `timeline-heading-${viewSerial}`;
+
+    const controls = createElement('div', 'controls');
+    this.filterField = createElement('div', 'field');
+    this.filterLabel = createElement('label', 'field-label');
+    this.filterLabel.htmlFor = filterId;
+    this.filterSelect = createElement('select', 'filter-select');
+    this.filterSelect.id = filterId;
+    this.filterSelect.setAttribute('aria-describedby', filterHintId);
+    this.filterHint = createElement('p', 'field-hint');
+    this.filterHint.id = filterHintId;
+    this.refreshButton = createElement('button', 'refresh');
+    this.refreshButton.type = 'button';
+    this.filterField.append(this.filterLabel, this.filterSelect);
+    controls.append(this.filterField, this.refreshButton);
+
+    headerTop.append(this.heading, controls);
+    const extra = createElement('div', 'header-extra');
+    this.extraSlot = createElement('slot');
+    this.extraSlot.name = 'header-extra';
+    extra.append(this.extraSlot);
+    header.append(headerTop, extra, this.filterHint);
+
+    this.statusEl = createElement('p', 'status');
+    this.statusEl.setAttribute('part', 'status');
+    this.announcer = createElement('p', 'visually-hidden');
+    this.announcer.setAttribute('role', 'status');
+    this.announcer.setAttribute('aria-live', 'polite');
+    this.announcer.setAttribute('aria-atomic', 'true');
+
+    this.listEl = createElement('div', 'list');
+    this.listEl.setAttribute('part', 'list');
+
+    this.emptyEl = createElement('div', 'empty');
+    this.emptyEl.hidden = true;
+    const emptySlot = createElement('slot');
+    emptySlot.name = 'empty-state';
+    this.emptyFallback = createElement('p', 'empty-title');
+    emptySlot.append(this.emptyFallback);
+    this.emptyEl.append(emptySlot);
+
+    this.paginationEl = createElement('div', 'pagination');
+    this.paginationEl.setAttribute('part', 'pagination');
+    this.loadOlderButton = createElement('button', 'load-older');
+    this.loadOlderButton.type = 'button';
+    this.latestButton = createElement('button', 'latest');
+    this.latestButton.type = 'button';
+    this.paginationEl.append(this.loadOlderButton, this.latestButton);
+
+    this.composerRegion = createElement('div', 'composer');
+    this.composerRegion.setAttribute('part', 'composer');
+    this.composerRegion.hidden = true;
+    this.composerSlot = createElement('slot');
+    this.composerSlot.name = 'composer';
+    this.composerRegion.append(this.composerSlot);
+    this.composerSlot.addEventListener('slotchange', () => {
+      this.updateComposerVisibility();
+    });
+
+    this.root.append(
+      header,
+      this.statusEl,
+      this.announcer,
+      this.listEl,
+      this.emptyEl,
+      this.paginationEl,
+      this.composerRegion,
+    );
+    this.parent.append(this.root);
+
+    this.refreshButton.addEventListener('click', () => {
+      this.run(() => this.controller?.refresh());
+    });
+    this.loadOlderButton.addEventListener('click', () => {
+      this.run(() => this.controller?.loadMore());
+    });
+    this.latestButton.addEventListener('click', () => {
+      this.run(() => this.controller?.refresh());
+    });
+    this.filterSelect.addEventListener('change', () => {
+      const value = this.filterSelect.value;
+      const active = this.controller?.getState().filter.eventTypes ?? [];
+      const next = value ? [value] : [];
+      if (
+        active.length === next.length &&
+        active.every((type, index) => type === next[index])
+      ) {
+        return;
+      }
+      this.run(() =>
+        this.controller?.setFilter(value ? { eventTypes: [value] } : {}),
+      );
+    });
+
+    this.applyStaticCopy();
+    this.renderShell();
+    this.updateComposerVisibility();
+  }
+
+  /** Runs an async controller operation without unhandled rejections. */
+  private run(operation: () => Promise<unknown> | undefined): void {
+    if (this.destroyed) {
+      return;
+    }
+    try {
+      const result = operation();
+      if (result && typeof (result as Promise<unknown>).catch === 'function') {
+        void (result as Promise<unknown>).catch(() => {
+          // The controller reports failures through state; nothing to surface
+          // here. A rejected promise must not become an unhandled rejection.
+        });
+      }
+    } catch {
+      // Controller methods validate arguments synchronously; ignore invalid
+      // host input rather than breaking the event handler.
+    }
+  }
+
+  /** Attaches the controller for action wiring; the runtime owns the subscription. */
+  attach(controller: TimelineController): void {
+    if (this.destroyed) {
+      return;
+    }
+    this.controller = controller;
+  }
+
+  /** Replaces display settings without remounting rows or refetching. */
+  replaceSettings(settings: TimelineDisplaySettings): void {
+    if (this.destroyed) {
+      return;
+    }
+    this.settings = settings;
+    this.translate = createTranslator(settings.dictionary);
+    this.applyStaticCopy();
+  }
+
+  /** Shows the unconfigured shell (no provider/context yet, or invalid). */
+  showUnconfigured(): void {
+    if (this.destroyed) {
+      return;
+    }
+    this.controller = null;
+    this.resetRows();
+    this.lastStatusText = null;
+    this.lastAnnounceKey = null;
+    this.announcer.textContent = '';
+    this.renderShell();
+  }
+
+  showConfigurationProblem(): void {
+    this.showUnconfigured();
+  }
+
+  /**
+   * Updates formatting/copy/renderers without touching the controller or
+   * fetching. Rows are re-mounted so time text, date groups, and renderer
+   * contexts are recomputed.
+   */
+  setDisplay(settings: TimelineDisplaySettings): void {
+    if (this.destroyed) {
+      return;
+    }
+    this.settings = settings;
+    this.translate = createTranslator(settings.dictionary);
+    this.suspended = true;
+    this.renderSerial += 1;
+    try {
+      this.resetRows();
+    } finally {
+      this.suspended = false;
+    }
+    this.applyStaticCopy();
+    this.filterSignature = '';
+    const state = this.controller?.getState();
+    if (state) {
+      this.render(state);
+    } else {
+      this.renderShell();
+    }
+    if (this.resumePending) {
+      this.resumePending = false;
+      const latest = this.controller?.getState();
+      if (latest) {
+        this.render(latest);
+      }
+    }
+  }
+
+  destroy(): void {
+    if (this.destroyed) {
+      return;
+    }
+    this.destroyed = true;
+    this.renderSerial += 1;
+    this.controller = null;
+    this.resetRows();
+    this.root.remove();
+  }
+
+  private applyStaticCopy(): void {
+    const t = this.translate;
+    this.heading.textContent = t('timeline.label');
+    this.filterLabel.textContent = t('timeline.filterLabel');
+    this.filterHint.textContent = t('timeline.filterHint');
+    this.refreshButton.textContent = t('timeline.refresh');
+    this.loadOlderButton.textContent = t('timeline.loadOlder');
+    this.latestButton.textContent = t('timeline.latest');
+    this.emptyFallback.textContent = t('timeline.empty.title');
+    const allOption = this.filterSelect.querySelector('option[data-all]');
+    if (allOption) {
+      allOption.textContent = t('timeline.filterAll');
+    }
+  }
+
+  private eventTypeLabel(eventType: string): string {
+    const label = ownString(
+      this.settings.dictionary,
+      `eventType.${eventType}`,
+    );
+    return label ?? eventType;
+  }
+
+  private renderShell(): void {
+    this.heading.textContent = this.translate('timeline.label');
+    if (this.lastStatusText === null) {
+      this.statusEl.textContent = this.translate(
+        'timeline.status.unconfigured',
+      );
+      this.lastStatusText = this.statusEl.textContent;
+    }
+    this.refreshButton.disabled = true;
+    this.filterSelect.disabled = true;
+    this.filterField.hidden = false;
+    this.paginationEl.hidden = true;
+    this.emptyEl.hidden = true;
+    this.listEl.setAttribute('aria-busy', 'false');
+  }
+
+  render(state: TimelineControllerState): void {
+    if (this.destroyed) {
+      return;
+    }
+    if (this.suspended) {
+      this.resumePending = true;
+      return;
+    }
+    const serial = (this.renderSerial += 1);
+    // Group reconciliation may move a focused row between date sections. Keep
+    // the legal, still-connected focus target; never restore focus to a row
+    // that an access/context change removed.
+    const previousFocus = this.deepActiveElement();
+    const focusInside =
+      previousFocus !== null && this.root.contains(previousFocus);
+    const contextKey = [
+      state.generations.access,
+      state.context.viewerKey,
+      state.context.scope.tenantId,
+      state.context.scope.subject.type,
+      state.context.scope.subject.id,
+    ].join('\u0000');
+    if (contextKey !== this.contextKey) {
+      this.contextKey = contextKey;
+      this.resetRows();
+      if (serial !== this.renderSerial) {
+        return;
+      }
+    }
+
+    // The filter option list is rebuilt from the current retained range plus
+    // the active filter on every render. It never carries event types learned
+    // in another scope/access generation, and it cannot grow without bound as
+    // older windows replace the display range.
+    const types = new Set<string>();
+    for (const entry of state.entries) {
+      types.add(entry.eventType);
+    }
+    for (const eventType of state.filter.eventTypes ?? []) {
+      types.add(eventType);
+    }
+    this.knownTypes = types;
+
+    const desired: Row[] = [];
+    const seen = new Set<string>();
+    for (const entry of state.entries) {
+      const key = `${entry.id}\u0000${entry.projectionVersion}`;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      let row = this.rows.get(key);
+      if (!row) {
+        row = this.createRow(entry);
+        if (this.destroyed || serial !== this.renderSerial) {
+          row.destroy();
+          return;
+        }
+        this.rows.set(key, row);
+      }
+      desired.push(row);
+    }
+
+    for (const [key, row] of [...this.rows.entries()]) {
+      if (!seen.has(key)) {
+        this.rows.delete(key);
+        row.destroy();
+        if (this.destroyed || serial !== this.renderSerial) {
+          return;
+        }
+      }
+    }
+
+    this.placeGroups(desired);
+    if (this.destroyed || serial !== this.renderSerial) {
+      return;
+    }
+    this.restoreFocus(previousFocus, focusInside);
+
+    this.renderFilter(state);
+    this.renderControls(state);
+    this.renderEmpty(state);
+    this.renderListBusy(state);
+    this.renderStatus(state);
+  }
+
+  private renderFilter(state: TimelineControllerState): void {
+    const t = this.translate;
+    const types = [...this.knownTypes].sort();
+    const signature = `${t('timeline.filterAll')}\u0000${types.join('\u0000')}`;
+    if (signature !== this.filterSignature) {
+      this.filterSignature = signature;
+      const all = createElement('option', undefined, t('timeline.filterAll'));
+      all.value = '';
+      all.setAttribute('data-all', '');
+      const options: HTMLOptionElement[] = [all];
+      for (const type of types) {
+        const option = createElement(
+          'option',
+          undefined,
+          this.eventTypeLabel(type),
+        );
+        option.value = type;
+        options.push(option);
+      }
+      this.filterSelect.replaceChildren(...options);
+    }
+    const active = state.filter.eventTypes ?? [];
+    this.filterSelect.value = active.length === 1 ? (active[0] ?? '') : '';
+    this.filterSelect.disabled = this.controller === null;
+  }
+
+  private renderControls(state: TimelineControllerState): void {
+    const loading = state.phase === 'loading';
+    this.refreshButton.disabled = loading || this.controller === null;
+    this.filterSelect.disabled = this.controller === null;
+    const hasCursor = state.nextCursor !== null;
+    this.loadOlderButton.hidden = !hasCursor;
+    this.loadOlderButton.disabled =
+      loading || state.pagination.loadingMore || !hasCursor;
+    const cursorExpired = state.error?.code === 'CURSOR_EXPIRED';
+    const showLatest =
+      state.pagination.displayWindow === 'older' || cursorExpired;
+    this.latestButton.hidden = !showLatest;
+    this.latestButton.disabled = loading;
+    this.paginationEl.hidden = !hasCursor && !showLatest;
+  }
+
+  private renderEmpty(state: TimelineControllerState): void {
+    this.emptyEl.hidden = !(
+      state.phase === 'ready' && state.entries.length === 0
+    );
+  }
+
+  private renderListBusy(state: TimelineControllerState): void {
+    this.listEl.setAttribute(
+      'aria-busy',
+      state.phase === 'loading' || state.pagination.loadingMore
+        ? 'true'
+        : 'false',
+    );
+  }
+
+  private renderStatus(state: TimelineControllerState): void {
+    const status = buildTimelineStatus(
+      state,
+      this.translate,
+      (eventType) => this.eventTypeLabel(eventType),
+    );
+    if (status.visible !== this.lastStatusText) {
+      this.statusEl.textContent = status.visible;
+      this.lastStatusText = status.visible;
+    }
+    if (
+      status.announce &&
+      status.announceKey !== null &&
+      status.announceKey !== this.lastAnnounceKey
+    ) {
+      this.lastAnnounceKey = status.announceKey;
+      this.announcer.textContent = status.announce;
+    }
+  }
+
+  private updateComposerVisibility(): void {
+    const assigned = this.composerSlot.assignedNodes({ flatten: true });
+    const hasContent = assigned.some(
+      (node) =>
+        node.nodeType === Node.ELEMENT_NODE ||
+        (node.nodeType === Node.TEXT_NODE &&
+          (node.textContent ?? '').trim() !== ''),
+    );
+    this.composerRegion.hidden = !hasContent;
+  }
+
+  private placeGroups(desired: readonly Row[]): void {
+    const runs: { key: string; label: string; rows: Row[] }[] = [];
+    for (const row of desired) {
+      const last = runs[runs.length - 1];
+      if (last && last.key === row.dayKey) {
+        last.rows.push(row);
+      } else {
+        runs.push({
+          key: row.dayKey,
+          label: formatDayLabel(
+            row.entry.recordedAt,
+            resolveLocale(this.settings.locale),
+            resolveTimeZone(this.settings.timeZone),
+          ),
+          rows: [row],
+        });
+      }
+    }
+
+    runs.forEach((run, index) => {
+      const existing = this.groups[index];
+      let group: HTMLElement;
+      if (existing) {
+        group = existing;
+      } else {
+        group = createElement('section', 'group');
+        const heading = createElement('h3', 'group-heading');
+        const list = createElement('ol', 'group-list');
+        list.setAttribute('role', 'list');
+        group.append(heading, list);
+        this.groups[index] = group;
+      }
+      const heading = group.querySelector<HTMLHeadingElement>('.group-heading');
+      if (heading && heading.textContent !== run.label) {
+        heading.textContent = run.label;
+      }
+      const list = group.querySelector<HTMLOListElement>('.group-list');
+      if (!list) {
+        return;
+      }
+      let cursor: Node | null = list.firstChild;
+      for (const row of run.rows) {
+        if (row.li === cursor) {
+          cursor = cursor.nextSibling;
+          continue;
+        }
+        list.insertBefore(row.li, cursor);
+      }
+      while (cursor) {
+        const next: Node | null = cursor.nextSibling;
+        const element = cursor as ChildNode;
+        element.remove();
+        cursor = next;
+      }
+    });
+
+    for (let index = runs.length; index < this.groups.length; index += 1) {
+      this.groups[index]?.remove();
+    }
+    this.groups.length = runs.length;
+
+    let groupCursor: Node | null = this.listEl.firstChild;
+    for (const group of this.groups) {
+      if (group === groupCursor) {
+        groupCursor = groupCursor.nextSibling;
+        continue;
+      }
+      this.listEl.insertBefore(group, groupCursor);
+    }
+    while (groupCursor) {
+      const next: Node | null = groupCursor.nextSibling;
+      (groupCursor as ChildNode).remove();
+      groupCursor = next;
+    }
+  }
+
+  private resetRows(): void {
+    const rows = [...this.rows.values()];
+    this.rows.clear();
+    for (const row of rows) {
+      row.destroy();
+    }
+    for (const group of this.groups) {
+      group.remove();
+    }
+    this.groups = [];
+  }
+
+  private createRow(entry: TimelineEntry): Row {
+    const li = createElement('li');
+    li.className = `entry family-${entry.family}`;
+    li.setAttribute(
+      'part',
+      entry.family === 'comment' ? 'entry comment' : 'entry activity',
+    );
+    if (entry.contentState === 'visible' && entry.audience === 'internal') {
+      li.classList.add('internal');
+    }
+
+    let handle: EntryRendererHandle | null = null;
+    if (entry.contentState !== 'visible') {
+      li.append(this.buildMeta(entry, false, false));
+      const restricted = createElement(
+        'p',
+        'restricted',
+        this.translate(
+          entry.contentState === 'deleted'
+            ? 'timeline.entry.restricted.deleted'
+            : 'timeline.entry.restricted.redacted',
+        ),
+      );
+      li.append(restricted);
+    } else {
+      li.append(this.buildMeta(entry, true, true));
+      const content = createElement('div', 'content');
+      const renderer = this.settings.renderers.get(entry.eventType);
+      let mounted = false;
+      if (renderer) {
+        const context: EntryRendererContext = Object.freeze({
+          locale: this.settings.locale,
+          timeZone: this.settings.timeZone,
+          onOpenEntry: () => {
+            this.openEntry(entry);
+          },
+        });
+        try {
+          handle = normalizeHandle(renderer.mount(content, entry, context));
+          mounted = handle !== null;
+        } catch {
+          handle = null;
+          mounted = false;
+        }
+      }
+      if (!mounted) {
+        if (handle) {
+          const failed = handle;
+          handle = null;
+          try {
+            failed.destroy();
+          } catch {
+            // Isolated row teardown.
+          }
+        }
+        content.replaceChildren();
+        this.renderStandard(entry, content);
+      }
+      li.append(content);
+      if (entry.occurredAt) {
+        const occurred = createElement('p', 'occurred');
+        occurred.append(
+          createElement(
+            'span',
+            'occurred-label',
+            `${this.translate('timeline.entry.occurredLabel')} `,
+          ),
+        );
+        const time = createElement(
+          'time',
+          'time',
+          formatExactDateTime(
+            entry.occurredAt,
+            resolveLocale(this.settings.locale),
+            resolveTimeZone(this.settings.timeZone),
+          ),
+        );
+        time.dateTime = entry.occurredAt;
+        occurred.append(time);
+        li.append(occurred);
+      }
+    }
+
+    const capturedHandle = handle;
+    let destroyed = false;
+    return {
+      key: `${entry.id}\u0000${entry.projectionVersion}`,
+      entry,
+      li,
+      dayKey: dayKey(
+        entry.recordedAt,
+        resolveTimeZone(this.settings.timeZone),
+      ),
+      handle: capturedHandle,
+      destroy() {
+        if (destroyed) {
+          return;
+        }
+        destroyed = true;
+        if (capturedHandle) {
+          try {
+            capturedHandle.destroy();
+          } catch {
+            // A renderer destroy failure stays inside this row.
+          }
+        }
+        li.remove();
+      },
+    };
+  }
+
+  private buildMeta(
+    entry: TimelineEntry,
+    includeActor: boolean,
+    includeDetails: boolean,
+  ): HTMLDivElement {
+    const meta = createElement('div', 'meta');
+    if (includeActor) {
+      meta.append(createElement('span', 'actor', entry.actor.label));
+      const showAudience =
+        entry.audience === 'internal' || entry.family === 'comment';
+      if (showAudience) {
+        meta.append(
+          createElement(
+            'span',
+            'audience',
+            this.translate(`timeline.entry.audience.${entry.audience}`),
+          ),
+        );
+      }
+      if (entry.initiatedBy) {
+        meta.append(
+          createElement(
+            'span',
+            'initiated-by',
+            this.translate('timeline.entry.initiatedBy', {
+              name: entry.initiatedBy.label,
+            }),
+          ),
+        );
+      }
+    }
+    const recorded = createElement('span', 'recorded');
+    recorded.append(
+      createElement(
+        'span',
+        'visually-hidden',
+        `${this.translate('timeline.entry.recorded')} `,
+      ),
+    );
+    const time = createElement(
+      'time',
+      'time',
+      formatExactDateTime(
+        entry.recordedAt,
+        resolveLocale(this.settings.locale),
+        resolveTimeZone(this.settings.timeZone),
+      ),
+    );
+    time.dateTime = entry.recordedAt;
+    recorded.append(time);
+    meta.append(recorded);
+    if (includeDetails) {
+      const details = createElement(
+        'button',
+        'details',
+        this.translate('timeline.entry.details'),
+      );
+      details.type = 'button';
+      details.setAttribute(
+        'aria-label',
+        `${this.translate('timeline.entry.details')}: ${entry.summary}`,
+      );
+      details.addEventListener('click', () => {
+        this.openEntry(entry);
+      });
+      meta.append(details);
+    }
+    return meta;
+  }
+
+  private renderStandard(entry: TimelineEntry, target: HTMLElement): void {
+    if (entry.contentState !== 'visible') {
+      return;
+    }
+    if (!STANDARD_EVENT_TYPES.has(entry.eventType)) {
+      target.append(createElement('p', 'summary', entry.summary));
+      return;
+    }
+    const content = entry.content;
+    if (content.kind === 'comment') {
+      this.appendBodyText(
+        target,
+        content.body.format === 'plain'
+          ? content.body.text
+          : content.body.plainText,
+      );
+      return;
+    }
+    if (content.kind === 'change') {
+      target.append(createElement('p', 'summary', entry.summary));
+      target.append(this.buildChanges(content.changes));
+      return;
+    }
+    target.append(createElement('p', 'summary', entry.summary));
+    if (content.body) {
+      this.appendBodyText(
+        target,
+        content.body.format === 'plain'
+          ? content.body.text
+          : content.body.plainText,
+      );
+    }
+  }
+
+  /**
+   * Long bodies start as a bounded preview (2,000 code points) with a native
+   * button to expand. The full text stays in this closure only; it is never
+   * duplicated into an attribute or a DOM event. A refresh that keeps the same
+   * id+projectionVersion reuses the row, so the expanded state is preserved.
+   */
+  private appendBodyText(target: HTMLElement, text: string): void {
+    const preview = createTextPreview(text);
+    const body = createElement(
+      'p',
+      'body',
+      preview.truncated ? preview.text : text,
+    );
+    if (!preview.truncated) {
+      target.append(body);
+      return;
+    }
+    bodySerial += 1;
+    body.id = `timeline-body-${bodySerial}`;
+    let expanded = false;
+    const toggle = createElement(
+      'button',
+      'body-toggle',
+      this.translate('timeline.body.showMore'),
+    );
+    toggle.type = 'button';
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-controls', body.id);
+    toggle.addEventListener('click', () => {
+      expanded = !expanded;
+      body.textContent = expanded ? text : preview.text;
+      toggle.textContent = this.translate(
+        expanded ? 'timeline.body.showLess' : 'timeline.body.showMore',
+      );
+      toggle.setAttribute('aria-expanded', String(expanded));
+    });
+    target.append(body, toggle);
+  }
+
+  private deepActiveElement(): Element | null {
+    let active: Element | null = document.activeElement;
+    for (;;) {
+      const shadow = active?.shadowRoot;
+      if (!shadow?.activeElement) {
+        return active;
+      }
+      active = shadow.activeElement;
+    }
+  }
+
+  private restoreFocus(
+    previousFocus: Element | null,
+    focusInside: boolean,
+  ): void {
+    if (!focusInside || previousFocus === null || !previousFocus.isConnected) {
+      return;
+    }
+    if (this.deepActiveElement() === previousFocus) {
+      return;
+    }
+    const documentActive = document.activeElement;
+    const rootNode = this.root.getRootNode();
+    const shadowHost = rootNode instanceof ShadowRoot ? rootNode.host : null;
+    if (
+      documentActive !== null &&
+      documentActive !== document.body &&
+      documentActive !== shadowHost
+    ) {
+      return;
+    }
+    if (typeof (previousFocus as HTMLElement).focus === 'function') {
+      (previousFocus as HTMLElement).focus({ preventScroll: true });
+    }
+  }
+
+  private buildChanges(changes: readonly ChangeView[]): HTMLDListElement {
+    const list = createElement('dl', 'changes');
+    for (const change of changes) {
+      const wrapper = createElement('div', 'change');
+      wrapper.append(createElement('dt', undefined, change.label));
+      const value = createElement('dd');
+      const before = createElement('span', 'value-wrap');
+      before.append(
+        createElement(
+          'span',
+          'visually-hidden',
+          `${this.translate('timeline.change.before')} `,
+        ),
+        this.valueNode(change.before),
+      );
+      const arrow = createElement('span', 'arrow', '→');
+      arrow.setAttribute('aria-hidden', 'true');
+      const after = createElement('span', 'value-wrap');
+      after.append(
+        createElement(
+          'span',
+          'visually-hidden',
+          `${this.translate('timeline.change.after')} `,
+        ),
+        this.valueNode(change.after),
+      );
+      value.append(before, arrow, after);
+      wrapper.append(value);
+      list.append(wrapper);
+    }
+    return list;
+  }
+
+  private valueNode(value: DisplayValue): HTMLSpanElement {
+    const span = createElement('span', 'value');
+    if (value.state === 'value') {
+      if (value.value === null) {
+        span.classList.add('state-value');
+        span.textContent = this.translate('timeline.value.null');
+      } else if (typeof value.value === 'string' && value.value === '') {
+        span.classList.add('state-empty');
+        span.textContent = this.translate('timeline.value.empty');
+      } else {
+        span.classList.add('state-value');
+        span.textContent = String(value.value);
+      }
+      return span;
+    }
+    span.classList.add(`state-${value.state}`);
+    span.textContent = this.translate(`timeline.value.${value.state}`);
+    return span;
+  }
+
+  private openEntry(entry: TimelineEntry): void {
+    if (this.destroyed) {
+      return;
+    }
+    const scope = scopeDetail(entry.scope);
+    const detail = Object.freeze({ scope, entryId: entry.id });
+    this.dispatch('timeline-entry-open', detail);
+    const handler = this.settings.onOpenEntry;
+    if (handler) {
+      try {
+        handler(detail);
+      } catch {
+        // Host details routing is isolated from the timeline view.
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # TimelineKit
 
-業務レコードの会話と出来事を、軽量な組み込み部品として表示するためのライブラリです。設計書 v0.1（2026-11-30）の **G0（契約確定）** と **T1（Headless 閲覧、SDK 単体・レビュー待ち）** までを実装した状態です。
+業務レコードの会話と出来事を、軽量な組み込み部品として表示するためのライブラリです。設計書 v0.1（2026-11-30）の **G0（契約確定）**、**T1（Headless 閲覧）**、**T2（埋め込み UI）** までを実装した状態です。
 
 - 独立リポジトリ。Nobita / Draflow の内部実装に依存しません。
 - 実行時パッケージは `@timelinekit/core` と `@timelinekit/element` の 2 つだけです。
@@ -15,13 +15,13 @@
 | T1 純粋 core（Entry / Page / SubmissionStatus validator、表示変換） | 実装・unit test 済み（SDK 単体） |
 | T1 Headless Controller（refresh / filter / loadMore / context / access / destroy / 保持上限 / 空ページ追跡 / cursor 循環検査） | 実装・unit test / Node smoke 済み（SDK 単体） |
 | T1 メモリ Provider 例 | デモ専用で実装。永続性・認可・cursor 秘匿は保証しない |
-| T2 Web Component / 標準 renderer / 日時・テーマ・ja/en | 未着手 |
+| T2 Web Component / 関数 API / 標準 renderer / 日時・テーマ・ja・en / 限定 slot / 破棄 | 実装・3 engine の browser test 済み（投稿 UI は T3） |
 | T3 plain composer / 投稿状態機械 / 永続参照ホスト | 未着手 |
 | T4 ITSM 縦断例 / 配布 consumer / サイズ・browser 測定 | 未着手 |
 
 **受入は部分完了です。** SDK 単体で確認できたケースだけを [docs/acceptance-tracking.md](docs/acceptance-tracking.md) で部分合格として記録し、ホストの永続化・認可・原子的確定が必要なケースは合格にしていません。メモリ Provider や UI の試験でホスト側受入を代替しません。
 
-T1 では投稿の挙動を実装していません。`submit` / `resolveSubmission` / `retrySubmission` は契約上のメソッドとして存在しますが、Provider I/O・状態変更を行わず、`TimelineSubmissionUnavailableError`（`code: 'SUBMISSION_UNAVAILABLE'`）で reject します。T3 で同じ契約のまま実装します。
+T2 でも投稿の挙動は実装していません。`submit` / `resolveSubmission` / `retrySubmission` は契約上のメソッドとして存在しますが、Provider I/O・状態変更を行わず、`TimelineSubmissionUnavailableError`（`code: 'SUBMISSION_UNAVAILABLE'`）で reject します。標準 UI に入力欄・送信ボタンは表示せず、`composer` slot にホストが内容を入れた場合だけ領域を出します。T3 で同じ契約のまま実装します。
 
 ## 必要環境
 
@@ -38,8 +38,11 @@ pnpm build       # core -> element の順に tsc で dist を生成
 pnpm typecheck   # build 後、pure core / controller / element / tests を型検査
 pnpm test        # Vitest（schema・fixture・validator・controller・docs・SQLite DDL）
 pnpm smoke       # build 済み ESM を Node で読み、DOM なしの閲覧を確認
+pnpm test:browser # Playwright（Chromium / Firefox / WebKit）で実ブラウザを確認
 pnpm verify      # build + typecheck + test + Node smoke + 配布境界チェック
 ```
+
+`pnpm test:browser` はテスト所有の Vite サーバーを `127.0.0.1:4173` で起動し、終了時に停止します。既存の DSH GUI（`127.0.0.1:56022`）は使用・変更しません。初回は `pnpm exec playwright install` で engine を用意してください。
 
 `pnpm typecheck` は element が `@timelinekit/core` の宣言ファイルを解決するため、先に build を行います。`pnpm verify` が CI 相当の一括確認です。
 
@@ -49,10 +52,12 @@ pnpm verify      # build + typecheck + test + Node smoke + 配布境界チェッ
 |---|---|
 | `@timelinekit/core` | JSON DTO 型、`LIMITS`、enum 相当の定数、`ValidationResult`、`validateTimelineEntry`、`validateTimelinePage`、`validateSubmissionStatus`、`createTextPreview`、`toEntryDisplayView` |
 | `@timelinekit/core/controller` | `TimelineProvider`、`TimelineController`、`TimelineControllerState`、`createTimelineController`、投稿状態、`TimelineProviderError`、`TimelineSubmissionUnavailableError` |
-| `@timelinekit/element` | `CreateTimelineOptions`、`EntryRenderer`、DOM イベント detail、slot / part / CSS 変数（G0 の型・定数のみ。実装は T2） |
+| `@timelinekit/element` | `createTimeline`、`<timeline-kit>` の型、`CreateTimelineOptions`、`EntryRenderer`、DOM イベント detail、slot / part / CSS 変数 |
+| `@timelinekit/element/define` | `<timeline-kit>` を明示的に登録する副作用モジュール |
+| `@timelinekit/element/locales/ja` | 日本語辞書 `ja`（静的データのみ） |
 | `@timelinekit/core/schema/*.json` | `entry` / `page` / `submission-status` の JSON Schema 2020-12 |
 
-`@timelinekit/element/define` と `@timelinekit/element/locales/ja` は T2 で追加します。公開エントリの追加は互換性判断の対象であり、追加自体を常に破壊的変更とは扱いません。既存エントリの削除・改名・意味変更を破壊的変更として扱います。G0 → T1 の差分は [T1 migration note](docs/migrations/T1-headless-viewer.md) に記録しました。
+公開エントリの追加は互換性判断の対象であり、追加自体を常に破壊的変更とは扱いません。既存エントリの削除・改名・意味変更を破壊的変更として扱います。G0 → T1 の差分は [T1 migration note](docs/migrations/T1-headless-viewer.md)、T1 → T2 の差分は [T2 migration note](docs/migrations/T2-embedding-ui.md) に記録しました。
 
 ### ヘッドレス利用例
 
@@ -75,6 +80,45 @@ controller.destroy();
 
 メモリだけの Provider 例は [examples/memory-provider/](examples/memory-provider/README.md) にあります。永続性・マルチテナント認可・cursor の秘匿を保証しないデモです。
 
+### 要素と関数 API の利用例
+
+```ts
+import '@timelinekit/element/define';
+import { ja } from '@timelinekit/element/locales/ja';
+
+const element = document.querySelector('timeline-kit')!;
+element.configure({
+  context: { scope: hostScope, viewerKey: hostSessionKey },
+  provider: hostTimelineProvider,
+  createSubmissionId: hostCreateSubmissionId,
+  dictionary: ja,
+  locale: 'ja-JP',
+  timeZone: 'Asia/Tokyo',
+});
+```
+
+```ts
+import { createTimeline } from '@timelinekit/element';
+
+const timeline = createTimeline(hostContainer, {
+  context: { scope: hostScope, viewerKey: hostSessionKey },
+  provider: hostTimelineProvider,
+  createSubmissionId: hostCreateSubmissionId,
+  locale: 'en',
+  timeZone: 'UTC',
+  dictionary: {},
+});
+// 接続後に refresh を 1 回だけ行う。customElements への登録は不要。
+timeline.destroy();
+```
+
+- `@timelinekit/element` は副作用なしです。`<timeline-kit>` の登録は `/define` の import だけで行います。
+- 関数 API は native `div` と open shadow root を使い、`customElements` の登録・upgrade を必要としません。
+- 属性は表示設定だけ（`theme`、`locale`、`time-zone`、`readonly`）です。属性変更は再描画のみで再取得しません。
+- `scope`、`provider`、`createSubmissionId`、`renderers`、`dictionary` は property / `configure()` で渡します。JSON 属性にしません。
+- 既定 locale は `en`、timeZone は `UTC`。`locale` は日時整形だけを決め、UI 文言は明示した `dictionary` が決めます。未定義キーは英語へ fallback します。
+- デモは [apps/demo](apps/demo/index.html)（`pnpm exec vite` 等で配信）です。閲覧専用で、投稿フォームはありません。
+
 ## 設計上の固定点
 
 - `schemaVersion` は `1`。未知の schemaVersion は検証エラー。
@@ -93,13 +137,14 @@ controller.destroy();
 |---|---|
 | `packages/core` | 純粋な型、上限値、validator、表示変換、JSON Schema、合成 fixture |
 | `packages/core/src/controller` | Provider、閲覧 Controller、状態 snapshot、投稿状態、エラー契約 |
-| `packages/element` | Web Component の公開境界（G0 は型と定数のみ） |
-| `apps/demo` | T2/T4 で作るデモの計画（G0 ではコードを置かない） |
+| `packages/element` | `<timeline-kit>`、`createTimeline`、標準 renderer、日時、テーマ、ja/en 辞書 |
+| `apps/demo` | T2 の薄いデモ（閲覧専用。Custom Element と関数 API） |
 | `examples/host` | 参照永続ホストの設計と SQLite DDL（サーバーは T3） |
 | `examples/memory-provider` | デモ専用の非永続・非認可 Provider 例 |
 | `docs` | 公開契約、ADR、段階計画、受入追跡、参照ホスト設計、migration note |
 | `scripts` | 配布境界チェック、Node smoke |
 | `test` | リポジトリ横断の契約テスト（依存方向、docs、SQLite DDL、メモリ Provider、独立敵対テスト） |
+| `test/browser` | Playwright harness / fixture / UI・ライフサイクル・a11y・視覚試験。`independent.spec.ts` は独立担当が所有 |
 
 `apps/demo` と `examples/*` は workspace package ではありません。空の後続パッケージ（React wrapper、storage、Draflow 専用サーバー等）は作りません。
 

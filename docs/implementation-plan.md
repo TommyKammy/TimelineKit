@@ -8,7 +8,7 @@
 |---|---|---|
 | G0 契約確定 | **実装済み（レビュー待ち）** | 型、JSON Schema、合成 fixture、ADR、README、テスト/ビルド基盤 |
 | T1 Headless 閲覧 | **実装済み（SDK 単体・レビュー待ち）** | 純粋 core、validator、Controller、ページ系列、メモリ Provider。投稿状態機械は T3 |
-| T2 埋め込み UI | 未着手 | Web Component、関数 API、標準 renderer、日時、テーマ、ja/en、破棄 |
+| T2 埋め込み UI | **実装済み（レビュー待ち）** | Web Component、関数 API、標準 renderer、日時、テーマ、ja/en、限定 slot、破棄。browser 試験済み |
 | T3 コメント | 未着手 | plain composer、モード別下書き、投稿状態、永続参照ホスト |
 | T4 v0.1 統合 | 未着手 | ITSM 例、第 2 レコード種別、配布 fixture、browser 試験、文書 |
 | T5 任意リッチ入力 | 延期 | Nobita adapter、rich 投稿契約、本文 renderer、形式版 |
@@ -72,14 +72,32 @@ G0 の型は次の検査を書けるようにしてある。
 - 旧応答、同一 cursor、空ページ、上限、scope 変更のテストが通る。
 - `docs/acceptance-tracking.md` の D01〜D10、P01 の該当行を更新できる。
 
-## T2 埋め込み UI
+## T2 埋め込み UI（実装内容・完了条件）
 
-- `createTimeline`、`<timeline-kit>`、`@timelinekit/element/define`。
-- 標準 list / comment / change / activity renderer、日付グループ、フィルタ、ページ範囲 UI。
-- `EntryRenderer` の mount / destroy、例外 fallback、未知 eventType の summary 表示。renderer registry と dictionary は own-property lookup のみ。
-- theme、locale、timeZone、ja/en 辞書、parts、CSS 変数、基本アクセシビリティ。
-- 複数 instance、register 前設定、disconnect / reconnect、destroy 反復。
-- 終了条件: U01〜U06、P02、P04 の該当行を更新できる。ただし host 側ケースは未完了のまま。
+### 目的
+
+ホストのレコード詳細画面へ、標準の閲覧 UI を少ない設定で埋め込める状態にする。投稿 UI は T3 に残す。
+
+### 実装
+
+| 変更単位 | 内容 |
+|---|---|
+| 関数 API | `createTimeline(container, options)`。native `div` + open shadow root で動作し、custom element の登録を要求しない。接続後に初回 refresh を 1 回 |
+| Web Component | `<timeline-kit>`。`@timelinekit/element/define` の import だけで登録。通常 import は副作用なし。upgrade 前 property の引継ぎ、`configure()`、`setContext()`、`refresh()`、冪等な `destroy()` |
+| 標準表示 | コメントカード、変更行、活動行、日付グループ、正確な `<time datetime>`、`occurredAt` の別表示、内部メモの文字ラベル、制限行、未知 eventType の summary fallback、2,000 code point preview の展開 |
+| 状態表示 | loading / empty / filtered empty / stale / error / cursor 期限切れ / 保持上限 / 古い範囲 / latest 導線。polite status 1 つ、list の `aria-busy` |
+| フィルタ | 現在の保持範囲と選択中 filter から種別 option を再構築。`setFilter()` で一覧世代を更新 |
+| renderer | `EntryRenderer` の mount / destroy、行単位の例外隔離、own-property lookup、projectionVersion / locale / timeZone / dictionary / registry / 世代変更での安全な再 mount |
+| テーマ・locale | light / dark / auto、system font、reduced motion、forced colors、ja/en、英語 fallback、CSS 変数、parts、限定 slot |
+| ライフサイクル | 複数 instance の独立、切断 / 再接続の新接続世代、destroy 後の遅着応答・イベント停止、host 再入時の初回取得非上書き、refresh の行 DOM / focus / scroll 維持 |
+| デモ・試験 | `apps/demo`（閲覧専用）、`test/browser`（Playwright / Vite）、light / dark / 320px スクリーンショット |
+
+### 終了条件と結果
+
+- `pnpm verify`: build / typecheck / Vitest / Node smoke / package boundary。
+- `pnpm test:browser`: Playwright 3 engine。T2 実装時点で 174 test（chromium / firefox / webkit 各 58、うちスクリーンショット 2 件は chromium 以外 skip）を実行し、172 passed / 2 skipped。
+- U01〜U05、P04 の browser で確認できた範囲を [受入追跡表](acceptance-tracking.md) に記録した。screen reader 実機、IME 送信、ホスト認可、bundle サイズ、tarball は未検証のまま。
+- plain composer / 投稿状態機械は T3。T2 の標準 UI に入力欄・送信ボタンはない。
 
 ## T3 コメントと永続ホスト
 
@@ -122,6 +140,7 @@ pnpm install
 pnpm build
 pnpm typecheck
 pnpm test
+pnpm test:browser
 pnpm verify
 ```
 

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * Post-build package boundary check for G0.
+ * Post-build package boundary check (G0/T1/T2).
  *
- * Verifies that every public export target exists, loads as ESM, exposes the
- * frozen runtime contract constants, ships a declaration file, and that no
- * package declares an external runtime dependency. Run after `pnpm build`.
+ * Verifies that every public export target exists, ships a declaration file,
+ * and that no package declares an external runtime dependency. `@timelinekit/core`
+ * is imported in Node and its frozen constants are checked. The browser-only
+ * element entry is checked statically here and exercised by `pnpm test:browser`.
  */
 
 import assert from 'node:assert/strict';
@@ -55,9 +56,53 @@ const EXPECTED_RUNTIME_EXPORTS = {
       'TIMELINE_PARTS',
       'TIMELINE_SLOTS',
       'TIMELINE_THEMES',
+      'createTimeline',
     ],
+    './define': [],
+    './locales/ja': ['ja'],
   },
 };
+
+/**
+ * `@timelinekit/element` is a browser entry. Node import is not part of its
+ * guarantee (T2), so its runtime export set is checked statically from the
+ * build output; the browser suite (`pnpm test:browser`) exercises the runtime.
+ */
+const BROWSER_ONLY_PACKAGES = new Set(['@timelinekit/element']);
+
+function staticValueExports(jsPath, seen = new Set()) {
+  const resolved = path.resolve(jsPath);
+  if (seen.has(resolved)) {
+    return new Set();
+  }
+  seen.add(resolved);
+  const source = readFileSync(resolved, 'utf8');
+  const names = new Set();
+  for (const match of source.matchAll(
+    /\bexport\s+(?:async\s+)?(?:const|let|var|function|class)\s+([A-Za-z_$][\w$]*)/g,
+  )) {
+    names.add(match[1]);
+  }
+  for (const match of source.matchAll(/\bexport\s*\{([^}]*)\}/g)) {
+    for (const part of match[1].split(',')) {
+      const cleaned = part.trim();
+      if (!cleaned) {
+        continue;
+      }
+      const [local, exported] = cleaned.split(/\s+as\s+/);
+      names.add((exported ?? local).trim());
+    }
+  }
+  for (const match of source.matchAll(
+    /\bexport\s*\*\s*from\s*['"](\.[^'"]+)['"]/g,
+  )) {
+    const target = path.resolve(path.dirname(resolved), match[1]);
+    for (const name of staticValueExports(target, seen)) {
+      names.add(name);
+    }
+  }
+  return names;
+}
 
 const packageDirs = readdirSync(packagesDir, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
@@ -150,12 +195,23 @@ for (const packageDir of packageDirs) {
       `${label} ${subpath}: unexpected public subpath at G0`,
     );
 
+    if (BROWSER_ONLY_PACKAGES.has(name)) {
+      const actualExports = [...staticValueExports(importPath)].sort();
+      assert.deepEqual(
+        actualExports,
+        [...expectedExports].sort(),
+        `${label} ${subpath}: built export names differ from the contract (static check)`,
+      );
+      console.log(`ok ${label} ${subpath} -> ${importTarget} (static browser entry)`);
+      continue;
+    }
+
     const module = await import(pathToFileURL(importPath).href);
     const actualExports = Object.keys(module).sort();
     assert.deepEqual(
       actualExports,
       [...expectedExports].sort(),
-      `${label} ${subpath}: runtime exports differ from the G0 contract`,
+      `${label} ${subpath}: runtime exports differ from the contract`,
     );
 
     for (const exportName of expectedExports) {

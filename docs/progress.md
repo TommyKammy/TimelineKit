@@ -15,8 +15,8 @@
 |---|---|---|---|
 | G0 | 完了・管理者承認 | G0の初回ローカルコミット（履歴参照） | 型・Schema・fixture・6 ADR・依存境界、整合性検査 |
 | T1 | 完了・管理者承認 | T1ローカルコミット（履歴参照） | pure validator / 表示変換 / Headless閲覧 / 世代・保持上限 / メモリProvider |
-| T2 | 次段階 | — | element / 関数API / ja・en / テーマ / renderer / browser検証 |
-| T3 | 未着手 | — | 投稿状態 / 下書き分離 / 永続SQLiteホスト / 認可・冪等性・障害復旧 |
+| T2 | 完了・管理者承認 | T2ローカルコミット（履歴参照） | element / 関数API / ja・en / テーマ / renderer / browser検証 |
+| T3 | 次段階 | — | 投稿状態 / 下書き分離 / 永続SQLiteホスト / 認可・冪等性・障害復旧 |
 | T4 | 未着手 | — | ITSM・第2レコード / tarball consumer / bundle・負荷計測 / 文書 / 全受入 |
 
 ## G0 レビュー記録
@@ -56,6 +56,22 @@
 - 最終ゲート: 管理者が `pnpm verify` を再実行し247 tests / 14 files、build、typecheck、Node smoke、公開境界検査が成功。`git diff --check` も成功。独立25 testsは実装担当が変更していない。
 - メモリProviderは永続性・ACLの証明ではない。ホスト系の受入はT3へ残す。T1は閲覧SDKのゲートとして承認。
 - 次段階のUI設計文脈は元設計から準備中であり、T2コミットへ含める。
+
+## T2 の担当と設計準備
+
+- 基点コミット: `e62d50a`（T1）。
+- `flash-t2`: element / UI / demo / Playwright基盤・通常browser試験 / 文書。
+- `flash-t2-adversarial`: 独立browser試験のみ（実装担当の編集禁止）。
+- [PRODUCT.md](../PRODUCT.md) は元設計を要約した管理者のUI文脈。
+- 管理者はmodern-web-guidanceのcustom-elements / web-componentsを取得し、upgrade前property、接続・切断反復、native controls、限定slot/parts、明示登録をレビュー条件にした。
+- impeccableはproduct register。新規UIのpalette seed-090（OKLCH 0.445 0.206 279.1）を、低比率のアクセントとして使う。ホスト馴染み・可読性を優先し、デモを架空SaaS shellにしない。
+- browser試験サーバーは127.0.0.1:4173のテスト所有プロセス。既存DSH GUIは変更しない。test後の後始末を確認する。
+- 独立試験担当から15 cases × Chromium / Firefox / WebKit = 45 passの報告を受領。実装途中の証跡であり、最終版は管理者が再実行する。
+- 管理者はruntime/custom-element/viewを実読し、ready通知再入、表示設定による不要renderer再生成、readonlyの反映整合、旧scope由来filter候補、長文折畳み、日付group追加時の行内focusを実装担当へ確認・回帰試験依頼した。修正差分と対応するbrowser回帰テストを確認済み。
+- 管理者の最終再実行: `pnpm verify`（258 tests / 15 files、build、typecheck、Node smoke、package境界）成功。`pnpm test:browser` は172 passed / 2 skipped（Chromiumのみ撮影するためFirefox/WebKitの撮影をskip）。独立45試験も含む。
+- 管理者がlight/dark/320pxのスクリーンショットを実見し、文字の可読性、内部メモの区別、変更値状態、狭い画面の折返しを確認。test serverの4173は終了後bind可能、常駐jobなし。
+- 関数APIがnative HTMLElementを返す契約調整を承認。通常importに登録副作用はなく、define entryのみ登録する。
+- T2は閲覧UIとして承認。投稿・IME送信・下書きはT3、screen reader実機・WCAG全体適合は未検証と明記。
 
 ## T1以降のレビュー重点
 

@@ -17,3 +17,7 @@ pnpm-debug.log*
 # User-owned, unrelated directory that happens to live in this workspace.
 # TimelineKit must never read, write, package, or commit it.
 dsh-flash-workers/
+
+# Playwright run artifacts (screenshots under test/browser/screenshots are kept)
+test-results/
+playwright-report/

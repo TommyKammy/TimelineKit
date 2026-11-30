@@ -4,17 +4,36 @@
     "noEmit": true,
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["node"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "node"
+    ],
     "paths": {
-      "@timelinekit/core": ["./packages/core/src/index.ts"],
-      "@timelinekit/core/controller": ["./packages/core/src/controller/index.ts"],
-      "@timelinekit/element": ["./packages/element/src/index.ts"]
+      "@timelinekit/core": [
+        "./packages/core/src/index.ts"
+      ],
+      "@timelinekit/core/controller": [
+        "./packages/core/src/controller/index.ts"
+      ],
+      "@timelinekit/element": [
+        "./packages/element/src/index.ts"
+      ],
+      "@timelinekit/element/locales/ja": [
+        "./packages/element/src/locales/ja.ts"
+      ],
+      "@timelinekit/element/define": [
+        "./packages/element/src/define.ts"
+      ]
     }
   },
   "include": [
     "packages/*/test/**/*.ts",
     "test/**/*.ts",
-    "vitest.config.ts"
+    "vitest.config.ts",
+    "playwright.config.ts"
   ]
 }

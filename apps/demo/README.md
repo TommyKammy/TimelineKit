@@ -1,26 +1,29 @@
-# TimelineKit デモ（計画）
+# TimelineKit デモ（T2）
 
-T2 / T4 で作るデモの置き場です。**G0 ではコードを置いていません。** これは空の後続パッケージを増やさないための判断であり、`apps/demo` は T2 まで workspace package にしません。
+`apps/demo` は T2 の薄い閲覧デモです。合成データのインシデント1件を、`<timeline-kit>` と `createTimeline` の両方で表示します。永続性・認可を提供するホストではありません。
 
-## T2 で作るもの
+## 起動
 
-- `<timeline-kit>` と `createTimeline` の最小利用例。
-- 合成 ITSM チケット 1 件の、担当者画面と利用者画面。
-- 関係者向けコメント / 内部メモの表示差、日付グループ、変更前後、redacted 行。
-- theme（light / dark / auto）、locale（ja / en）、timeZone の切替。
-- 取得失敗、stale 表示、続きの取得、保持上限、destroy の確認。
+リポジトリ root で Vite を起動し、`/apps/demo/index.html` を開きます。
 
-## T4 で追加するもの
+```sh
+pnpm exec vite --config test/browser/vite.config.ts
+# http://127.0.0.1:4173/apps/demo/index.html
+```
 
-- plain composer とモード別下書き、送信中 / pending / unknown / committed / rejected の表示。
-- 応答喪失と同一 `submissionId` 照会のデモ。
-- 参照ホスト（`node:sqlite`）との接続例。
-- 別の `subject.type`（project project task 等）への差し替え。
+テスト用サーバーは `pnpm test:browser` が起動・終了します。既存の DSH GUI（`127.0.0.1:56022`）は使用しません。
+
+## 内容
+
+- Custom Element のテーマ（light / dark / auto）と言語（ja / en）切替。
+- 関数 API の独立 instance（en / UTC）。
+- 日付グループ、正確な日時、内部メモ、変更前後、制限行、未知 eventType。
+- 投稿 UI はありません。コメント投稿・下書き・送信状態は T3 で追加します。`composer` slot にホストが内容を入れたときだけ領域を表示します。
 
 ## 前提
 
-- デモの Provider は合成データ用であり、永続性・マルチテナント認可を証明しない。
-- Nobita / Draflow を導入せずに閲覧と plain 投稿が成立することを示す。
-- 本番の認証・認可・保存はホストが所有する。
+- Provider は非永続・非認可のデモ実装です。cursor の秘匿・TTL・scan 予算を持ちません。
+- 本番の認証・認可・保存・通知はホストが所有します。
+- 表示確認用のデモであり、性能・サイズ・WCAG 適合の測定ではありません。
 
-公開契約は [../../docs/contracts.md](../../docs/contracts.md)、段階計画は [../../docs/implementation-plan.md](../../docs/implementation-plan.md) を参照してください。
+公開契約は [../../docs/contracts.md](../../docs/contracts.md)、段階計画は [../../docs/implementation-plan.md](../../docs/implementation-plan.md)、T2 の差分は [../../docs/migrations/T2-embedding-ui.md](../../docs/migrations/T2-embedding-ui.md) を参照してください。

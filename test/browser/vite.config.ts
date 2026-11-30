@@ -1,0 +1,41 @@
+import { defineConfig } from 'vite';
+import { fileURLToPath } from 'node:url';
+
+// The test server intentionally serves the workspace root so specs can import
+// `/packages/element/src/index.ts` and fixtures directly, the same way the
+// design's embedding entry is consumed.
+const root = fileURLToPath(new URL('../..', import.meta.url));
+
+export default defineConfig({
+  root,
+  appType: 'mpa',
+  logLevel: 'warn',
+  resolve: {
+    alias: [
+      {
+        find: '@timelinekit/core/controller',
+        replacement: `${root}/packages/core/src/controller/index.ts`,
+      },
+      {
+        find: '@timelinekit/core',
+        replacement: `${root}/packages/core/src/index.ts`,
+      },
+      {
+        find: '@timelinekit/element/locales/ja',
+        replacement: `${root}/packages/element/src/locales/ja.ts`,
+      },
+      {
+        find: '@timelinekit/element',
+        replacement: `${root}/packages/element/src/index.ts`,
+      },
+    ],
+  },
+  server: {
+    host: '127.0.0.1',
+    port: 4173,
+    strictPort: true,
+    fs: {
+      strict: true,
+    },
+  },
+});

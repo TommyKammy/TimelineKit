@@ -302,12 +302,17 @@ describe('package metadata', () => {
       ].sort(),
     );
     expect(Object.keys(elementPackage.exports).sort()).toEqual(
-      ['.', './package.json'].sort(),
+      ['.', './define', './locales/ja', './package.json'].sort(),
     );
     expect(corePackage.exports['.'].import).toBe('./dist/index.js');
     expect(corePackage.exports['.'].types).toBe('./dist/index.d.ts');
     expect(corePackage.exports['./controller'].import).toBe(
       './dist/controller/index.js',
+    );
+    expect(elementPackage.exports['.'].import).toBe('./dist/index.js');
+    expect(elementPackage.exports['./define'].import).toBe('./dist/define.js');
+    expect(elementPackage.exports['./locales/ja'].import).toBe(
+      './dist/locales/ja.js',
     );
   });
 
@@ -324,9 +329,9 @@ describe('package metadata', () => {
     expect(elementPackage.optionalDependencies ?? {}).toEqual({});
   });
 
-  it('is marked side-effect free at G0 and private until release', () => {
+  it('isolates the only element side effect and stays private until release', () => {
     expect(corePackage.sideEffects).toBe(false);
-    expect(elementPackage.sideEffects).toBe(false);
+    expect(elementPackage.sideEffects).toEqual(['./dist/define.js']);
     expect(corePackage.private).toBe(true);
     expect(elementPackage.private).toBe(true);
   });
