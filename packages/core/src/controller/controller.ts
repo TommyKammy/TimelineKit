@@ -722,10 +722,13 @@ class HeadlessTimelineController implements TimelineController {
       return;
     }
     const startCursor = state.nextCursor;
-    // Cursors discovered by this attempt stay local until a page is committed.
-    // A transient failure must not make the next retry look like a cycle.
-    const seenCursors = new Set(this.seenCursors);
-    seenCursors.add(startCursor);
+    // Cursors discovered by this attempt stay in this small request-local
+    // overlay until a page is committed. The committed history is neither
+    // copied per call nor mutated by a failed/superseded attempt: a transient
+    // failure must not make the next retry look like a cycle. Cycle detection
+    // still covers the complete committed history plus this overlay.
+    const newCursors = new Set<string>();
+    newCursors.add(startCursor);
     this.notify();
     if (!this.isOperationCurrent(operation)) {
       return;
@@ -775,12 +778,15 @@ class HeadlessTimelineController implements TimelineController {
         await this.seriesBroken(operation, 'PAGE_SERIES_BROKEN', true);
         return;
       }
-      if (page.nextCursor !== null && seenCursors.has(page.nextCursor)) {
+      if (
+        page.nextCursor !== null &&
+        this.isCursorSeen(page.nextCursor, newCursors)
+      ) {
         this.cursorRepeated(operation);
         return;
       }
       if (page.nextCursor !== null) {
-        seenCursors.add(page.nextCursor);
+        newCursors.add(page.nextCursor);
       }
       if (
         page.entries.length === 0 &&
@@ -811,7 +817,7 @@ class HeadlessTimelineController implements TimelineController {
         page,
         merge,
         page.entries.length === 0 && page.nextCursor !== null,
-        seenCursors,
+        newCursors,
       );
       return;
     }
@@ -1404,7 +1410,7 @@ class HeadlessTimelineController implements TimelineController {
     operation: number,
     page: TimelinePage,
     autoFollowStopped: boolean,
-    seenCursors: ReadonlySet<string>,
+    seenCursors: Set<string>,
   ): void {
     if (!this.isOperationCurrent(operation)) {
       return;
@@ -1416,7 +1422,9 @@ class HeadlessTimelineController implements TimelineController {
       this.firstPageInvalid(operation, 'PAGE_SERIES_BROKEN');
       return;
     }
-    this.seenCursors = new Set(seenCursors);
+    // The caller hands over its request-local set: it is not referenced after
+    // this call, so adopting it is the commit instead of copying it again.
+    this.seenCursors = seenCursors;
     this.rebuildIndex(page.entries);
     this.accessBaseline = page.accessVersion;
     this.update({
@@ -1653,6 +1661,18 @@ class HeadlessTimelineController implements TimelineController {
     await this.fetchFirstPageSeries(operation, false);
   }
 
+  /**
+   * Cycle check over the complete committed history plus the current
+   * attempt's request-local overlay. A cursor discovered only by a failed or
+   * superseded attempt is not committed, so it stays reusable by a retry.
+   */
+  private isCursorSeen(
+    cursor: string,
+    pending: ReadonlySet<string>,
+  ): boolean {
+    return this.seenCursors.has(cursor) || pending.has(cursor);
+  }
+
   private cursorRepeated(operation: number): void {
     if (!this.isOperationCurrent(operation)) {
       return;
@@ -1728,12 +1748,19 @@ class HeadlessTimelineController implements TimelineController {
     page: TimelinePage,
     merge: Extract<PageMerge, { kind: 'append' | 'replace' }>,
     autoFollowStopped: boolean,
-    seenCursors: ReadonlySet<string>,
+    newCursors: ReadonlySet<string>,
   ): void {
     if (!this.isOperationCurrent(operation)) {
       return;
     }
-    this.seenCursors = new Set(seenCursors);
+    // Commit point: the accepted page's request-local cursors join the
+    // complete committed history in place. No host code runs between the
+    // currency check above and this loop, and a superseded or failed attempt
+    // never reaches it, so a stale callback cannot write the current history.
+    // The history itself is never evicted: O(N) retention remains.
+    for (const cursor of newCursors) {
+      this.seenCursors.add(cursor);
+    }
     if (merge.kind === 'replace') {
       this.rebuildIndex(merge.entries);
     } else {
