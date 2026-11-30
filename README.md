@@ -14,7 +14,7 @@
 
 **第2回はB節12件を修正し、C節6項目を調査・分類しました（当時のruntime `0701fcd`）。** Node 26.13.0 / 24.22.2のそれぞれで、`pnpm verify`（572 tests / 41 files）、実tarball consumer、全3engine UI（319 passed / 2 skipped）、実HTTP / SQLite統合（73 passed / 2 skipped）が成功しました。新規レビュー72 browser casesはskip / flaky 0です。CEには承認済みの5操作限定handleとrequired property個別設定のmicrotask開始を追加しました。構造的mockへのrequired member追加・静的option設定の移行注意は[第2回対応記録](docs/review2-followup.md)と[互換性](docs/compatibility.md)を参照してください。当時未修正だったC2 / C5とC6のSet copyは、その後の限定修正で更新されています。
 
-**最新ゲート（C2/C4/C5/C6後）:** Node 26.13.0 / 24.22.2 の両方で、verify **629 tests / 48 files**、pure core、demo scoped typecheck、actual tarball consumer、3engine UI **367 passed / 2 skipped**、integration **73 passed / 2 skipped**、unexpected / flaky **0**。実tarballは両Node同一で core **69,485 B**（`c24d1647...`）/ element **77,639 B**（`e2ce5b93...`）。bundle gzipは **A 6,114 / B 15,576 / C 35,250 B**（予算 10/20/45 KiB、差 4,126/4,904/10,830 B）。このゲートはC4段階commit前のruntime sourceで実施しました。性能再測定はcleanな段階commitから別途行います。詳細は[第3回対応記録](docs/review3-approved-followup.md)、[受入追跡](docs/acceptance-tracking.md)、[配布ガイド](docs/distribution-guide.md)を参照してください。
+**最新ゲート（C2/C4/C5/C6後）:** Node 26.13.0 / 24.22.2 の両方で、verify **629 tests / 48 files**、pure core、demo scoped typecheck、actual tarball consumer、3engine UI **367 passed / 2 skipped**、integration **73 passed / 2 skipped**、unexpected / flaky **0**。実tarballは両Node同一で core **69,485 B**（`c24d1647...`）/ element **77,639 B**（`e2ce5b93...`）。bundle gzipは **A 6,114 / B 15,576 / C 35,250 B**（予算 10/20/45 KiB、差 4,126/4,904/10,830 B）。C4段階commitは `b29cb27a311913b0126792256c9043090a40d6f5` です。段階commit前の文書同期後に Node 26 の `pnpm verify:t4` も全成功し、その後のclean `b29cb27`からの`pnpm measure:performance`は **351/351 assertions、errors 0** で成功しました。旧 `f624919` の351 assertion ID/recordと一致していますが、速度改善やSLAの主張ではありません。性能記録の保存commitは別途です。詳細は[第3回対応記録](docs/review3-approved-followup.md)、[受入追跡](docs/acceptance-tracking.md)、[配布ガイド](docs/distribution-guide.md)を参照してください。
 
 ## 現在の実装範囲
 
@@ -30,9 +30,9 @@
 | T4 配布 tarball consumer（P01 / P03） | 実 tarball（core 69,485 B / element 77,639 B）を空 consumer へ導入し、Node 26.13.0 / 24.22.2 の両方で公開型・Node実行・Chromiumを検証済み |
 | T4 bundle サイズ（P02） | A / B / C を再測定（6,114 / 15,576 / 35,250 B gzip、差 4,126 / 4,904 / 10,830 B）し、10 / 20 / 45 KiB の3予算内 |
 | T4 ITSM / 第2レコード統合例 | `apps/integration` の実 HTTP / 実 SQLite 縦断。3 engine で 73 passed / 2 skipped（管理者 final gate とレビュー修正後の再検証） |
-| T4 性能ベースライン | canonical report は clean `f624919` 時点の既存記録（source runtime / single machine）。C4後の再測定は clean commit 後に実施し、現時点で新しい性能成功とは扱わない |
+| T4 性能ベースライン | clean `b29cb27` で `pnpm measure:performance` を実行し **351/351 assertions、errors 0**。canonical report は `docs/measurements/performance-baseline.*`。旧 `f624919` のassertion ID/recordと一致するが、速度改善・SLAの主張ではない |
 
-**受入は部分完了です。** SDK・参照ホスト・配布 consumer で確認できた範囲を [docs/acceptance-tracking.md](docs/acceptance-tracking.md) に記録し、未検証の範囲を合格にしていません。最新ゲートでは P01 / P02 / P03 と統合例 I01〜I03 を再確認しましたが、P04 の Safari 実機・IME・読み上げ等は未検証のままです。性能の個別数値は canonical report を正とし、C4後の性能測定はまだ実施していません。メモリ Provider や UI の試験でホスト側受入を代替しません。
+**受入は部分完了です。** SDK・参照ホスト・配布 consumer で確認できた範囲を [docs/acceptance-tracking.md](docs/acceptance-tracking.md) に記録し、未検証の範囲を合格にしていません。最新ゲートでは P01 / P02 / P03 と統合例 I01〜I03 を再確認しましたが、P04 の Safari 実機・IME・読み上げ等は未検証のままです。性能の個別数値は canonical report を正とし、C4段階commit後の clean 測定は 351/351 assertions・errors 0 です。メモリ Provider や UI の試験でホスト側受入を代替しません。
 
 T3 で plain 投稿を実装しました。標準 composer は、Provider が `submitComment` と `getSubmissionStatus` の両方を実装し、`readonly` でなく、`capabilities` が受付可能な audience と正の byte 上限を返したときだけ表示されます。`submit` は capabilities 未取得では fail-closed とし、ID 採番・Provider I/O を行いません。送信 snapshot は CRLF / CR を LF に正規化し（trim しない）、同一 ID で照会・再送します。
 
@@ -206,7 +206,7 @@ CSS は独立 asset ではなく JavaScript 文字列として同梱されるた
 
 ### 性能ベースライン
 
-`pnpm measure:performance` は実browserの50 / 100 / 500件、8MiB、長文展開、mount / destroyを測ります。Vite dev source、single machine、単一Chromium、in-memory Providerの有限試験であり、production bundleではありません。実行日時・source commit / dirty状態・assertion結果・DOM / DTO量・focus / scroll・後始末は[canonical report](docs/measurements/performance-baseline.md)を正とします。現行のcanonical reportは clean `f624919` 時点の既存記録で、C4後の再測定は clean commit 後に実施します。第1回の`02d505b`や既存reportの数値を、C4後sourceの測定成功の代用にはしません。
+`pnpm measure:performance` は実browserの50 / 100 / 500件、8MiB、長文展開、mount / destroyを測ります。Vite dev source、single machine、単一Chromium、in-memory Providerの有限試験であり、production bundleではありません。実行日時・source commit / dirty状態・assertion結果・DOM / DTO量・focus / scroll・後始末は[canonical report](docs/measurements/performance-baseline.md)を正とします。最新測定は clean `b29cb27` で **351/351 assertions、errors 0**。旧 `f624919` の351 assertion ID/recordと一致していますが、これは速度改善やP95/FPS/leak-freeの主張ではありません。第1回の`02d505b`等の数値を、別sourceの測定成功の代用にはしません。
 
 個々の latency、heap、長 task の数値は run ごとに変動するため、この README には転記せず、canonical な [performance baseline](docs/measurements/performance-baseline.md) と raw JSON を参照してください。これは P95 / FPS / paint / INP の保証ではなく、OOM や leak の証明でもありません。永続ホスト・network・認可処理の性能も対象外です。
 

@@ -11,12 +11,12 @@
 
 C2/C4/C5/C6 の限定修正後、管理者が両Nodeと実tarballを直列再実行しました。以下が現在の最新結果で、過去節の数値は当時の履歴です。
 
-- Node 26.13.0 / 24.22.2 の**それぞれ**で verify **629 tests / 48 files**、pure core、demo scoped typecheck、actual tarball consumer、3engine UI **367 passed / 2 skipped**、integration **73 passed / 2 skipped**、unexpected / flaky **0**。
+- Node 26.13.0 / 24.22.2 の**それぞれ**で verify **629 tests / 48 files**、pure core、demo scoped typecheck、actual tarball consumer、3engine UI **367 passed / 2 skipped**、integration **73 passed / 2 skipped**、unexpected / flaky **0**。C4段階commit前の文書同期状態で Node 26 の `pnpm verify:t4` も全成功しました。
 - 実tarballは両Node同一: core **69,485 B**（SHA-256 `c24d16472118a542aaec1d3534ff9900df71c95f37e9781e48a86e1568c22e8e`）、element **77,639 B**（`e2ce5b9315e66c28eca5f1f709adc854f5fcbe0e252ce128250cb608721a9b12`）。
 - bundle gzipは **A 6,114 / B 15,576 / C 35,250 B**（予算 10/20/45 KiB、差 4,126/4,904/10,830 B）。条件・SHAは[bundle測定](measurements/bundle.md)を正とする。
 - C2の紀元前表示/dayKeyとC5の長いnative cooldownは修正済み。C5のoptions例外・getter・issue.pathは別扱いのまま、safe整数deadlineは維持し、時計/host遅延のSLAは保証しない。C6は毎ページ全Set copyを解消したが、cursor完全履歴のO(N)とheap上限なしは残る。
-- C4の型変更（`Readonly*`、family/content相関、`JsonValue` readonly tree）は[C4 migration note](migrations/C4-output-readonly.md)を参照。段階commitと性能再測定は[第3回対応記録](review3-approved-followup.md)で追跡します。
-- 性能のcanonical reportは clean `f624919` 時点の既存記録で、C4後の再測定は clean commit 後に実施します。本節はC4後の性能成功を主張しません。
+- C4の型変更（`Readonly*`、family/content相関、`JsonValue` readonly tree）は[C4 migration note](migrations/C4-output-readonly.md)を参照。C4段階commitは `b29cb27a311913b0126792256c9043090a40d6f5` です。性能記録の保存commitは別途です。
+- 性能は clean `b29cb27` で `pnpm measure:performance` を実行し、**351/351 assertions、errors 0** で成功しました。旧 `f624919` の351 assertion ID/recordと完全一致していますが、これは速度改善・SLA・P95/FPS/leak-freeの主張ではありません。canonical reportは[performance baseline](measurements/performance-baseline.md)を正とします。
 - 実機 Safari・iOS/Android・OS IME・screen reader・WCAG全体・本番運用は未検証のままです。下表の未検証項目を合格へ上げません。
 
 ## 第2回レビュー後の再検証（当時、runtime `0701fcd`、履歴）

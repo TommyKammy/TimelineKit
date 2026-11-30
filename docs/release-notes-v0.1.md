@@ -2,12 +2,12 @@
 
 - 日付: 2026-11-30
 - 段階: **T4 v0.1 統合（初期 `d105b3d`、第1回レビュー `02d505b`、第2回時点 `0701fcd`、C2/C4/C5/C6 後、未公開）**
-- 基点: `302c293`（T3 承認済み）。第2回時点の runtime source は `0701fcd07b314ffe3554900aa930467458c23712`。その後の C2/C4/C5/C6 修正と検証は[第3回対応記録](review3-approved-followup.md)を参照してください。C4の段階commitは対応記録で追跡します。計測ごとのsource・環境はcanonical reportを正とします。
+- 基点: `302c293`（T3 承認済み）。第2回時点の runtime source は `0701fcd07b314ffe3554900aa930467458c23712`。その後の C2/C4/C5/C6 修正と検証は[第3回対応記録](review3-approved-followup.md)を参照してください。C4段階commitは `b29cb27a311913b0126792256c9043090a40d6f5` です。計測ごとのsource・環境はcanonical reportを正とします。
 - 配布状態: **未公開**。`@timelinekit/core` / `@timelinekit/element` は `private: true`、`license: UNLICENSED`、version `0.0.0` のままで、npm namespace の確保・publish は行っていません。GitHub への push も行いません（リモート未登録）。
 
-本書は T4 の配布・互換性・使用開始の記録です。統合 app は T4 final gate と外部レビュー修正後の再実行で 73 passed / 2 skipped（実 HTTP / 実 SQLite / 3 engine。skip は非 Chromium の撮影のみ）を確認しました。性能測定は既存の clean `f624919` 記録を参考値として扱い、C4後の再測定は clean commit 後に実施します。canonical report を正とします。
+本書は T4 の配布・互換性・使用開始の記録です。統合 app は T4 final gate と外部レビュー修正後の再実行で 73 passed / 2 skipped（実 HTTP / 実 SQLite / 3 engine。skip は非 Chromium の撮影のみ）を確認しました。性能測定は clean `b29cb27` で再実行し、canonical report を正とします。
 
-**最新ゲート（C2/C4/C5/C6後）:** Node 26.13.0 / 24.22.2 の両方で verify **629 tests / 48 files**、pure core、demo scoped typecheck、actual tarball consumer、3engine UI **367 passed / 2 skipped**、integration **73 passed / 2 skipped**、unexpected / flaky **0**。実tarballは両Node同一で core **69,485 B** / element **77,639 B**、bundle gzipは **6,114 / 15,576 / 35,250 B**（予算 10/20/45 KiB、差 4,126/4,904/10,830 B）。C4の型移行は[C4 migration note](migrations/C4-output-readonly.md)を参照してください。このゲートはC4段階commit前のruntime sourceで実施しました。性能再測定はcleanな段階commitから別途行います。
+**最新ゲート（C2/C4/C5/C6後）:** Node 26.13.0 / 24.22.2 の両方で verify **629 tests / 48 files**、pure core、demo scoped typecheck、actual tarball consumer、3engine UI **367 passed / 2 skipped**、integration **73 passed / 2 skipped**、unexpected / flaky **0**。実tarballは両Node同一で core **69,485 B** / element **77,639 B**、bundle gzipは **6,114 / 15,576 / 35,250 B**（予算 10/20/45 KiB、差 4,126/4,904/10,830 B）。C4の型移行は[C4 migration note](migrations/C4-output-readonly.md)を参照してください。C4段階commitは `b29cb27a311913b0126792256c9043090a40d6f5` です。段階commit前の文書同期後に Node 26 の `pnpm verify:t4` も全成功し、その後のclean `b29cb27`からの`pnpm measure:performance`は **351/351 assertions、errors 0** で成功しました。旧 `f624919` の351 assertion ID/recordと一致していますが、速度改善・SLAの主張ではありません。性能記録の保存commitは別途です。
 
 ## 1. この版に含まれるもの
 
@@ -17,7 +17,7 @@
 | T1 | 純粋 core の validator / 表示変換、headless Controller（取得・filter・ページ系列・保持上限・destroy）、メモリ Provider 例 |
 | T2 | `<timeline-kit>` / `createTimeline`、標準 renderer、日時、テーマ、ja / en、限定 slot / parts / CSS 変数、破棄 |
 | T3 | plain composer、audience 別 draft、投稿状態機械（sending / pending / unknown / committed / rejected / expired）、参照 SQLite / HTTP ホスト |
-| T4 | 配布 tarball の空 consumer 検証、型解決、実 Chromium consumer、bundle サイズ測定、配布・互換性・リリース文書。ITSM 統合例は [統合ガイド](integration-guide.md) / [Provider 実装ガイド](provider-implementation-guide.md) で 73 passed / 2 skipped。性能ベースラインは既存の clean `f624919` 記録で、C4後の再測定は未実施 |
+| T4 | 配布 tarball の空 consumer 検証、型解決、実 Chromium consumer、bundle サイズ測定、配布・互換性・リリース文書。ITSM 統合例は [統合ガイド](integration-guide.md) / [Provider 実装ガイド](provider-implementation-guide.md) で 73 passed / 2 skipped。性能ベースラインは clean `b29cb27` で **351/351 assertions、errors 0**。旧 `f624919` のassertion ID/recordと一致 |
 
 旧 T4 final gate（`d105b3d`）では `pnpm verify:t4`（verify 457 tests / 29 files、consumers PASS、bundle A 5,816 / B 14,670 / C 33,011 B gzip 一致、integration 73 passed / 2 skipped）、`pnpm test:browser`（247 passed / 2 skipped）、`pnpm measure:performance`（351/351 assertions）、host 型検査、`git diff --check` が成功しました（履歴）。外部レビュー 11 件の修正後は source `02d505b` で、Node 26.13.0 の `pnpm verify`（512 tests / 36 files）、Node 24.22.2 の Vitest（512 tests / 36 files）、`typecheck:integration`、`verify:consumers`（Node 26.13.0 のみ）、`test:browser`（247 passed / 2 skipped）、統合（73 passed / 2 skipped）、性能（351/351 assertions、errors 0）を再実行して成功しています。bundle は A 6,057 / B 14,904 / C 33,272 B gzip（3 予算内）で、文書整合後に管理者が `pnpm verify:t4` を再実行し、bundle 記録の最終照合を含めて成功しました。
 
@@ -95,7 +95,7 @@ tarball は pack のたびに再生成されるため、これらの SHA-256 は
 
 ## 5. 性能ベースライン（参考）
 
-`pnpm measure:performance`のsource runtime実測です。Vite dev server、single machine、単一Chromium、in-memory Providerで、production bundleではありません。測定日時・source / clean状態・assertions・後始末・各ケースの具体値は[canonical report](measurements/performance-baseline.md)とraw JSONを正とします。現行のcanonical reportは clean `f624919` 時点の既存記録です。C4後の性能再測定は clean commit 後に実施し、本ノートではまだ新しい性能成功を主張しません。第1回source `02d505b`の351/351 assertionsも履歴であり、現行sourceへ外挿しません。
+`pnpm measure:performance`のsource runtime実測です。Vite dev server、single machine、単一Chromium、in-memory Providerで、production bundleではありません。測定日時・source / clean状態・assertions・後始末・各ケースの具体値は[canonical report](measurements/performance-baseline.md)とraw JSONを正とします。最新測定は clean `b29cb27` で **351/351 assertions、errors 0**。旧 `f624919` の351 assertion ID/recordと一致していますが、速度改善・SLA・P95/FPS/leak-freeの主張ではありません。第1回source `02d505b`の351/351 assertionsも履歴であり、現行sourceへ外挿しません。
 
 個々の latency、heap、長 task の数値は run ごとに揺れるため、このリリースノートには転記しません。canonical な [performance baseline](measurements/performance-baseline.md) と raw JSON を参照してください。minify / gzip 済み production bundle の性能ではなく、P95 / FPS / paint / INP の保証でも、OOM / leak の証明でもありません。
 

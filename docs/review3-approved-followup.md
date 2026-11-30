@@ -11,7 +11,7 @@
 | C2 | 紀元前のera表示と衝突しないdayKey | 通常の西暦表示・キーを維持。入力年やSchemaの受理範囲を縮小しない | `45fe3b3`。段階検証と統合後の両Node / 3engine全体gate成功 |
 | C5 timer | 論理待機期限を保持したnative分割待機 | composerと標準browser schedulerを対象。受理上限や注入scheduler契約を変更しない | `d55ca4d`。段階検証と統合後の両Node / 実tarball / 3engine全体gate成功 |
 | C6 | 完全なcursor履歴を維持して全Setコピーを削減 | 循環検出範囲・保持窓置換を維持。履歴上限・古履歴破棄は導入せず、O(N)保持は残る | `61fed7f`。段階検証と統合後の両Node全体gate成功 |
-| C4 | family/content相関unionと公開出力deep-readonly、移行説明と公開tarball型検証 | wire / validator受理 / 実行時凍結 / 公開operationは縮小しない。型注釈・汎用処理・mockの移行コストを明示 | root統合・型 / 両Node / 実tarball / 3engineと文書同期後のNode26集約T4 gate成功。clean source性能測定は後段 |
+| C4 | family/content相関unionと公開出力deep-readonly、移行説明と公開tarball型検証 | wire / validator受理 / 実行時凍結 / 公開operationは縮小しない。型注釈・汎用処理・mockの移行コストを明示 | `b29cb27`。root統合・両Node / 実tarball / 3engine・Node26集約T4 gate・bundle照合・clean source性能再測定が成功 |
 
 C5のoptions例外・getter・issue.pathの動作変更と、C6の履歴上限／到達時動作は今回から分離する。文書の約束だけを縮小して修正済みに数えない。Safari実機・実AT / IME・全Node patch・全heap上限の保証を追加しない。
 
@@ -87,4 +87,15 @@ unexpected / flakyはいずれも0。既存の非Chromium撮影skipを合格へ�
 
 統合後の[公開tarball bundle](measurements/bundle.md)を同じVite 8.4.0 / Rolldown 1.3.4 / Oxc条件で再計測した。gzipはA 6,114 / B 15,576 / C 35,250 Bで、10 / 20 / 45 KiBの3予算内（余裕4,126 / 4,904 / 10,830 B）。別々に圧縮した値の加算ではなく、各fixtureの全JS / CSSを連結した値である。
 
-性能の現canonical reportはまだ旧clean source `f624919`由来の351/351で、C節後続へ外挿しない。文書同期・bundle照合・C4段階commitを完了してclean sourceにした後、同一fixtureで別途再測定し、この節へ測定sourceと保存commitの区別を追記する。
+C4段階commitは`b29cb27a311913b0126792256c9043090a40d6f5`（ローカルのみ）。その時点のworking treeがcleanであることを確認して、Node 26.13.0の`pnpm measure:performance`を実行した。[新canonical report](measurements/performance-baseline.md)と[raw JSON](measurements/performance-baseline.json)の測定sourceはこのcommit、`dirty:false` / `dirtyPaths:[]`。生成日時は2026-11-30T23:19:03.580Z（2026-12-01 08:19 JST）で、351/351 assertions、errors 0、scale / long-preview / byte-budgetの3 scenariosが成功した。測定sourceと、その後に報告書を保存する本commitは区別する。
+
+- 旧clean `f624919`のJSON / Markdownは計測前にbyte同一の不変コピーとして保管した。旧JSON SHAは`ee54fa91ead9cc6b7e22a1d14fc94b1f3b121bfb95f68ff0cc75e6fd6c097b9a`、新JSON SHAは`688699a043fa42585ba30e8cb565b8221bf130b5c9eb93ecf46cffc35942430b`。
+- 管理者の比較は351個のIDだけでなく、順序 / ok / detailを含むassertion全recordの完全一致を確認した。fixture / optionsはloopback originの検証後、originと有限・非負のpageLoad / navigation timingだけをメモリ上で正規化して全fieldが一致した。machine、seed、plans、limits、repeats / warmup、viewport、longtask self-testも一致。原本JSONを正規化して書き戻していない。
+- 独立担当が比較scriptと両報告書を再読・独立解析した。scenarioの全step labels / entries / rows / requests / DOM elements / retained bytes / semantic snapshots、mount cycles / failures / residue / trend / final live metrics、observationsのID / note / valueの一致も確認した。時間・heapの変動値を同一視していない。
+- 500 entriesは500 rows / 6,967 DOM elements / 491,052 DTO bytesを保持する。byte予算のfixtureは400件目の取得で8 MiBを超える前に40件 / 895,544 Bへ窓を置換し、older継続も成功。長文展開はfocus維持、scroll / toggle shiftは0。これらは旧fixtureと同じ条件・値である。
+- 100 mount / destroy後のforced-GC nodesは24、listenersは18でbaselineへ戻り、記録上のnode / listener slopeは0。heapやGCの人工条件をleak-free / OOM無発生の証明にせず、C6の完全cursor履歴がO(N)である制約も残す。単一Chromium・単一machine・Vite dev source・in-memory Providerであり、production bundle / 他engine / P95 / FPS / INP / SLAの保証へ拡大しない。
+- owned Vite / browser / context / page / CDPのcloseを報告書で確認し、管理者がfixture port 4173 / 4183にlistenerが残っていないことを別途確認した。正常終了の有限観測であってSIGKILL / crash時の後始末保証ではない。監督用snapshot / 証跡は意図的にrepo外へ保持する。
+
+測定・比較の証跡は`PARENT-review3-performance-results-v1.json` / `PARENT-review3-performance-comparison-v1.json`。元G0〜T4・第1回・第2回・今回の全段階commitがancestorとして残ること、既存96 tests / scripts・4 Schema paths・両review ZIPのhash / size / member数が不変であること、remote未登録・push / publish未実施を管理者が再確認した。C4後の保存差分は測定報告2本と説明文書だけで、確定runtime / 型 / consumer / testsは変更していない。
+
+性能結果の文書同期と管理者レビュー後、Node26の`pnpm verify`（629 tests / 48 files）と`pnpm verify:bundles`（artifact SHA / サイズ / 公開3文書）を再実行し、両方成功した。証跡は`PARENT-review3-final-verify-results-v1.json`。報告書のsource / clean主張は測定時点の`b29cb27`だけに結び付け、commit前に実行した集約T4 gateをclean実行と誤記しないよう最終文書も訂正した。元のG0〜T4、review1 / review2と今回4項目の段階commitを残し、報告書は別のローカルcommitで保存する。

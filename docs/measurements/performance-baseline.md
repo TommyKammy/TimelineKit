@@ -1,12 +1,12 @@
 # TimelineKit T4 performance baseline
 
-Generated 2026-11-30T14:12:19.474Z on the same machine as the repository checkout. This is a single-machine baseline of the **source runtime served by a local Vite dev server**, not a production bundle measurement and not a cross-engine comparison.
+Generated 2026-11-30T23:19:03.580Z on the same machine as the repository checkout. This is a single-machine baseline of the **source runtime served by a local Vite dev server**, not a production bundle measurement and not a cross-engine comparison.
 
 ## Result
 
 - Functional assertions: **351/351 passed**.
 - Scenarios completed: scale, long-preview, byte-budget.
-- Cold sample: 48.9 ms for the first scale mount before measured repeats.
+- Cold sample: 50.8 ms for the first scale mount before measured repeats.
 - Errors: none.
 - Long tasks (>= 50 ms): 0 across 22 measured step aggregates; observer self-test passed.
 
@@ -14,7 +14,7 @@ Generated 2026-11-30T14:12:19.474Z on the same machine as the repository checkou
 
 | item | value |
 | --- | --- |
-| git commit | `f624919ba133fe6b46932bff4ec977a9b67774b3` |
+| git commit | `b29cb27a311913b0126792256c9043090a40d6f5` |
 | CPU | Apple M3 Ultra (32 logical cores) |
 | memory | 524288 MiB |
 | OS | darwin 27.2.0 (arm64) |
@@ -48,28 +48,28 @@ Measured code path: real `createTimeline` from `@timelinekit/element` (standard 
 
 | step | iterations | median ms | max ms | min ms | rows | DOM elements | entries | retained DTO bytes | provider requests | longtasks (n) | longtask max ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| initial-50 | 5 | 33.8 | 35.3 | 27.8 | 50 | 769 | 50 | 49384 | 1 | 0 | — |
-| add-100 | 5 | 33 | 49.7 | 31.8 | 150 | 2143 | 150 | 148404 | 2 | 0 | — |
-| hold-250 | 5 | 32.7 | 50.5 | 32.5 | 250 | 3516 | 250 | 244872 | 3 | 0 | — |
-| hold-350 | 5 | 32.5 | 33.6 | 31.2 | 350 | 4890 | 350 | 342482 | 4 | 0 | — |
-| hold-450 | 5 | 32.7 | 34 | 32.2 | 450 | 6263 | 450 | 440626 | 5 | 0 | — |
-| hold-500 | 5 | 33.4 | 33.7 | 31.3 | 500 | 6967 | 500 | 491052 | 6 | 0 | — |
-| replace-older | 5 | 33.8 | 36 | 30.6 | 100 | 1437 | 100 | 97876 | 7 | 0 | — |
-| older-append | 5 | 33.2 | 34 | 27.6 | 200 | 2811 | 200 | 197038 | 8 | 0 | — |
-| back-to-latest | 5 | 33.4 | 34.7 | 29.4 | 50 | 769 | 50 | 49384 | 9 | 0 | — |
+| initial-50 | 5 | 33.4 | 36.4 | 29.5 | 50 | 769 | 50 | 49384 | 1 | 0 | — |
+| add-100 | 5 | 32.9 | 33.8 | 32.7 | 150 | 2143 | 150 | 148404 | 2 | 0 | — |
+| hold-250 | 5 | 32.8 | 33.4 | 32.7 | 250 | 3516 | 250 | 244872 | 3 | 0 | — |
+| hold-350 | 5 | 33 | 33.4 | 32.6 | 350 | 4890 | 350 | 342482 | 4 | 0 | — |
+| hold-450 | 5 | 32.5 | 32.9 | 31.7 | 450 | 6263 | 450 | 440626 | 5 | 0 | — |
+| hold-500 | 5 | 33.2 | 34.8 | 32 | 500 | 6967 | 500 | 491052 | 6 | 0 | — |
+| replace-older | 5 | 34.2 | 36.9 | 30.8 | 100 | 1437 | 100 | 97876 | 7 | 0 | — |
+| older-append | 5 | 32 | 37.3 | 27.5 | 200 | 2811 | 200 | 197038 | 8 | 0 | — |
+| back-to-latest | 5 | 32.5 | 33 | 27 | 50 | 769 | 50 | 49384 | 9 | 0 | — |
 
-Measured warm iteration total (mount through return-to-latest): median 297.4 ms, max 328.6 ms over 5 iterations.
+Measured warm iteration total (mount through return-to-latest): median 295.8 ms, max 298.3 ms over 5 iterations.
 
-Cold (first-ever) scale iteration: 48.9 ms, with 0 long task(s).
+Cold (first-ever) scale iteration: 50.8 ms, with 0 long task(s).
 
 ## Long preview (2,000 codepoints -> 4,000 codepoints)
 
 | measurement | median ms | max ms | n |
 | --- | ---: | ---: | ---: |
-| mount 50 rows (one long body) | 42.3 | 43.5 | 5 |
-| expand | 33.3 | 34.3 | 5 |
-| collapse | 33.1 | 33.8 | 5 |
-| destroy | 0.6 | 0.8 | 5 |
+| mount 50 rows (one long body) | 42.2 | 43 | 5 |
+| expand | 33 | 33.8 | 5 |
+| collapse | 33 | 33.9 | 5 |
+| destroy | 0.7 | 0.8 | 5 |
 
 | observation | value |
 | --- | --- |
@@ -85,18 +85,18 @@ Cold (first-ever) scale iteration: 48.9 ms, with 0 long task(s).
 
 | step | iterations | median ms | max ms | min ms | rows | DOM elements | entries | retained DTO bytes | provider requests | longtasks (n) | longtask max ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| initial-40 | 5 | 48.5 | 62.8 | 47 | 40 | 505 | 40 | 895544 | 1 | 0 | — |
-| append-page-1 | 5 | 50.2 | 50.7 | 38.7 | 80 | 948 | 80 | 1791088 | 2 | 0 | — |
-| append-page-2 | 5 | 47.2 | 51.5 | 41.8 | 120 | 1388 | 120 | 2686632 | 3 | 0 | — |
-| append-page-3 | 5 | 49.9 | 51.1 | 38.3 | 160 | 1828 | 160 | 3582176 | 4 | 0 | — |
-| append-page-4 | 5 | 48 | 50.4 | 42.1 | 200 | 2271 | 200 | 4477720 | 5 | 0 | — |
-| append-page-5 | 5 | 39 | 54.3 | 38.6 | 240 | 2711 | 240 | 5373264 | 6 | 0 | — |
-| append-page-6 | 5 | 39.5 | 49.3 | 38.6 | 280 | 3154 | 280 | 6268808 | 7 | 0 | — |
-| append-page-7 | 5 | 40.5 | 44.4 | 40.2 | 320 | 3594 | 320 | 7164352 | 8 | 0 | — |
-| append-page-8 | 5 | 38.4 | 46.4 | 37.4 | 360 | 4034 | 360 | 8059896 | 9 | 0 | — |
-| byte-cap-replace | 5 | 40.7 | 50.3 | 39.7 | 40 | 508 | 40 | 895544 | 10 | 0 | — |
-| older-continue | 5 | 38.9 | 47.1 | 36.7 | 80 | 948 | 80 | 1791088 | 11 | 0 | — |
-| back-to-latest | 5 | 43.4 | 47.6 | 35.5 | 40 | 505 | 40 | 895544 | 12 | 0 | — |
+| initial-40 | 5 | 47.7 | 48.3 | 45.5 | 40 | 505 | 40 | 895544 | 1 | 0 | — |
+| append-page-1 | 5 | 40.5 | 49.3 | 39.8 | 80 | 948 | 80 | 1791088 | 2 | 0 | — |
+| append-page-2 | 5 | 42 | 50.9 | 41.1 | 120 | 1388 | 120 | 2686632 | 3 | 0 | — |
+| append-page-3 | 5 | 45.2 | 50.2 | 41.1 | 160 | 1828 | 160 | 3582176 | 4 | 0 | — |
+| append-page-4 | 5 | 49.2 | 51.4 | 41.6 | 200 | 2271 | 200 | 4477720 | 5 | 0 | — |
+| append-page-5 | 5 | 48.2 | 53.8 | 39.6 | 240 | 2711 | 240 | 5373264 | 6 | 0 | — |
+| append-page-6 | 5 | 50.5 | 53.3 | 40.5 | 280 | 3154 | 280 | 6268808 | 7 | 0 | — |
+| append-page-7 | 5 | 45.6 | 50.1 | 41.1 | 320 | 3594 | 320 | 7164352 | 8 | 0 | — |
+| append-page-8 | 5 | 44.2 | 52.3 | 41.6 | 360 | 4034 | 360 | 8059896 | 9 | 0 | — |
+| byte-cap-replace | 5 | 42.9 | 53.6 | 42.3 | 40 | 508 | 40 | 895544 | 10 | 0 | — |
+| older-continue | 5 | 39 | 48.4 | 37.7 | 80 | 948 | 80 | 1791088 | 11 | 0 | — |
+| back-to-latest | 5 | 39 | 48.1 | 36.7 | 40 | 505 | 40 | 895544 | 12 | 0 | — |
 
 Byte-budget fixture: 12 pages x 874.9 KiB, entries 21.9 KiB-21.9 KiB. The window is replaced when the cumulative DTO bytes would exceed 8 MiB after 400 fetched entries, before the 500-entry count limit; the retained window stays at one page and older-window loading continues.
 
@@ -104,26 +104,26 @@ Byte-budget fixture: 12 pages x 874.9 KiB, entries 21.9 KiB-21.9 KiB. The window
 
 | batch | cycles | mount median ms | mount max ms | destroy median ms | destroy max ms | nodes after GC | listeners after GC | heap after GC (MiB) |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 10 | 16 | 22.2 | 0.2 | 0.3 | 24 | 18 | 12.609 |
-| 2 | 10 | 15.65 | 18.4 | 0.25 | 0.4 | 24 | 18 | 12.611 |
-| 3 | 10 | 15.6 | 17.7 | 0.25 | 0.3 | 24 | 18 | 12.612 |
-| 4 | 10 | 15.85 | 18 | 0.25 | 0.3 | 24 | 18 | 12.614 |
-| 5 | 10 | 15.8 | 17.7 | 0.25 | 0.4 | 24 | 18 | 12.614 |
-| 6 | 10 | 15.75 | 17.6 | 0.2 | 0.4 | 24 | 18 | 12.616 |
-| 7 | 10 | 15.4 | 17.6 | 0.2 | 0.3 | 24 | 18 | 12.617 |
-| 8 | 10 | 15.8 | 17.7 | 0.25 | 0.4 | 24 | 18 | 12.621 |
-| 9 | 10 | 15.75 | 17.6 | 0.3 | 0.4 | 24 | 18 | 12.621 |
-| 10 | 10 | 16.3 | 17.9 | 0.25 | 0.3 | 24 | 18 | 12.622 |
+| 1 | 10 | 16.25 | 19.3 | 0.3 | 0.4 | 24 | 18 | 12.643 |
+| 2 | 10 | 16 | 17.3 | 0.3 | 0.4 | 24 | 18 | 12.646 |
+| 3 | 10 | 16.2 | 16.9 | 0.3 | 0.4 | 24 | 18 | 12.646 |
+| 4 | 10 | 16.8 | 17.3 | 0.3 | 0.4 | 24 | 18 | 12.648 |
+| 5 | 10 | 15.6 | 16.8 | 0.3 | 0.4 | 24 | 18 | 12.648 |
+| 6 | 10 | 16.15 | 16.8 | 0.4 | 0.4 | 24 | 18 | 12.651 |
+| 7 | 10 | 15.55 | 16.7 | 0.3 | 0.5 | 24 | 18 | 12.652 |
+| 8 | 10 | 16.45 | 17.3 | 0.3 | 0.4 | 24 | 18 | 12.655 |
+| 9 | 10 | 16.1 | 16.9 | 0.3 | 0.5 | 24 | 18 | 12.656 |
+| 10 | 10 | 16.4 | 16.9 | 0.3 | 0.4 | 24 | 18 | 12.656 |
 
-Baseline after reset+GC: Nodes 24, JSEventListeners 18, heap 12.631 MiB. Last batch delta: Nodes 0, listeners 0, heap 0.01 MiB. Trends: post-GC DOM nodes and JS listeners stay within the reporting guard (slope 0 nodes/batch, 0 listeners/batch). Heap slope 0.001 MiB/batch is recorded but not treated as leak proof.
+Baseline after reset+GC: Nodes 24, JSEventListeners 18, heap 12.651 MiB. Last batch delta: Nodes 0, listeners 0, heap 0.01 MiB. Trends: post-GC DOM nodes and JS listeners stay within the reporting guard (slope 0 nodes/batch, 0 listeners/batch). Heap slope 0.001 MiB/batch is recorded but not treated as leak proof.
 
 ## Main-thread task time (CDP TaskDuration per iteration)
 
 | scenario | iterations | median ms | max ms |
 | --- | ---: | ---: | ---: |
-| scale | 5 | 210.99 | 226.95 |
-| long-preview | 5 | 25.42 | 27.64 |
-| byte-budget | 5 | 525.5 | 543.11 |
+| scale | 5 | 220.64 | 232.58 |
+| long-preview | 5 | 28.76 | 29.82 |
+| byte-budget | 5 | 544.89 | 547.06 |
 
 ## Observations (recorded, not asserted)
 

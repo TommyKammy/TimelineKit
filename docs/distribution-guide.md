@@ -192,13 +192,13 @@ pnpm verify:bundles    # 再ビルドして記録済みのサイズ・SHA-256 �
 | `pnpm measure:performance` | 実 browser の性能ベースライン（時間が長い） | 長 |
 | `pnpm verify:t4` | `verify` + `verify:consumers` + `verify:bundles` + `verify:integration` | 長 |
 
-性能測定は実行時間が長いため `verify:t4` の既定には含めません。性能の再現は `pnpm measure:performance` を個別に実行します。実行日時・source / dirty状態・各assertion・cleanupは[performance baseline](measurements/performance-baseline.md)とraw JSONに記録します（source runtime / single machine / Chromium、P95やFPSの保証ではない）。現行canonical reportは clean `f624919` 時点の既存記録で、C4後の再測定は clean commit 後に実施します。統合と性能の数値は canonical 記録を正とし、このガイドでは未確認の数値を記載しません。
+性能測定は実行時間が長いため `verify:t4` の既定には含めません。性能の再現は `pnpm measure:performance` を個別に実行します。実行日時・source / dirty状態・各assertion・cleanupは[performance baseline](measurements/performance-baseline.md)とraw JSONに記録します（source runtime / single machine / Chromium、P95やFPSの保証ではない）。最新測定は clean `b29cb27` で **351/351 assertions、errors 0**。旧 `f624919` の351 assertion ID/recordと一致していますが、速度改善・SLAの主張ではありません。統合と性能の数値は canonical 記録を正とし、このガイドでは未確認の数値を記載しません。
 
 ## 5. 検証の境界
 
 - P03 の実ブラウザ確認は **Chromium 159.0.8154.6**（Playwright 1.65.1）です。T2 / T3 の既存 suite は Chromium / Firefox / WebKit で実行済みですが、T4 の consumer 検証は Chromium のみです。
 - Playwright の WebKit 27.2 は Safari 製品版そのものではありません。Safari 実機の未検証範囲は [compatibility.md](compatibility.md) に記録しています。
-- Node **v26.13.0 / v24.22.2**のそれぞれで最新verify（629 tests / 48 files）・tarball consumer・3engine UI（367 passed / 2 skipped）・integration（73 passed / 2 skipped）を再実行しました。`engines.node >=24.0.0`の全patch、25.x、Windows / Linuxは未検証で、24.22.3の完全再実行ではありません。
+- Node **v26.13.0 / v24.22.2**のそれぞれで最新verify（629 tests / 48 files）・tarball consumer・3engine UI（367 passed / 2 skipped）・integration（73 passed / 2 skipped）を再実行しました。C4段階commit前の文書同期状態でNode 26の `pnpm verify:t4` も全成功し、その後のclean `b29cb27`からの性能測定は **351/351 assertions、errors 0** でした。`engines.node >=24.0.0`の全patch、25.x、Windows / Linuxは未検証で、24.22.3の完全再実行ではありません。
 - SSR の保証範囲は `core` / `controller` のみです。element のサーバー描画は対象外です。
 - consumer 検証は「公開 entry だけで動く」ことの確認であり、導入先の本番認証・認可・可用性・保持期限を保証しません。
 - 統合 app と性能測定の結果は、それぞれの担当の記録を参照してください。受入表の未検証項目をこのガイドで合格にしません。
