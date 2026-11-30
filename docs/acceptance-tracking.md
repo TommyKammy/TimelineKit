@@ -1,10 +1,11 @@
 # 受入追跡表
 
-設計書 v0.1 第 14 章の必須ケースを、実装 Phase と G0 の契約カバレッジで追跡します。**G0 は契約を固定しただけで、どの受入ケースも合格していません。** 「G0 契約カバレッジ」は、そのケースを検査できる型・schema・fixture・設計が存在するかを示すもので、試験結果ではありません。
+設計書 v0.1 第 14 章の必須ケースを、実装 Phase と契約カバレッジで追跡します。G0 は契約を固定した段階で、T1 は **SDK 単体で確認できる範囲だけ**を実装・試験しました。ホストの永続化・認可・原子的確定が必要なケースは合格にしていません。
 
-- 状態: `未着手`（実装・試験とも未） / `契約固定`（G0 の型・schema はあるが試験は未） / `合格`（実装後に更新）
+- 状態: `未着手`（実装・試験とも未） / `契約固定`（G0 の型・schema はあるが試験は未） / `部分合格（SDK）`（SDK 単体の該当部分だけ試験済み。ホスト / element / browser 側は未完了） / `合格（SDK）`（主な検証先が SDK 単体で完結し、試験済み）
 - 主な検証先は設計書の区分（SDK / ホスト / browser / consumer / 統合例）に従う。
-- 詳細は [contracts.md](contracts.md)、[implementation-plan.md](implementation-plan.md)、[reference-host.md](reference-host.md) を参照。
+- 詳細は [contracts.md](contracts.md)、[implementation-plan.md](implementation-plan.md)、[reference-host.md](reference-host.md)、[T1 migration note](migrations/T1-headless-viewer.md) を参照。
+- メモリ Provider と UI の試験だけで、権限分離・原子的確定・障害復旧の受入を完了にしない。
 
 ## 1. 認可と入力境界
 
@@ -13,9 +14,9 @@
 | A01 | 別 tenant / subject の ID・cursor を指定 | 拒否し、他のレコードを返さない | ホスト | T1/T3 | `Scope` 型、page semantic fixture、cursor 束縛設計 | 未着手 |
 | A02 | 内部メモ閲覧不可の利用者で一覧取得 | 本文、actor、日時、件数、placeholder、非公開行だけを理由とする継続が漏れない | ホスト | T3 | `RestrictedEntry`、`audience`、redacted fixture | 未着手 |
 | A03 | 変更前値・項目名に機密情報を含める | 開示不可の情報を応答前に除去 | ホスト | T3 | `DisplayValue`、`ChangeView` | 未着手 |
-| A04 | 操作途中で権限失効・viewer 変更 | capabilities と旧内容を破棄し、遅着応答で復活しない | SDK とホスト | T1/T3 | `accessVersion`、`generations`、`invalidate({reason:'access'})` | 未着手 |
+| A04 | 操作途中で権限失効・viewer 変更 | capabilities と旧内容を破棄し、遅着応答で復活しない | SDK とホスト | T1/T3 | `accessVersion`、`generations`、`invalidate({reason:'access'})` | 部分合格（SDK） |
 | A05 | 本文・ラベル・error へ HTML と危険な URL を入力 | スクリプトや非許可外部読込が実行されない | element と adapter | T2 | text-only 方針、DOM イベント detail の最小化 | 未着手 |
-| A06 | event JSON へ関数相当文字列・renderer URL を注入 | import / eval されず、安全な型検証または fallback | core と element | T1/T2 | `entry.schema.json` の unknown property 拒否、`EntryRenderer` はコード登録のみ | 未着手 |
+| A06 | event JSON へ関数相当文字列・renderer URL を注入 | import / eval されず、安全な型検証または fallback | core と element | T1/T2 | `entry.schema.json` の unknown property 拒否、`EntryRenderer` はコード登録のみ | 部分合格（SDK） |
 | A07 | capabilities 改変で内部メモ投稿を直接要求 | ホストが現在の権限で拒否し、投稿を作らない | ホスト | T3 | capabilities は UI ヒントという契約 | 未着手 |
 | A08 | 投稿結果のキーを別主体から照会 | 保存内容・状態を無認可で開示しない | ホスト | T3 | `(tenant, actor, submissionId)` の PK 設計 | 未着手 |
 
@@ -23,16 +24,16 @@
 
 | ID | 検証ケース | 期待結果 | 主な検証先 | Phase | G0 契約カバレッジ | 状態 |
 |---|---|---|---|---|---|---|
-| D01 | 同時刻・limit+1 先読み・本文量上限で複数ページ取得 | 未返却行を飛ばさず、確定登録順で重複・欠落なく辿れる | SDK とホスト | T1/T3 | page schema の `maxItems`、cursor の upper/last 設計 | 未着手 |
+| D01 | 同時刻・limit+1 先読み・本文量上限で複数ページ取得 | 未返却行を飛ばさず、確定登録順で重複・欠落なく辿れる | SDK とホスト | T1/T3 | page schema の `maxItems`、cursor の upper/last 設計 | 部分合格（SDK） |
 | D02 | 古い occurredAt のイベントが後から登録 | 旧系列へ割り込まず、新しい系列で表示 | ホスト | T3 | `viewId` / membership upper bound の契約 | 未着手 |
 | D03 | 若い登録番号を確保した処理の commit を遅延 | watermark 内へ後から未観測行が出現しない | 永続ホスト | T3 | `BEGIN IMMEDIATE` + scope 順序行ロックの DDL 設計 | 未着手 |
-| D04 | cursor を改変・別 filter で再利用・期限切れ・空/過大 byte | 明示的に拒否し、無制限取得へ切り替えない | ホストと SDK | T1/T3 | `CURSOR_EXPIRED`、`CURSOR_REPEATED`、cursor 束縛設計、`minLength: 1`、T1 の非 ASCII byte 負試験 | 未着手 |
+| D04 | cursor を改変・別 filter で再利用・期限切れ・空/過大 byte | 明示的に拒否し、無制限取得へ切り替えない | ホストと SDK | T1/T3 | `CURSOR_EXPIRED`、`CURSOR_REPEATED`、cursor 束縛設計、`minLength: 1`、T1 の非 ASCII byte 負試験 | 部分合格（SDK） |
 | D05 | cursor payload を利用者が解析 | 非公開の連番・件数・主体情報を読み取れない | ホスト | T3 | サーバー側乱数参照 cursor の設計 | 未着手 |
 | D06 | 同じ sourceEventId を並行再配送 | 1 つの論理イベントとなる | 永続ホスト | T3 | `timeline_source_dedup` の unique key / FK。redaction 後も内部キーを保持 | 未着手 |
-| D07 | 同一 entry 同版の矛盾、未知 schema、scope 不一致 | 契約エラー。raw payload を画面やログへ公開しない | core と Controller | T1 | `PROJECTION_CONFLICT`、`SCOPE_MISMATCH`、semantic fixture | 未着手 |
+| D07 | 同一 entry 同版の矛盾、未知 schema、scope 不一致 | 契約エラー。raw payload を画面やログへ公開しない | core と Controller | T1 | `PROJECTION_CONFLICT`、`SCOPE_MISMATCH`、semantic fixture | 合格（SDK） |
 | D08 | 正常 schema の未知 eventType | 認可済み summary による安全な表示 | element | T2 | unknown eventType fixture、`summary` 型 | 未着手 |
-| D09 | refresh で訂正・伏字・削除を反映 | 旧内容が新一覧へ残らない。存在非公開なら行ごと消える | SDK とホスト | T1/T3 | `projectionVersion`、redacted / deleted 型 | 未着手 |
-| D10 | 500 件または保持量の上限に到達 | 保持量を抑えながら、明示操作でさらに古い履歴へ進める | Controller と element | T1/T2 | `LIMITS.retainedEntriesMax` / `retainedDtoBytesMax`、pagination | 未着手 |
+| D09 | refresh で訂正・伏字・削除を反映 | 旧内容が新一覧へ残らない。存在非公開なら行ごと消える | SDK とホスト | T1/T3 | `projectionVersion`、redacted / deleted 型 | 部分合格（SDK） |
+| D10 | 500 件または保持量の上限に到達 | 保持量を抑えながら、明示操作でさらに古い履歴へ進める | Controller と element | T1/T2 | `LIMITS.retainedEntriesMax` / `retainedDtoBytesMax`、pagination | 部分合格（SDK） |
 
 ## 3. 投稿と障害
 
@@ -58,8 +59,8 @@
 | U03 | 複数 instance と別 locale / timeZone | scope、下書き、cursor、辞書が干渉しない | browser | T2 | instance 分離方針、locale / timeZone 既定 | 未着手 |
 | U04 | register 前設定、disconnect / reconnect、destroy 反復 | 設定を引き継ぎ、listener・observer・遅着通知が残らない | browser | T2 | `configure` / `destroy` 契約、detached 一度性 | 未着手 |
 | U05 | renderer 例外と未知 rich codec | その行を安全に fallback し、一覧や composer は操作可能 | element | T2/T5 | `EntryRenderer` の fallback 方針、`plainText` 表示 | 未着手 |
-| U06 | 長文・深い JSON・過大 page・同 cursor 反復・過大 byte cursor | 上限で停止し、無限取得・過大 DOM を作らない | core と adapter | T1/T2 | `LIMITS`、`jsonDepthMax`、`CURSOR_REPEATED`、cursor byte 上限 | 未着手 |
-| P01 | 純粋 core と controller だけを Node で導入 | ブラウザ DOM や Nobita / Draflow へ依存しない | consumer | T1 | `tsconfig.pure.json`、依存方向テスト | 未着手 |
+| U06 | 長文・深い JSON・過大 page・同 cursor 反復・過大 byte cursor | 上限で停止し、無限取得・過大 DOM を作らない | core と adapter | T1/T2 | `LIMITS`、`jsonDepthMax`、`CURSOR_REPEATED`、cursor byte 上限 | 部分合格（SDK） |
+| P01 | 純粋 core と controller だけを Node で導入 | ブラウザ DOM や Nobita / Draflow へ依存しない | consumer | T1 | `tsconfig.pure.json`、依存方向テスト | 合格（SDK） |
 | P02 | element の最小配布 fixture を bundle | 外部 runtime 依存 0。実測サイズと予算との差を記録 | consumer | T4 | サイズ予算と測定条件のみ（未測定） | 未着手 |
 | P03 | tarball を空の consumer へインストール | 公開型・import・登録が動く。内部 path を必要としない | consumer | T4 | exports / files / d.ts の契約 | 未着手 |
 | P04 | theme、parts、翻訳、現行主要 browser | 公開契約が一致し、基本操作が欠けない | browser | T2/T4 | `TIMELINE_*` 定数、theme / locale 契約 | 未着手 |
@@ -71,6 +72,24 @@
 | I01 | Nobita・Draflow を導入せず ITSM 例を実行 | 閲覧と plain 投稿が成立する | 統合例 | T4 | core / element の外部依存 0、plain 投稿契約 | 未着手 |
 | I02 | 同じ処理の承認・業務確定・外部完了を表示 | 3 つの意味を混同せず、描画で業務処理を再発火しない | ホスト例 | T4 | `family` / `eventType` の分類、renderer は action を持たない | 未着手 |
 | I03 | 別の subject.type へ置き換える | core の変更なしに再利用できる | 第 2 の統合例 | T4 | `Scope.subject` は型・ID のみで業務語彙を持たない | 未着手 |
+
+## T1 試験証跡（SDK 単体）
+
+`pnpm verify`（build → typecheck → Vitest → Node smoke → package boundary check）で確認します。ホスト側の受入を代替するものではありません。
+
+2026-11-30 の実行結果: **成功**（build / typecheck / Vitest 247 tests・14 files / Node smoke / package boundary check）。
+
+| 証跡 | 対象 |
+|---|---|
+| `packages/core/test/validators.test.ts` | Entry/Page の closed DTO、byte・深さ・要素数、循環・accessor・禁止キー、UTC カレンダ、scope/view、cursor、dedupe/conflict、SubmissionStatus validator |
+| `packages/core/test/controller.test.ts` | 構築時 I/O なし、page limit、server 順、refresh 置換、transient/access 失敗、accessVersion 回復、VIEW_CHANGED、context/filter 世代、loadMore 同時 1、cursor 循環、空ページ 3 回、保持上限の置換と最新復帰、destroy、状態の凍結・隔離、投稿未提供 |
+| `packages/core/test/display.test.ts` | preview の code point 境界、表示変換、HTML を解釈しないこと、restricted 行 |
+| `test/memory-provider.test.ts` | メモリ Provider 例のページング・filter・読み取り専用・入力拒否 |
+| `test/t1-adversarial.test.ts` | 独立した敵対テスト（実装担当は編集しない）。SDK 単体の契約 25 件 |
+| `scripts/smoke-node.mjs` | build 済み ESM を Node で import し、DOM なしで validator / 表示変換 / Controller を実行 |
+| `test/dependencies.test.ts`、`tsconfig.pure.json` | pure core の DOM / I/O / 時計 / 乱数 / controller 逆 import 禁止 |
+
+未確認の範囲: 実ブラウザ、永続 SQLite ホスト、並行 HTTP、認可された集合の決定、cursor の束縛・TTL・秘匿、投稿の冪等・照会・再送（T3）。したがって A01〜A03、A05、A07、A08、D02、D03、D05、D06、C01〜C10、U01〜U05、P02〜P04、I01〜I03 は未着手のままです。
 
 ## 更新ルール
 

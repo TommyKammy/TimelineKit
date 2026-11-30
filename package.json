@@ -16,8 +16,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check:packages": "node scripts/check-packages.mjs",
-    "verify": "pnpm build && pnpm typecheck:only && pnpm test && pnpm check:packages",
-    "clean": "pnpm -r --if-present run clean"
+    "verify": "pnpm build && pnpm typecheck:only && pnpm test && pnpm smoke && pnpm check:packages",
+    "clean": "pnpm -r --if-present run clean",
+    "smoke": "node scripts/smoke-node.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

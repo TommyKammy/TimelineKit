@@ -7,14 +7,22 @@
 | Phase | 状態 | 内容 |
 |---|---|---|
 | G0 契約確定 | **実装済み（レビュー待ち）** | 型、JSON Schema、合成 fixture、ADR、README、テスト/ビルド基盤 |
-| T1 Headless 閲覧 | 未着手 | 純粋 core、validator、Controller、ページ系列、メモリ Provider |
+| T1 Headless 閲覧 | **実装済み（SDK 単体・レビュー待ち）** | 純粋 core、validator、Controller、ページ系列、メモリ Provider。投稿状態機械は T3 |
 | T2 埋め込み UI | 未着手 | Web Component、関数 API、標準 renderer、日時、テーマ、ja/en、破棄 |
 | T3 コメント | 未着手 | plain composer、モード別下書き、投稿状態、永続参照ホスト |
 | T4 v0.1 統合 | 未着手 | ITSM 例、第 2 レコード種別、配布 fixture、browser 試験、文書 |
 | T5 任意リッチ入力 | 延期 | Nobita adapter、rich 投稿契約、本文 renderer、形式版 |
 | T6 追加機能 | 延期 | 添付、メンション、同期、編集等から個別選択 |
 
-G0 は「契約の整合性」を確認した段階であり、第 14 章の受入ケースを合格させた段階ではありません。
+G0 は「契約の整合性」を確認した段階です。T1 は SDK 単体の閲覧範囲を実装・試験しましたが、ホストの永続化・認可・原子的確定が必要な第 14 章の受入ケースは合格していません。
+
+## T1 の成果物（SDK 単体）
+
+- `validateTimelineEntry` / `validateTimelinePage` / `validateSubmissionStatus` と `createTextPreview` / `toEntryDisplayView`。
+- `createTimelineController`（refresh / loadMore / setContext / setFilter / invalidate / destroy、世代・保持上限・空ページ追跡・cursor 循環検査）。
+- `examples/memory-provider`（デモ専用。永続性・認可・cursor 秘匿を保証しない）。
+- unit test、独立敵対テスト、build 済み ESM の Node smoke（`pnpm smoke`）。
+- 投稿メソッドは契約を保ったまま未提供（`SUBMISSION_UNAVAILABLE` で reject）。T3 で実装する。
 
 ## G0 の成果物
 
@@ -27,7 +35,7 @@ G0 は「契約の整合性」を確認した段階であり、第 14 章の受�
 - schema / fixture / 型整合 / 依存方向 / docs / SQLite DDL のテスト。
 - `pnpm verify` による build → typecheck → test → package boundary check。
 
-## T1 Headless 閲覧（次の変更単位）
+## T1 Headless 閲覧（実装内容・完了条件）
 
 ### 目的
 

@@ -1,13 +1,13 @@
-# 公開契約インデックス（G0）
+# 公開契約インデックス（G0 + T1）
 
-TimelineKit G0 で固定した公開契約の一覧です。設計書 v0.1 の第 3〜9 章・第 12 章・第 15 章を具体化したもので、実装状況は [implementation-plan.md](implementation-plan.md) を参照してください。
+TimelineKit G0 で固定し、T1 で閲覧 SDK を追加した公開契約の一覧です。設計書 v0.1 の第 3〜9 章・第 12 章・第 15 章を具体化したもので、実装状況は [implementation-plan.md](implementation-plan.md) を参照してください。
 
 ## 1. パッケージとエントリ
 
 | エントリ | 種別 | G0 の内容 | 実装フェーズ |
 |---|---|---|---|
-| `@timelinekit/core` | 純粋 | JSON DTO 型、`LIMITS`、enum 定数、`ValidationResult`、検証関数の契約型 | 型は G0、validator は T1 |
-| `@timelinekit/core/controller` | I/O 調整 | `TimelineProvider`、`TimelineController`、`TimelineControllerState`、`TimelineProviderError`、投稿状態 | 型は G0、実装は T1/T3 |
+| `@timelinekit/core` | 純粋 | JSON DTO 型、`LIMITS`、enum 定数、`ValidationResult`、validator、表示変換 | 型は G0、validator / 表示変換は T1 |
+| `@timelinekit/core/controller` | I/O 調整 | `TimelineProvider`、`TimelineController`、`TimelineControllerState`、`TimelineProviderError`、投稿状態 | 型は G0、閲覧 Controller は T1、投稿状態機械は T3 |
 | `@timelinekit/element` | ブラウザ | `CreateTimelineOptions`、`EntryRenderer`、DOM イベント、slot/part/CSS 変数 | 型は G0、実装は T2 |
 | `@timelinekit/core/schema/entry.schema.json` | JSON Schema | 1 Entry の wire 契約 | G0 |
 | `@timelinekit/core/schema/page.schema.json` | JSON Schema | 1 Page の wire 契約 | G0 |
@@ -67,7 +67,11 @@ export type ValidationResult<T> =
   | { ok: false; issues: readonly ValidationIssue[] };
 ```
 
-`ValidateTimelineEntry`、`ValidateTimelinePage`、`ValidateSubmissionStatus` は関数型として契約を固定し、実装は T1/T3 に送ります。失敗結果は入力を反射せず、raw payload・stack・本文を含めません。
+`ValidateTimelineEntry`、`ValidateTimelinePage`、`ValidateSubmissionStatus` は関数型として契約を固定し、T1 で実装しました（status validator は T3 の土台）。実装 export は `validateTimelineEntry`、`validateTimelinePage`、`validateSubmissionStatus` です。失敗結果は入力を反射せず、raw payload・stack・本文を含めません。
+
+T1 の validator は非破壊で、成功時に新しい deep-frozen 値を返します。getter / setter は実行せず、`__proto__` / `prototype` / `constructor`、循環、非有限数、非 JSON 値、lone surrogate、深さ 16 段、1 Entry 10,000 要素、Entry 64 KiB、Page 1 MiB、cursor 8 KiB（空文字も拒否）を検査します。revoked Proxy や throwing trap など入力の introspection が例外を投げる場合は、公開 validator が安全な `TYPE` 失敗へ変換し、入力を stringify しません。Page の 1 MiB は **dedupe 前の安全に複製した全行（重複行を含む）と page envelope** の UTF-8 byte で判定し、同一行の重複で上限を回避できません。同一ページ内の同一 ID・同一 `projectionVersion` は canonical JSON が等しい場合だけ 1 件へ統合し、矛盾は `PROJECTION_CONFLICT` にします。content は `kind` ごとの閉じた形（comment は body のみ、change は changes のみ、activity は body のみ任意）で、適用外の `body` / `changes` は `UNKNOWN_PROPERTY` にします。
+
+表示変換として `createTextPreview`（既定 2,000 code point、surrogate pair を分割しない）と `toEntryDisplayView`（HTML 解釈なしの閉じた表示モデル）を公開します。
 
 ## 3. JSON Schema
 
@@ -154,7 +158,7 @@ export type TimelineProviderError = {
 | `capabilities` | 現在の UI ヒント。認可の証明ではない |
 | `viewId` / `accessVersion` | ページ系列と開示文脈の版 |
 | `retainedBytes` | 保持 DTO の UTF-8 合計 |
-| `pagination` | `loadingMore`、`autoFollowStopped` |
+| `pagination` | `loadingMore`、`autoFollowStopped`、`displayWindow`、`retentionReached` |
 | `stale` | 一時失敗時に旧表示を保持している |
 | `error` | 正規化済み Provider エラー |
 | `contractViolation` | `CURSOR_REPEATED`、`PAGE_SERIES_BROKEN`、`PROJECTION_CONFLICT`、`SUBMISSION_TERMINAL_REGRESSION`、`SUBMISSION_TERMINAL_CONFLICT`、`SUBMISSION_RECEIPT_INVALID` |
@@ -164,14 +168,22 @@ export type TimelineProviderError = {
 
 ### Controller メソッド
 
-`createTimelineController(options)` は T1 で実装します。契約上のメソッドは `getState`、`subscribe`、`refresh`、`loadMore`、`setContext`、`setFilter`、`submit`、`resolveSubmission`、`retrySubmission`、`invalidate`、`destroy` です。
+`createTimelineController(options)` は T1 で読み取り専用の閲覧を実装します。契約上のメソッドは `getState`、`subscribe`、`refresh`、`loadMore`、`setContext`、`setFilter`、`submit`、`resolveSubmission`、`retrySubmission`、`invalidate`、`destroy` です。
+
+T1 の `submit` / `resolveSubmission` / `retrySubmission` は未提供です。Provider I/O・状態変更・submissionId 採番を行わず、`TimelineSubmissionUnavailableError`（`code: 'SUBMISSION_UNAVAILABLE'`）で reject します。T3 で同じメソッド契約のまま実装します。
 
 - 構築時に I/O を行わず、明示的な `refresh()` で最初の取得を行います。
 - `loadMore` は同時 1 件。空ページの自動追跡は最大 3 回。
+- Provider への list 要求 limit は `min(pageSize, retentionLimit)` です。`retentionLimit` が `pageSize` より小さくても、正規の Provider 応答を契約エラーにしません。
+- `maxRetainedBytes` は `LIMITS.pageResponseBytesMax`（1 MiB）以上 `LIMITS.retainedDtoBytesMax`（8 MiB）以下です。範囲外は構築時に `TypeError` にします。
 - `setContext` は scope / viewerKey の変更として session と access を進め、旧表示・下書き・cursor・凍結本文を破棄します。
 - `setFilter` は list 世代だけを進め、同じ scope の未解決投稿は追跡し続けます。
 - `invalidate({reason:'access'})` は開示条件の変更として旧内容を破棄し、`onSubmissionDetached` を一度だけ呼びます。`reason:'data'` は内容を保持したまま更新可能状態にします。
 - `destroy()` は冪等で、購読解除・通信中断後に利用者向け通知を止めます。
+- `accessVersion` 変更は旧内容・cursor・capabilities・凍結本文を破棄し、新しい初回ページを 1 回だけ自動取得します。無限再取得はしません。
+- 保持上限（500 件 / 8 MiB、または options でより厳しく指定した値）に達すると、`loadMore()` は同系列の次ページへ表示範囲を置き換え、`pagination.displayWindow='older'` にします。`refresh()` で最新へ戻ります。`pagination.retentionReached` は現在の範囲が上限に達していることを示します。
+- 同じ cursor の再返却・循環は `CURSOR_REPEATED`、空ページの自動追跡は最大 3 回です。一時失敗した追加取得で未採用だった cursor は系列へ永続化せず、同じ要求の再試行を循環と誤判定しません。
+- `loadMore` の応答が `accessVersion` と `viewId` を同時に変えた場合は、単ページの構造検証後に access を先に比較し、access 世代を進めて旧内容を破棄したうえで初回再取得します。view だけの変更はページ系列破壊として扱います。
 
 ## 6. Element 契約（`@timelinekit/element`）
 
@@ -216,11 +228,24 @@ byte 上限は validator（T1）が UTF-8 で検査します。JSON Schema の `
 - 公開エントリの追加は互換性判断の対象であり、追加自体を常に破壊的変更とは扱いません。削除・改名・意味変更を破壊的変更として扱います。
 - 未知項目を削って再保存する移行は行いません。ホストの元 payload はホスト側に保持し、TimelineKit の DTO は認可済み projection だけを持ちます。
 
-## 9. G0 で実装しないもの
+## 9. T1 の成果物と、まだ実装しないもの
 
-Entry/Page validator、Controller、Web Component、`createTimeline`、標準 renderer、composer、永続ホストのサーバー、投稿の冪等処理、ITSM 縦断例、配布 consumer、bundle サイズ測定。これらは [implementation-plan.md](implementation-plan.md) の T1〜T4 で扱います。
+T1（SDK 単体・レビュー待ち）で実装したもの:
 
-## 10. 関連 ADR
+- 純粋な Entry / Page / SubmissionStatus validator と表示変換。
+- Node / ブラウザ共通の Headless 閲覧 Controller（refresh、filter、loadMore、context、access、destroy、保持上限、空ページ追跡、cursor 循環検査）。
+- `examples/memory-provider/` の非永続・非認可 Provider 例（デモ専用。永続性・ACL・cursor 秘匿を保証しない）。
+- unit test と、build 済み ESM を Node で読み込む smoke test（`scripts/smoke-node.mjs`）。
+
+まだ実装しないもの（G0 の記載を維持）:
+
+Web Component、`createTimeline`、標準 renderer、composer、永続ホストのサーバー、投稿の状態機械・冪等処理、ITSM 縦断例、配布 consumer、bundle サイズ測定。UI は T2、投稿と永続ホストは T3、統合は T4 で扱います。
+
+## 10. T1 の migration note
+
+- [T1 headless viewer（G0 → T1）](migrations/T1-headless-viewer.md)
+
+## 11. 関連 ADR
 
 - [ADR-01 製品境界と依存](adr/ADR-01-product-boundary-and-dependencies.md)
 - [ADR-02 イベントと projection](adr/ADR-02-events-and-projections.md)

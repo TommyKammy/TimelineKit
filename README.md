@@ -1,24 +1,27 @@
 # TimelineKit
 
-業務レコードの会話と出来事を、軽量な組み込み部品として表示するためのライブラリです。設計書 v0.1（2026-11-30）の **G0（契約確定）** までを実装した状態です。
+業務レコードの会話と出来事を、軽量な組み込み部品として表示するためのライブラリです。設計書 v0.1（2026-11-30）の **G0（契約確定）** と **T1（Headless 閲覧、SDK 単体・レビュー待ち）** までを実装した状態です。
 
 - 独立リポジトリ。Nobita / Draflow の内部実装に依存しません。
 - 実行時パッケージは `@timelinekit/core` と `@timelinekit/element` の 2 つだけです。
 - 外部ランタイム依存は 0。開発用の TypeScript / Vitest / Ajv のみを devDependencies に置きます。
 - 永続参照ホストは **Node.js 組込 `node:sqlite`（`DatabaseSync`）** を 1 種類だけ選定しました。T3 で実装します。
 
-## G0 の範囲
+## 現在の実装範囲
 
-G0 は「公開型・JSON Schema・合成 fixture・依存方向・ADR・段階計画」を固定する段階です。次は **まだ実装していません**。
+| 範囲 | 状態 |
+|---|---|
+| G0 契約（型・JSON Schema・fixture・ADR・依存境界） | 実装済み・承認済み |
+| T1 純粋 core（Entry / Page / SubmissionStatus validator、表示変換） | 実装・unit test 済み（SDK 単体） |
+| T1 Headless Controller（refresh / filter / loadMore / context / access / destroy / 保持上限 / 空ページ追跡 / cursor 循環検査） | 実装・unit test / Node smoke 済み（SDK 単体） |
+| T1 メモリ Provider 例 | デモ専用で実装。永続性・認可・cursor 秘匿は保証しない |
+| T2 Web Component / 標準 renderer / 日時・テーマ・ja/en | 未着手 |
+| T3 plain composer / 投稿状態機械 / 永続参照ホスト | 未着手 |
+| T4 ITSM 縦断例 / 配布 consumer / サイズ・browser 測定 | 未着手 |
 
-- Entry / Page の実行時 validator（T1、TK-01）
-- Headless Controller の実装（T1、TK-03/TK-04）
-- Web Component、`createTimeline`、標準 renderer（T2、TK-05〜TK-08）
-- plain composer、モード別下書き、投稿状態（T3、TK-09〜TK-10）
-- 永続参照ホストのサーバーと投稿の冪等処理（T3、TK-11〜TK-13）
-- ITSM 縦断例、配布 consumer、サイズ測定（T4、TK-14〜TK-16）
+**受入は部分完了です。** SDK 単体で確認できたケースだけを [docs/acceptance-tracking.md](docs/acceptance-tracking.md) で部分合格として記録し、ホストの永続化・認可・原子的確定が必要なケースは合格にしていません。メモリ Provider や UI の試験でホスト側受入を代替しません。
 
-G0 では、これらが実装すべき契約を型・JSON Schema・fixture・ADR で先に固定しています。G0 のテストは「契約の整合性」を検証するものであり、第 14 章の受入ケースを合格させたという意味ではありません。受入状況は [docs/acceptance-tracking.md](docs/acceptance-tracking.md) で管理します。
+T1 では投稿の挙動を実装していません。`submit` / `resolveSubmission` / `retrySubmission` は契約上のメソッドとして存在しますが、Provider I/O・状態変更を行わず、`TimelineSubmissionUnavailableError`（`code: 'SUBMISSION_UNAVAILABLE'`）で reject します。T3 で同じ契約のまま実装します。
 
 ## 必要環境
 
@@ -33,38 +36,44 @@ G0 では、これらが実装すべき契約を型・JSON Schema・fixture・AD
 pnpm install
 pnpm build       # core -> element の順に tsc で dist を生成
 pnpm typecheck   # build 後、pure core / controller / element / tests を型検査
-pnpm test        # Vitest（schema・fixture・型整合・依存方向・docs・SQLite DDL）
-pnpm verify      # build + typecheck + test + 配布境界チェック
+pnpm test        # Vitest（schema・fixture・validator・controller・docs・SQLite DDL）
+pnpm smoke       # build 済み ESM を Node で読み、DOM なしの閲覧を確認
+pnpm verify      # build + typecheck + test + Node smoke + 配布境界チェック
 ```
 
 `pnpm typecheck` は element が `@timelinekit/core` の宣言ファイルを解決するため、先に build を行います。`pnpm verify` が CI 相当の一括確認です。
 
-## リポジトリ構成
-
-| パス | 役割 |
-|---|---|
-| `packages/core` | 純粋な型、上限値、検証結果契約、JSON Schema、合成 fixture |
-| `packages/core/src/controller` | Provider、Controller 状態 snapshot、投稿状態、エラー契約 |
-| `packages/element` | Web Component の公開境界（G0 は型と定数のみ） |
-| `apps/demo` | T2/T4 で作るデモの計画（G0 ではコードを置かない） |
-| `examples/host` | 参照永続ホストの設計と SQLite DDL（G0 ではサーバーを実装しない） |
-| `docs` | 公開契約、ADR、段階計画、受入追跡、参照ホスト設計 |
-| `test` | リポジトリ横断の契約テスト（依存方向、docs、SQLite DDL） |
-
-`apps/demo` と `examples/host` は G0 では workspace package ではありません。空の後続パッケージ（React wrapper、storage、Draflow 専用サーバー等）は作りません。
-
 ## 公開エントリ
 
-| エントリ | G0 の内容 |
+| エントリ | T1 の内容 |
 |---|---|
-| `@timelinekit/core` | JSON DTO 型、`LIMITS`、enum 相当の定数、`ValidationResult` 等の契約型 |
-| `@timelinekit/core/controller` | `TimelineProvider`、`TimelineController`、`TimelineControllerState`、投稿状態、`TimelineProviderError` |
-| `@timelinekit/element` | `CreateTimelineOptions`、`EntryRenderer`、DOM イベント detail、slot / part / CSS 変数 |
+| `@timelinekit/core` | JSON DTO 型、`LIMITS`、enum 相当の定数、`ValidationResult`、`validateTimelineEntry`、`validateTimelinePage`、`validateSubmissionStatus`、`createTextPreview`、`toEntryDisplayView` |
+| `@timelinekit/core/controller` | `TimelineProvider`、`TimelineController`、`TimelineControllerState`、`createTimelineController`、投稿状態、`TimelineProviderError`、`TimelineSubmissionUnavailableError` |
+| `@timelinekit/element` | `CreateTimelineOptions`、`EntryRenderer`、DOM イベント detail、slot / part / CSS 変数（G0 の型・定数のみ。実装は T2） |
 | `@timelinekit/core/schema/*.json` | `entry` / `page` / `submission-status` の JSON Schema 2020-12 |
 
-`@timelinekit/element/define` と `@timelinekit/element/locales/ja` は T2 で追加します。G0 では副作用モジュールや未確定の辞書キーを公開しません。
+`@timelinekit/element/define` と `@timelinekit/element/locales/ja` は T2 で追加します。公開エントリの追加は互換性判断の対象であり、追加自体を常に破壊的変更とは扱いません。既存エントリの削除・改名・意味変更を破壊的変更として扱います。G0 → T1 の差分は [T1 migration note](docs/migrations/T1-headless-viewer.md) に記録しました。
 
-公開エントリの追加は互換性判断の対象であり、追加自体を常に破壊的変更とは扱いません。既存エントリの削除・改名・意味変更を破壊的変更として扱います。詳細は [docs/contracts.md](docs/contracts.md) を参照してください。
+### ヘッドレス利用例
+
+```ts
+import { createTimelineController } from '@timelinekit/core/controller';
+
+const controller = createTimelineController({
+  provider: hostTimelineProvider, // list() を実装したホストの Provider
+  context: { scope: hostScope, viewerKey: hostSessionKey },
+  createSubmissionId: hostCreateSubmissionId, // 投稿は T3。今は未使用
+  filter: { eventTypes: ['comment.created'] },
+  pageSize: 50,
+});
+
+controller.subscribe((state) => render(state));
+await controller.refresh(); // 構築時は I/O しない
+await controller.loadMore();
+controller.destroy();
+```
+
+メモリだけの Provider 例は [examples/memory-provider/](examples/memory-provider/README.md) にあります。永続性・マルチテナント認可・cursor の秘匿を保証しないデモです。
 
 ## 設計上の固定点
 
@@ -74,9 +83,25 @@ pnpm verify      # build + typecheck + test + 配布境界チェック
 - ページングは opaque cursor。クライアントは cursor の内部を解析・生成しない。
 - `projectionVersion` は同一閲覧文脈での内容版。同一 ID・同一版で内容が異なる応答は契約違反。
 - `accessVersion` は認証主体または開示条件が変わると変わる。変更時は旧表示・下書き・未解決投稿の凍結本文を破棄する。
-- 投稿は `submissionId` に束縛した冪等処理。`committed` / `rejected` は終端で、後着の `pending` / `unknown` で退行しない。
+- 投稿は `submissionId` に束縛した冪等処理。`committed` / `rejected` は終端で、後着の `pending` / `unknown` で退行しない（T3）。
 - 内部メモは対象外の閲覧者へ本文・actor・時刻・存在件数を返さない。`audience` は分類であり認可の証明ではない。
 - `structured` 本文は表示（`plainText` のみ）に受け入れるが、v0.1 の投稿は `PlainBody` のみ。
+
+## リポジトリ構成
+
+| パス | 役割 |
+|---|---|
+| `packages/core` | 純粋な型、上限値、validator、表示変換、JSON Schema、合成 fixture |
+| `packages/core/src/controller` | Provider、閲覧 Controller、状態 snapshot、投稿状態、エラー契約 |
+| `packages/element` | Web Component の公開境界（G0 は型と定数のみ） |
+| `apps/demo` | T2/T4 で作るデモの計画（G0 ではコードを置かない） |
+| `examples/host` | 参照永続ホストの設計と SQLite DDL（サーバーは T3） |
+| `examples/memory-provider` | デモ専用の非永続・非認可 Provider 例 |
+| `docs` | 公開契約、ADR、段階計画、受入追跡、参照ホスト設計、migration note |
+| `scripts` | 配布境界チェック、Node smoke |
+| `test` | リポジトリ横断の契約テスト（依存方向、docs、SQLite DDL、メモリ Provider、独立敵対テスト） |
+
+`apps/demo` と `examples/*` は workspace package ではありません。空の後続パッケージ（React wrapper、storage、Draflow 専用サーバー等）は作りません。
 
 ## 参照ホスト
 
@@ -92,7 +117,7 @@ DDL は [examples/host/schema.sql](examples/host/schema.sql)、設計は [docs/r
 
 ## 設計書との関係
 
-本リポジトリの `docs/` は、設計書 v0.1 の第 3〜9 章・第 12 章・第 15 章を G0 の具体形に落としたものです。設計書本体は別管理の Obsidian vault にあり、このリポジトリには複製していません。差分と未決定事項は各 ADR と最終報告に記録します。
+本リポジトリの `docs/` は、設計書 v0.1 の第 3〜9 章・第 12 章・第 15 章を具体形に落としたものです。設計書本体は別管理の Obsidian vault にあり、このリポジトリには複製していません。差分と未決定事項は各 ADR、migration note、最終報告に記録します。
 
 ## ライセンス
 

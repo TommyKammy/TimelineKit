@@ -123,7 +123,12 @@ const CONTROLLER_STATE_KEYS = [
   'submission',
 ] as const;
 const GENERATIONS_KEYS = ['session', 'access', 'list'] as const;
-const PAGINATION_KEYS = ['loadingMore', 'autoFollowStopped'] as const;
+const PAGINATION_KEYS = [
+  'loadingMore',
+  'autoFollowStopped',
+  'displayWindow',
+  'retentionReached',
+] as const;
 const SUBMISSION_STATE_KEYS = [
   'phase',
   'audience',
@@ -268,7 +273,12 @@ export const sampleControllerState = {
   viewId: null,
   accessVersion: null,
   retainedBytes: 0,
-  pagination: { loadingMore: false, autoFollowStopped: false },
+  pagination: {
+    loadingMore: false,
+    autoFollowStopped: false,
+    displayWindow: 'latest',
+    retentionReached: false,
+  },
   stale: false,
   error: null,
   contractViolation: null,

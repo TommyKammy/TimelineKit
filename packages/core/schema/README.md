@@ -23,11 +23,11 @@
 
 ## 責務分担
 
-JSON Schema は 1 つの Entry / Page の構造だけを表します。次は schema の外で、層ごとに検査します。
+JSON Schema は 1 つの Entry / Page の構造だけを表します。T1 で以下の validator / Controller を実装しました。次は schema の外で、層ごとに検査します。
 
 | 層 | 検査するもの |
 |---|---|
-| validator（T1） | 単一 Entry / Page の型、byte・JSON 要素数・ネスト上限、scope / expectedViewId 一致、単一ページ内の同一 ID・同一 `projectionVersion` の canonical JSON 比較と重複統合 |
+| validator（T1） | 単一 Entry / Page の型、byte・JSON 要素数・ネスト上限、scope / expectedViewId 一致、単一ページ内の同一 ID・同一 `projectionVersion` の canonical JSON 比較と重複統合。Page の 1 MiB は dedupe 前の全行（重複含む）＋envelope で判定 |
 | Controller（T1） | cursor の反復（前進なし）、session / access / list 世代の照合、ページをまたぐ版・系列の破壊、保持上限、空ページ自動追跡の上限 |
 | ホスト | 認可済み集合の決定（ACL を WHERE へ入れる）、確定登録順、opaque cursor の生成・束縛・TTL、空ページ / 走査予算、redaction と内部 source dedup |
 

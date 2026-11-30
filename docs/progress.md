@@ -14,8 +14,8 @@
 | 段階 | 状態 | コミット | ゲート |
 |---|---|---|---|
 | G0 | 完了・管理者承認 | G0の初回ローカルコミット（履歴参照） | 型・Schema・fixture・6 ADR・依存境界、整合性検査 |
-| T1 | 次段階 | — | pure validator / 表示変換 / Headless閲覧 / 世代・保持上限 / メモリProvider |
-| T2 | 未着手 | — | element / 関数API / ja・en / テーマ / renderer / browser検証 |
+| T1 | 完了・管理者承認 | T1ローカルコミット（履歴参照） | pure validator / 表示変換 / Headless閲覧 / 世代・保持上限 / メモリProvider |
+| T2 | 次段階 | — | element / 関数API / ja・en / テーマ / renderer / browser検証 |
 | T3 | 未着手 | — | 投稿状態 / 下書き分離 / 永続SQLiteホスト / 認可・冪等性・障害復旧 |
 | T4 | 未着手 | — | ITSM・第2レコード / tarball consumer / bundle・負荷計測 / 文書 / 全受入 |
 
@@ -42,6 +42,20 @@
 4. cursorの文字上限をUTF-8 byte保証と混同しない。空cursorを拒否する。
 5. validator / Controller / ホストの保証範囲を文書で区別する。
 6. renderer/dictionary lookupはown propertyだけ、error/status messageは上限付きとする。
+
+## T1 の担当と境界
+
+- 基点コミット: `e85465e`（G0）。
+- `flash-t1`: pure core / 閲覧Controller / メモリProvider / 通常テスト・文書。
+- `flash-t1-adversarial`: 独立した `test/t1-adversarial.test.ts` のみを作成予定。実装担当はこのテストを変更しない。
+- 管理者: 差分レビュー、独立テストの根拠確認、最終検証、コミット。
+- 投稿挙動・永続ホストはT3、UIはT2に残す。
+- 管理者が一次完成時の223 tests成功を確認した後、dedupe前のpage byte検査漏れとsubscriber再入によるaccess無効化後の復活を実再現して差戻した。
+- 両件をFlashが修正し、管理者が `pnpm verify` を再実行: 231 tests / 14 files、build、typecheck、Node smoke、公開境界検査が成功。独立25 testsも含む。
+- 独立コードレビュー担当 `flash-t1-review` の5指摘（access/view同時変更、未採用cursorの再試行、入力Proxy例外、content種別のclosed keys、保持設定の整合）をFlashへ差戻し、回帰テストと差分を確認。
+- 最終ゲート: 管理者が `pnpm verify` を再実行し247 tests / 14 files、build、typecheck、Node smoke、公開境界検査が成功。`git diff --check` も成功。独立25 testsは実装担当が変更していない。
+- メモリProviderは永続性・ACLの証明ではない。ホスト系の受入はT3へ残す。T1は閲覧SDKのゲートとして承認。
+- 次段階のUI設計文脈は元設計から準備中であり、T2コミットへ含める。
 
 ## T1以降のレビュー重点
 
