@@ -9,7 +9,7 @@
 | 項目 | 承認された修正 | 維持する境界 | 現在の状態 |
 |---|---|---|---|
 | C2 | 紀元前のera表示と衝突しないdayKey | 通常の西暦表示・キーを維持。入力年やSchemaの受理範囲を縮小しない | 管理者の段階検証済み。全体gateは後段 |
-| C5 timer | 論理待機期限を保持したnative分割待機 | composerと標準browser schedulerを対象。受理上限や注入scheduler契約を変更しない | 実装・独立回帰を依頼、未検証 |
+| C5 timer | 論理待機期限を保持したnative分割待機 | composerと標準browser schedulerを対象。受理上限や注入scheduler契約を変更しない | 管理者の段階検証済み。公開tarball等の最終gateは後段 |
 | C6 | 完全なcursor履歴を維持して全Setコピーを削減 | 循環検出範囲・保持窓置換を維持。履歴上限・古履歴破棄は導入せず、O(N)保持は残る | 管理者の段階検証済み。全体gateは後段 |
 | C4 | family/content相関unionと公開出力deep-readonly、移行説明と公開tarball型検証 | wire / validator受理 / 実行時凍結 / 公開operationは縮小しない。型注釈・汎用処理・mockの移行コストを明示 | 影響計画承認、隔離snapshotで実装中（root未適用） |
 
@@ -39,6 +39,17 @@ C5のoptions例外・getter・issue.pathの動作変更と、C6の履歴上限�
 - [owner回帰](../packages/core/test/review3-cursor-history.test.ts)の較正済みcounterは、既存Setを引数にしたconstructorのcopyを計測する。固定697b66fではN=20 / 40回のloadMoreで40 / 80 copies、1760 / 6720 elements。修正版では両ケースとも0 copies / 0 copied elements。保持履歴の上限は導入していない。
 - [独立回帰](../test/review3-independent-cursors.test.ts)は、500件の表示窓置換後かつ600超のcursorがcommitされた系列でも最古cursorの循環を検出し、failed / malformed / stale / reentry / refresh / context / destroyを確認する。これら10件は旧実装でも成功する意味論controlで、copy改善のREDとは区別した。
 - 管理者が同一のowner＋独立19 testsを固定697b66fで再実行し、両Nodeともcopy予算2件失敗／意味論17件成功を確認。C2＋C6だけを重ねた隔離snapshotでは、core全件＋既存独立2 files＋新独立cursorを含む322件（15 files）がNode 24.22.2 / 26.13.0で成功。root noEmitとcore pure noEmitも両Nodeで成功した。
-- 本節を含むC6段階commitもローカルのみ。O(N)の完全履歴は意図的に残り、heap上限・OOM・GC改善の実測証明とはしない。
+- C6段階commitは`61fed7f44f183a8992ac567baac28aa505d365fb`（ローカルのみ）。O(N)の完全履歴は意図的に残り、heap上限・OOM・GC改善の実測証明とはしない。
 
-C5 / C4の最終採用と全体gateは継続中。C5初期候補は時計後退時のcached-due判定とcancel/arm再入時の所有権再確認不足を管理者が差し戻し、再修正版の検証待ち。C4は入力と出力の型分離計画を承認し、隔離snapshot内で実装中（root未適用）。
+### C5：native timer分割と再入時の所有権
+
+- Flashの[内部helper](../packages/element/src/timers.ts)、[composer](../packages/element/src/composer.ts)、[標準browser scheduler](../packages/element/src/runtime.ts)を管理者が実読。受理する非負safe integerを縮めず、native chunkを`0x7fffffff`以下にし、epoch加算ではなく開始時点からのelapsedと元のdelayを比較する。注入schedulerの論理delayとheadless controller本体は変更しない。
+- 管理者は初期候補のcached-dueによる時計後退時の早期発火と、cancel / arm再入時のorphan生成を差戻した。再修正版はnative callbackごとにelapsedを再確認し、cancel前のdetach・世代更新、cancel後とarm後の所有確認、所有を失った返却handleの取消を行う。
+- [owner unit](../packages/element/test/review3-long-timers.test.ts)はclamp前後・`2**31`・MAX_SAFE_INTEGER・zero非同期・時計前後移動・取消・callback再入の12件。旧helper＋同一最終testで両Nodeともcached-dueの1件RED／11 controls成功を管理者が確認し、修正版は全件成功した。missing新helperによるimport failureは製品REDに数えていない。
+- 固定697b66fの[owner browser](../test/browser/review3-long-timers.spec.ts)と[独立browser](../test/browser/review3-independent.spec.ts)を管理者が3エンジンで実行。C5の必須overflow回帰12件は全てRED。旧実装でも取消がnative callbackより先に間に合うcontrolは成功し得るため、取消race6件の実測は5 RED／1成功、terminal controls6件は成功と分けた（C5計17 RED／7成功）。同時実行したC2 leap-dayの3 REDはC5件数に混ぜない。native overflow / early wakeと、controller deadline guardが防ぐ実status I/Oとは区別する。
+- 同一最終specの新しいcancel / arm再入2件を、保存した初期候補へ当てて6件全てRED（3 engines）を確認。helperを持たないbaselineへのmissing importやhook未発火を根拠にしていない。最終specではpage realmへNodeのclosureを持ち込まず、clamped chunkの数ms差にも依存しないhookで実際のorphan／取消を検査する。
+- 修正版source固定でNode 24.22.2 / 26.13.0の`pnpm verify`が成功（各623 tests / 46 files、build / typecheck / Node smoke / package boundariesを含む）。core pure noEmitも両Nodeで成功。最終3-engine browserはC5 30件＋C2 18件の48件成功、unexpected / flaky / skipはいずれも0。
+- 数十日の実時間待機を行った証明ではない。時計後退で待機は延び、前進の認識は次native wake時となる。sleep・background throttling等のhost遅延もあり、callbackの実時間SLAは保証しない。
+- 本節を含むC5段階commitはローカルのみ。C5のoptions / getter / issue.path診断の変更は今回から分離したまま。
+
+C4は隔離snapshotで実装・独立検証を継続中（root未適用）。公開tarball・全ブラウザ回帰・integration・bundle・performanceの最終gateは統合後に追記する。

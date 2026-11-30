@@ -30,6 +30,11 @@ import type {
   TimelineDomEventName,
 } from './contract.js';
 import type { Translate } from './i18n.js';
+import {
+  browserTimerHost,
+  scheduleLongTimer,
+  type ScheduledLongTimer,
+} from './timers.js';
 
 export type TimelineComposerSettings = {
   /** Posting is possible: not readonly, and the provider implements both methods. */
@@ -119,8 +124,10 @@ export class TimelineComposer {
   private readonly audienceTexts = new Map<Audience, HTMLSpanElement>();
   private readonly idPrefix: string;
   private readonly radioName: string;
-  private resolveCooldownUntil = 0;
-  private resolveCooldownTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+  private resolveCooldownStartedAt = 0;
+  private resolveCooldownDelayMs = 0;
+  private resolveCooldownTimer: ScheduledLongTimer | null = null;
+  private resolveCooldownGeneration = 0;
   private lastCooldownPhase: SubmissionPhase | null = null;
   private lastCooldownChecking = false;
   private lastCooldownRetryAfter: number | null = null;
@@ -594,7 +601,9 @@ export class TimelineComposer {
       empty ||
       over ||
       this.hostReplaced;
-    const cooling = Date.now() < this.resolveCooldownUntil;
+    const cooling =
+      this.resolveCooldownDelayMs > 0 &&
+      Date.now() - this.resolveCooldownStartedAt < this.resolveCooldownDelayMs;
     this.resolveButton.disabled =
       submission?.checking === true ||
       !this.settings.canResolve ||
@@ -858,6 +867,9 @@ export class TimelineComposer {
    * adding an implicit timer to the controller.
    */
   private updateResolveCooldown(submission: TimelineControllerState['submission']): void {
+    if (this.destroyed) {
+      return;
+    }
     const wait = submission.retryAfterMs ?? 0;
     const applies =
       (submission.phase === 'pending' || submission.phase === 'unknown') &&
@@ -878,23 +890,74 @@ export class TimelineComposer {
     if (!resultArrived) {
       return;
     }
-    this.clearResolveCooldown();
-    this.resolveCooldownUntil = Date.now() + wait;
-    this.resolveCooldownTimer = globalThis.setTimeout(() => {
-      this.resolveCooldownTimer = null;
-      this.resolveCooldownUntil = 0;
-      if (!this.destroyed) {
+    // Invalidate the old generation before the host-facing cancel. A cancel
+    // may synchronously re-enter destroy or context handling; only this call
+    // may claim the slot afterwards if no re-entry changed the generation.
+    const clearedGeneration = this.clearResolveCooldown();
+    if (this.destroyed || clearedGeneration !== this.resolveCooldownGeneration) {
+      return;
+    }
+    // Compare elapsed time instead of building `now + wait`: for a very large
+    // safe-integer wait that epoch sum can exceed MAX_SAFE_INTEGER and round
+    // down, which would shorten the logical cooldown.
+    const startedAt = Date.now();
+    const generation = this.resolveCooldownGeneration + 1;
+    this.resolveCooldownGeneration = generation;
+    this.resolveCooldownStartedAt = startedAt;
+    this.resolveCooldownDelayMs = wait;
+    let timer: ScheduledLongTimer;
+    try {
+      timer = scheduleLongTimer(browserTimerHost, wait, () => {
+        // A stale generation or detached slot must not release a newer
+        // cooldown.
+        if (
+          this.destroyed ||
+          generation !== this.resolveCooldownGeneration ||
+          this.resolveCooldownStartedAt !== startedAt ||
+          this.resolveCooldownDelayMs !== wait
+        ) {
+          return;
+        }
+        this.resolveCooldownTimer = null;
+        this.resolveCooldownStartedAt = 0;
+        this.resolveCooldownDelayMs = 0;
         this.updateValidity();
+      });
+    } catch (error) {
+      if (generation === this.resolveCooldownGeneration) {
+        this.resolveCooldownStartedAt = 0;
+        this.resolveCooldownDelayMs = 0;
       }
-    }, wait);
+      throw error;
+    }
+    // Host arm is a boundary too. A re-entry may have destroyed or replaced
+    // this generation while the timer was armed; never install a timer this
+    // call no longer owns, and release the returned one instead.
+    if (
+      this.destroyed ||
+      generation !== this.resolveCooldownGeneration ||
+      this.resolveCooldownStartedAt !== startedAt ||
+      this.resolveCooldownDelayMs !== wait
+    ) {
+      timer.cancel();
+      return;
+    }
+    this.resolveCooldownTimer = timer;
   }
 
-  private clearResolveCooldown(): void {
-    if (this.resolveCooldownTimer !== null) {
-      globalThis.clearTimeout(this.resolveCooldownTimer);
-      this.resolveCooldownTimer = null;
+  private clearResolveCooldown(): number {
+    // Invalidate in-flight callbacks and detach this generation before the
+    // host-facing cancel, which may synchronously re-enter.
+    this.resolveCooldownGeneration += 1;
+    const generation = this.resolveCooldownGeneration;
+    const timer = this.resolveCooldownTimer;
+    this.resolveCooldownTimer = null;
+    this.resolveCooldownStartedAt = 0;
+    this.resolveCooldownDelayMs = 0;
+    if (timer !== null) {
+      timer.cancel();
     }
-    this.resolveCooldownUntil = 0;
+    return generation;
   }
 
   private resetDrafts(): void {

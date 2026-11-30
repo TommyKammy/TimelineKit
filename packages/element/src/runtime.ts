@@ -33,6 +33,11 @@ import type {
 } from './contract.js';
 import { TIMELINE_CSS } from './styles.js';
 import {
+  browserTimerHost,
+  clearScheduledLongTimer,
+  scheduleLongTimer,
+} from './timers.js';
+import {
   TimelineView,
   type TimelineDisplaySettings,
   type TimelineDispatch,
@@ -44,12 +49,18 @@ export type { TimelineRuntimeConfig } from './runtime-config.js';
  * Browser timing source for automatic submission-status follow-up. It lives in
  * the element layer, never in the headless controller; a deterministic host or
  * test can inject its own scheduler instead.
+ *
+ * `retryAfterMs` is a non-negative safe integer, but a native timer only
+ * accepts a 32-bit delay. The scheduler therefore arms clamped chunks through
+ * the internal helper while still exposing the controller's one-callback,
+ * one-handle contract.
  */
 const browserSubmissionScheduler: TimelineSubmissionScheduler = {
-  now: () => Date.now(),
-  setTimeout: (callback, delayMs) => globalThis.setTimeout(callback, delayMs),
+  now: () => browserTimerHost.now(),
+  setTimeout: (callback, delayMs) =>
+    scheduleLongTimer(browserTimerHost, delayMs, callback),
   clearTimeout: (handle) => {
-    globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>);
+    clearScheduledLongTimer(handle);
   },
 };
 
