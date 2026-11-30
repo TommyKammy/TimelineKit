@@ -24,7 +24,7 @@
 | UI-04 | P3 | dictionary変更でaudience radio labelが再翻訳されない | 3engine RED→GREEN。既存radio / span / focus / draftを保持してlabelを更新。`0701fcd` |
 | UI-05 | P3 | 複数eventTypeをnative selectがAllと誤表示 | 訂正fixtureで元版の誤表示を3engine再現。native selectにdisabledの複数選択summaryを表示し、Allを1操作で解除可能にした。0 / 1 / 2条件を検証。`0701fcd` |
 | CORE-01 | P3 | Pageのissue統合とEntryループが内部100件で停止しない | 同じ2 casesを直前`5ad6768`で両Node RED→修正後GREEN。merge / Entry走査 / 余分なsize計算を停止し、部分Pageは返さない。issue code / path / Schema / LIMITSは不変。`4f3f77b` |
-| DOC-01 | P3 | Controllerはpure coreの型だけに依存するとする依存図が不正確 | importを実読し、図を「型・純粋runtime」とし、validator / canonical / freeze / UTF-8 / LIMITSへの依存を説明。本書と同じ文書commitで反映 |
+| DOC-01 | P3 | Controllerはpure coreの型だけに依存するとする依存図が不正確 | importを実読し、図を「型・純粋runtime」とし、validator / canonical / freeze / UTF-8 / LIMITSへの依存を説明。`f624919`で反映 |
 
 ## C節（6項目の分類）
 
@@ -64,6 +64,7 @@
 | `5ad676866601195a97c0572322df836c393a174a` | destroy時の現在所有cache解放 | 両Node各569 / 39、同noEmit、同一独立caseの直前RED確認 |
 | `4f3f77b2a943085c0d2e946d986f2799b27e0c1d` | 内部診断上限と停止 | 両Node各571 / 40、同noEmit、同一2 casesの直前RED確認 |
 | `0701fcd07b314ffe3554900aa930467458c23712` | UI / API / CE / 配布consumer回帰 | 下記全体gateを直列実行後、exact hashの10 pathsだけをstage / diff checkしてcommit |
+| `f624919ba133fe6b46932bff4ec977a9b67774b3` | DOC-01 / API移行 / B・C分類 / 受入追跡 / bundle再測定 | 文書整合後にNode26の`pnpm verify:t4`を再実行。572 / 41、実tarball、bundle値・SHA・3文書table一致、integration 73 passed / 2 skippedを確認後、固定10 pathsだけをcommit |
 
 最終runtime統合のNode 26.13.0 / 24.22.2 **それぞれ**で、次を実行した。
 
@@ -73,8 +74,23 @@
 - `pnpm verify:integration`: 型検査と実HTTP / SQLite / 3engineの **73 passed / 2 skipped / unexpected 0 / flaky 0**。skipは非Chromiumの撮影。
 - 成功unit logの「isolated browser/page close failure」は意図したnegative cleanup fixtureの診断であり、実consumerの後始末失敗ではない。
 
-bundleはNode26の同一Vite / Oxc条件で **6,057 / 15,494 / 34,255 B gzip**、10 / 20 / 45KiBの予算内。最終文書照合とperformance再計測は後続の記録を正とする。
+bundleはNode26の同一Vite / Oxc条件で **6,057 / 15,494 / 34,255 B gzip**、10 / 20 / 45KiBの予算内。最終`verify:t4`でも記録したartifact SHAと公開3文書のtableが一致した。
+
+## clean sourceの性能再計測と保存確認
+
+- `pnpm measure:performance`を文書commit後の**cleanな`f624919`**から実行（2026-11-30T14:12:19.474Z）。Node26 / 単一Chromium / source runtime / in-memory Providerの有限試験で **351/351 assertions、errors 0**。raw JSONの`git.dirty=false` / `dirtyPaths=[]`を確認した。
+- 500件保持、8MiB超過前のwindow置換、長文toggleのfocus / scroll維持、100回mount / destroy後のGC下baseline復帰を確認。page / context / browser / Viteはclosed、CDPはpage / contextとともにclosed、一時ファイルなし。時間・heapはSLAやleak / OOMの証明ではない。[canonical性能記録](measurements/performance-baseline.md)とraw JSONに全sampleを保存する。
+- 計測結果と本追記は後続の記録commitとして保存する。計測時点のcommitと、結果を保存したcommitを混同しない。runtime sourceは`0701fcd`以後変更していない。
+- 管理者が第1回レビュー基点92からの**既存test / script全88 pathsのgit blob不変**と、G0〜T4・第1回・今回の全段階commitのancestor関係を確認した。Schema / LIMITS / package依存の変更はない。
+- 元レビューZIPの内容・member数・SHA-256を再確認し、再梱包・上書きをしていない。
+
+| 不変packet | bytes / members | SHA-256 |
+|---|---|---|
+| 第1回レビュー | 637,283 / 207 | `4b21e2f8ab402c9a53250c8f033420df6aa7c6a132a183287c8cecab05c553fa` |
+| 第2回SDK静的レビュー | 171,868 / 67 | `86e07f497ab893f56915c13f8b8feb783f4ee5c924530f6bfddab9cdcb46599a` |
+
+remote未登録のmainでローカルcommitのみを追加し、push / publishはしていない。
 
 ## 検証の留保
 
-C2 / C5の確認bugとC4 / C6の改善候補を「修正済み」に数えていない。両レビューZIPは再梱包せず、最終SHA確認を別途行う。Modern Web Guidanceのaccessibility / custom-elementsガイド、impeccableのproduct register / 既存部品を確認し、native controls / 既存themeを維持した。実screen reader / IME / Safari・全Node patch・Windows / Linux・本番認証等はこのbrowser / consumer試験で代用していない。
+C2 / C5の確認bugとC4 / C6の改善候補を「修正済み」に数えていない。Modern Web Guidanceのaccessibility / custom-elementsガイド、impeccableのproduct register / 既存部品を確認し、native controls / 既存themeを維持した。実screen reader / IME / Safari・全Node patch・Windows / Linux・本番認証等はこのbrowser / consumer試験で代用していない。
