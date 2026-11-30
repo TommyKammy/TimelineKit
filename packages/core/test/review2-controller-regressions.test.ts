@@ -1539,3 +1539,451 @@ describe('submit abort-boundary ownership', () => {
     void first;
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* Concurrent submit/status result priority (reconciliation lock)      */
+/* ------------------------------------------------------------------ */
+
+async function startConcurrentTwoLookups(
+  controller: TimelineController,
+  provider: ReviewProvider,
+  scheduler: HookScheduler,
+): Promise<{ submitting: Promise<void>; second: Promise<void> }> {
+  const submitting = controller.submit({
+    audience: 'internal',
+    body: { format: 'plain', text: 'race body' },
+  });
+  await flush();
+  const first = controller.resolveSubmission();
+  await flush();
+  expect(provider.statusCalls).toHaveLength(1);
+  provider.statusCalls[0]!.deferred.resolve({ status: 'pending' });
+  await first;
+  await flush();
+  // The pending response arms the automatic timer while submit is in flight.
+  expect(scheduler.pendingCount()).toBe(1);
+  const second = controller.resolveSubmission();
+  await flush();
+  expect(provider.statusCalls).toHaveLength(2);
+  return { submitting, second };
+}
+
+function raceController(
+  provider: ReviewProvider,
+  scheduler: HookScheduler,
+): TimelineController {
+  return createController(provider, {
+    submissionScheduler: scheduler,
+    submissionPollIntervalMs: 2000,
+  });
+}
+
+describe('concurrent result priority keeps the reconciliation lock', () => {
+  it('a late status pending does not clear an expired reconciliation state', async () => {
+    const provider = new ReviewProvider();
+    const scheduler = new HookScheduler();
+    const controller = raceController(provider, scheduler);
+    await startReady(controller, provider, makePage({ entries: [makeEntry('evt_race_expired')] }));
+    const { submitting, second } = await startConcurrentTwoLookups(controller, provider, scheduler);
+
+    provider.submitCalls[0]!.deferred.resolve({ status: 'expired' });
+    await submitting;
+    await flush();
+    expect(controller.getState().submission.phase).toBe('expired');
+
+    provider.statusCalls[1]!.deferred.resolve({ status: 'pending' });
+    await second;
+    await flush();
+
+    const state = controller.getState();
+    expect(state.submission.phase).toBe('expired');
+    expect(state.submission.body).toBeNull();
+    expect(state.submission.reconciliationRequired).toBe(true);
+    expect(state.submission.autoFollowStopped).toBe(true);
+  });
+
+  it('a late status pending does not clear an invalid-receipt reconciliation state', async () => {
+    const provider = new ReviewProvider();
+    const scheduler = new HookScheduler();
+    const controller = raceController(provider, scheduler);
+    await startReady(controller, provider, makePage({ entries: [makeEntry('evt_race_invalid')] }));
+    const { submitting, second } = await startConcurrentTwoLookups(controller, provider, scheduler);
+
+    provider.submitCalls[0]!.deferred.resolve(committedStatus('submission_other'));
+    await submitting;
+    await flush();
+    const locked = controller.getState().submission;
+    expect(locked.phase).toBe('unknown');
+    expect(locked.reconciliationRequired).toBe(true);
+
+    provider.statusCalls[1]!.deferred.resolve({ status: 'pending' });
+    await second;
+    await flush();
+
+    const state = controller.getState();
+    expect(state.submission.phase).toBe('unknown');
+    expect(state.submission.body).not.toBeNull();
+    expect(state.submission.reconciliationRequired).toBe(true);
+    expect(state.contractViolation).toBe('SUBMISSION_RECEIPT_INVALID');
+  });
+
+  it('control: a committed status after expired is still accepted as terminal', async () => {
+    const provider = new ReviewProvider();
+    const scheduler = new HookScheduler();
+    const controller = raceController(provider, scheduler);
+    await startReady(controller, provider, makePage({ entries: [makeEntry('evt_race_control')] }));
+    const { submitting, second } = await startConcurrentTwoLookups(controller, provider, scheduler);
+
+    provider.submitCalls[0]!.deferred.resolve({ status: 'expired' });
+    await submitting;
+    await flush();
+    const submissionId = provider.submitCalls[0]!.request.submissionId;
+
+    provider.statusCalls[1]!.deferred.resolve(committedStatus(submissionId));
+    await second;
+    await flush();
+
+    const state = controller.getState();
+    expect(state.submission.phase).toBe('committed');
+    expect(state.submission.reconciliationRequired).toBe(false);
+    expect(state.submission.receipt?.submissionId).toBe(submissionId);
+  });
+
+  it('a concurrent provider failure after expired keeps the expired body invariant', async () => {
+    const provider = new ReviewProvider();
+    const scheduler = new HookScheduler();
+    const controller = raceController(provider, scheduler);
+    await startReady(controller, provider, makePage({ entries: [makeEntry('evt_race_failure')] }));
+    const { submitting, second } = await startConcurrentTwoLookups(controller, provider, scheduler);
+
+    provider.submitCalls[0]!.deferred.resolve({ status: 'expired' });
+    await submitting;
+    await flush();
+    expect(controller.getState().submission.phase).toBe('expired');
+
+    provider.statusCalls[1]!.deferred.reject(providerError('UNAVAILABLE'));
+    await second;
+    await flush();
+
+    const state = controller.getState();
+    expect(state.submission.phase).toBe('expired');
+    expect(state.submission.body).toBeNull();
+    expect(state.submission.reconciliationRequired).toBe(true);
+    expect(state.submission.autoFollowStopped).toBe(true);
+  });
+
+  it('a concurrent invalid receipt after expired keeps the expired body invariant', async () => {
+    const provider = new ReviewProvider();
+    const scheduler = new HookScheduler();
+    const controller = raceController(provider, scheduler);
+    await startReady(controller, provider, makePage({ entries: [makeEntry('evt_race_late_invalid')] }));
+    const { submitting, second } = await startConcurrentTwoLookups(controller, provider, scheduler);
+
+    provider.submitCalls[0]!.deferred.resolve({ status: 'expired' });
+    await submitting;
+    await flush();
+    expect(controller.getState().submission.phase).toBe('expired');
+
+    provider.statusCalls[1]!.deferred.resolve(committedStatus('submission_other'));
+    await second;
+    await flush();
+
+    const state = controller.getState();
+    expect(state.submission.phase).toBe('expired');
+    expect(state.submission.body).toBeNull();
+    expect(state.submission.reconciliationRequired).toBe(true);
+    expect(state.contractViolation).toBeNull();
+  });
+
+  it('control: access failure after expired still takes the security path', async () => {
+    const provider = new ReviewProvider();
+    const scheduler = new HookScheduler();
+    const detached: SubmissionDetachedInfo[] = [];
+    const controller = createController(provider, {
+      submissionScheduler: scheduler,
+      submissionPollIntervalMs: 2000,
+      onSubmissionDetached: (info) => detached.push(info),
+    });
+    await startReady(controller, provider, makePage({ entries: [makeEntry('evt_race_access')] }));
+    const { submitting, second } = await startConcurrentTwoLookups(controller, provider, scheduler);
+
+    provider.submitCalls[0]!.deferred.resolve({ status: 'expired' });
+    await submitting;
+    await flush();
+
+    provider.statusCalls[1]!.deferred.reject(providerError('ACCESS_DENIED'));
+    await second;
+    await flush();
+
+    const state = controller.getState();
+    expect(state.phase).toBe('error');
+    expect(state.submission.phase).toBe('editing');
+    expect(state.submission.body).toBeNull();
+    // `expired` is not an unresolved phase under the public detach contract.
+    expect(detached).toHaveLength(0);
+  });
+});
+
+describe('retrySubmission captures the logical resend identity', () => {
+  it('does not read a newer epoch or scope after the host clearTimeout', async () => {
+    const provider = new ReviewProvider();
+    const scheduler = new HookScheduler();
+    const controller = createController(provider, {
+      submissionScheduler: scheduler,
+      submissionPollIntervalMs: 2000,
+    });
+    await startReady(controller, provider, makePage({ entries: [makeEntry('evt_retry_capture')] }));
+
+    const submitting = controller.submit({
+      audience: 'internal',
+      body: { format: 'plain', text: 'retry body' },
+    });
+    await flush();
+    provider.submitCalls[0]!.deferred.resolve({ status: 'unknown' });
+    await submitting;
+    expect(controller.getState().submission.phase).toBe('unknown');
+
+    type SendHook = { sendSubmission: (input: unknown) => Promise<void> };
+    const internals = controller as unknown as SendHook;
+    const originalSend = internals.sendSubmission;
+    let sendCalls = 0;
+    internals.sendSubmission = (input: unknown) => {
+      sendCalls += 1;
+      return originalSend.call(controller, input);
+    };
+
+    const retry = controller.retrySubmission();
+    await flush();
+    expect(provider.statusCalls).toHaveLength(1);
+
+    let hookCalls = 0;
+    scheduler.clearHook = () => {
+      hookCalls += 1;
+      controller.invalidate({ reason: 'access' });
+    };
+    provider.statusCalls[0]!.deferred.resolve({ status: 'unknown' });
+    await retry;
+    await flush();
+
+    // The forced host boundary is the retry's own clearAutoTimer: the status
+    // response armed a timer, and the captured epoch/scope guard stops the
+    // resend before sendSubmission can borrow newer values.
+    expect(hookCalls).toBe(1);
+    expect(sendCalls).toBe(0);
+    expect(controller.getState().phase).toBe('idle');
+    expect(provider.submitCalls).toHaveLength(1);
+  });
+});
+
+describe('retrySubmission clearTimeout re-entry ownership', () => {
+  it('a nested retry started by clearTimeout owns the single explicit resend', async () => {
+    const provider = new ReviewProvider();
+    const scheduler = new HookScheduler();
+    const controller = createController(provider, {
+      submissionScheduler: scheduler,
+      submissionPollIntervalMs: 2000,
+    });
+    await startReady(controller, provider, makePage({ entries: [makeEntry('evt_retry_recursive')] }));
+
+    const submitting = controller.submit({
+      audience: 'internal',
+      body: { format: 'plain', text: 'retry recursive' },
+    });
+    await flush();
+    provider.submitCalls[0]!.deferred.resolve({ status: 'unknown' });
+    await submitting;
+    expect(controller.getState().submission.phase).toBe('unknown');
+    expect(scheduler.pendingCount()).toBe(1);
+
+    const outer = controller.retrySubmission();
+    await flush();
+    expect(provider.statusCalls).toHaveLength(1);
+
+    let nested: Promise<void> | null = null;
+    let hookCalls = 0;
+    scheduler.clearHook = () => {
+      hookCalls += 1;
+      nested = controller.retrySubmission();
+    };
+    provider.statusCalls[0]!.deferred.resolve({ status: 'unknown' });
+    await flush();
+
+    // The host boundary really re-entered, and the nested lookup owns the
+    // single explicit resend; the stale outer retry must stand down.
+    expect(hookCalls).toBe(1);
+    expect(nested).not.toBeNull();
+    expect(provider.statusCalls).toHaveLength(2);
+    expect(provider.submitCalls).toHaveLength(1);
+
+    provider.statusCalls[1]!.deferred.resolve({ status: 'unknown' });
+    await flush();
+    expect(provider.submitCalls).toHaveLength(2);
+    expect(controller.getState().submission.phase).toBe('unknown');
+    void outer;
+    void nested;
+  });
+
+  it('control: a plain unknown retry sends exactly one same-payload resend', async () => {
+    const provider = new ReviewProvider();
+    const scheduler = new HookScheduler();
+    const controller = createController(provider, {
+      submissionScheduler: scheduler,
+      submissionPollIntervalMs: 2000,
+    });
+    await startReady(controller, provider, makePage({ entries: [makeEntry('evt_retry_plain')] }));
+
+    const submitting = controller.submit({
+      audience: 'internal',
+      body: { format: 'plain', text: 'retry plain' },
+    });
+    await flush();
+    provider.submitCalls[0]!.deferred.resolve({ status: 'unknown' });
+    await submitting;
+
+    const retry = controller.retrySubmission();
+    await flush();
+    expect(provider.statusCalls).toHaveLength(1);
+    provider.statusCalls[0]!.deferred.resolve({ status: 'unknown' });
+    await flush();
+
+    expect(provider.submitCalls).toHaveLength(2);
+    const first = provider.submitCalls[0]!.request;
+    const second = provider.submitCalls[1]!.request;
+    expect(second.submissionId).toBe(first.submissionId);
+    expect(second.scope).toEqual(first.scope);
+    expect(second.body).toEqual(first.body);
+    expect(second.signal.aborted).toBe(false);
+    expect(controller.getState().submission.phase).toBe('unknown');
+    void retry;
+  });
+});
+
+describe('reconciliation lock terminal/manual controls', () => {
+  it('control: a rejected status after expired is still accepted as terminal', async () => {
+    const provider = new ReviewProvider();
+    const scheduler = new HookScheduler();
+    const controller = raceController(provider, scheduler);
+    await startReady(controller, provider, makePage({ entries: [makeEntry('evt_rejected_after_expired')] }));
+    const { submitting, second } = await startConcurrentTwoLookups(controller, provider, scheduler);
+
+    provider.submitCalls[0]!.deferred.resolve({ status: 'expired' });
+    await submitting;
+    await flush();
+    expect(controller.getState().submission.phase).toBe('expired');
+
+    provider.statusCalls[1]!.deferred.resolve({
+      status: 'rejected',
+      code: 'LATE_REJECTION',
+      message: 'late terminal rejection',
+    });
+    await second;
+    await flush();
+
+    const state = controller.getState();
+    expect(state.submission.phase).toBe('rejected');
+    expect(state.submission.rejection?.code).toBe('LATE_REJECTION');
+    expect(state.submission.receipt).toBeNull();
+    expect(state.submission.body).toBeNull();
+    expect(state.submission.reconciliationRequired).toBe(false);
+  });
+
+  it('control: a new manual lookup after the invalid-receipt lock keeps the lock', async () => {
+    const provider = new ReviewProvider();
+    const controller = createController(provider);
+    await startReady(controller, provider, makePage({ entries: [makeEntry('evt_manual_lock')] }));
+
+    const submitting = controller.submit({
+      audience: 'internal',
+      body: { format: 'plain', text: 'manual lock body' },
+    });
+    await flush();
+    provider.submitCalls[0]!.deferred.resolve(committedStatus('submission_other'));
+    await submitting;
+    const locked = controller.getState().submission;
+    expect(locked.phase).toBe('unknown');
+    expect(locked.reconciliationRequired).toBe(true);
+    expect(locked.body).not.toBeNull();
+
+    const lookup = controller.resolveSubmission();
+    await flush();
+    expect(provider.statusCalls).toHaveLength(1);
+    provider.statusCalls[0]!.deferred.resolve({ status: 'pending' });
+    await lookup;
+    await flush();
+
+    const state = controller.getState();
+    expect(state.submission.phase).toBe('unknown');
+    expect(state.submission.body).not.toBeNull();
+    expect(state.submission.reconciliationRequired).toBe(true);
+    expect(state.submission.checking).toBe(false);
+    expect(state.contractViolation).toBe('SUBMISSION_RECEIPT_INVALID');
+  });
+});
+
+/**
+ * Provider whose Nth status request throws synchronously. The override exists
+ * before controller construction so the controller binds this method.
+ */
+class SyncThrowingStatusProvider extends ReviewProvider {
+  throwOnStatusCall: number | null = null;
+
+  private statusCallCount = 0;
+
+  override getSubmissionStatus(
+    request: GetSubmissionStatusRequest,
+  ): Promise<SubmissionStatus> {
+    this.statusCallCount += 1;
+    if (this.statusCallCount === this.throwOnStatusCall) {
+      throw providerError('UNAVAILABLE');
+    }
+    return super.getSubmissionStatus(request);
+  }
+}
+
+describe('retrySubmission own-token guard on sync status throw', () => {
+  it('a stale outer retry does not clear the timer armed by the nested failure', async () => {
+    const provider = new SyncThrowingStatusProvider();
+    provider.throwOnStatusCall = 2;
+    const scheduler = new HookScheduler();
+    const controller = createController(provider, {
+      submissionScheduler: scheduler,
+      submissionPollIntervalMs: 2000,
+    });
+    await startReady(controller, provider, makePage({ entries: [makeEntry('evt_retry_sync_throw')] }));
+
+    const submitting = controller.submit({
+      audience: 'internal',
+      body: { format: 'plain', text: 'sync throw body' },
+    });
+    await flush();
+    provider.submitCalls[0]!.deferred.resolve({ status: 'unknown' });
+    await submitting;
+    expect(scheduler.pendingCount()).toBe(1);
+
+    const outer = controller.retrySubmission();
+    await flush();
+    expect(provider.statusCalls).toHaveLength(1);
+
+    let nested: Promise<void> | null = null;
+    let hookCalls = 0;
+    scheduler.clearHook = () => {
+      hookCalls += 1;
+      nested = controller.retrySubmission();
+    };
+    provider.statusCalls[0]!.deferred.resolve({ status: 'unknown' });
+    await flush();
+
+    // The nested status call threw synchronously, so statusInFlight is back to
+    // false; only the advanced autoTimer token proves the nested failure owns
+    // the new timer. The stale outer retry must not clear it or send.
+    expect(hookCalls).toBe(1);
+    expect(nested).not.toBeNull();
+    expect(provider.submitCalls).toHaveLength(1);
+    expect(scheduler.pendingCount()).toBe(1);
+    const state = controller.getState();
+    expect(state.submission.phase).toBe('unknown');
+    expect(state.submission.checking).toBe(false);
+    void outer;
+    void nested;
+  });
+});

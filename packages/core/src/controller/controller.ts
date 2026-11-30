@@ -1041,17 +1041,39 @@ class HeadlessTimelineController implements TimelineController {
       current.body === null ||
       current.phase !== 'unknown' ||
       current.reconciliationRequired ||
+      this.statusInFlight ||
+      this.submitInFlight ||
       this.submissionScope === null
     ) {
       return;
     }
-    this.clearAutoTimer();
+    // Capture the logical resend identity before the host clearTimeout. The
+    // clear must not lend a newer operation's epoch or scope to this payload.
+    const capturedScope = this.submissionScope;
+    if (capturedScope === null) {
+      return;
+    }
+    const capturedEpoch = this.submissionEpoch;
+    const capturedSubmissionId = current.submissionId;
+    const capturedAudience = current.audience;
+    const capturedBody = current.body;
+    const timerToken = this.clearAutoTimer();
+    if (
+      this.destroyed ||
+      this.statusInFlight ||
+      this.submitInFlight ||
+      timerToken !== this.autoTimerToken ||
+      capturedEpoch !== this.submissionEpoch ||
+      capturedSubmissionId !== this.state.submission.submissionId
+    ) {
+      return;
+    }
     await this.sendSubmission({
-      epoch: this.submissionEpoch,
-      submissionId: current.submissionId,
-      scope: this.submissionScope,
-      audience: current.audience,
-      body: current.body,
+      epoch: capturedEpoch,
+      submissionId: capturedSubmissionId,
+      scope: capturedScope,
+      audience: capturedAudience,
+      body: capturedBody,
     });
   }
 
@@ -2039,6 +2061,18 @@ class HeadlessTimelineController implements TimelineController {
       this.finishLateResult(epoch, submissionId);
       return current.phase === 'committed' ? 'committed' : 'rejected';
     }
+    if (current.reconciliationRequired) {
+      // Manual reconciliation (expired result or invalid receipt) is a host
+      // obligation, not a transient provider phase. A non-terminal response
+      // must not clear the lock, the expired phase, or the saved body.
+      // Terminal results above still win; terminal-conflict detection is above.
+      this.finishLateResult(epoch, submissionId);
+      return current.phase === 'expired'
+        ? 'expired'
+        : current.phase === 'pending'
+          ? 'pending'
+          : 'unknown';
+    }
     if (status.status === 'pending') {
       this.updateSubmission({
         phase: 'pending',
@@ -2117,6 +2151,13 @@ class HeadlessTimelineController implements TimelineController {
       this.finishLateResult(epoch, submissionId);
       return;
     }
+    if (this.state.submission.reconciliationRequired) {
+      // The submission already needs host reconciliation (for example an
+      // expired result). A concurrent invalid receipt must not replace that
+      // locked state with unknown/body-lost or add a stale violation.
+      this.finishLateResult(epoch, submissionId);
+      return;
+    }
     this.clearAutoTimer();
     if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
       return;
@@ -2156,6 +2197,13 @@ class HeadlessTimelineController implements TimelineController {
         normalized,
         normalized.code === 'SESSION_EXPIRED',
       );
+      return;
+    }
+    if (this.state.submission.reconciliationRequired) {
+      // Access/session/view failures above keep their priority. Any other
+      // non-terminal failure must not demote an expired result or an invalid
+      // receipt, nor grow a reconciliation-required body invariant breach.
+      this.finishLateResult(epoch, submissionId);
       return;
     }
     if (
