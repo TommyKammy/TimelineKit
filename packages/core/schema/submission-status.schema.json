@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:timelinekit:schema:submission-status:v1",
+  "title": "SubmissionStatus",
+  "description": "Provider result for one logical submission. committed and rejected are terminal for one submissionId; pending, unknown, and expired are not success receipts.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "receipt"],
+      "properties": {
+        "status": { "const": "committed" },
+        "receipt": { "$ref": "#/$defs/receipt" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": { "const": "pending" },
+        "retryAfterMs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "code", "message"],
+      "properties": {
+        "status": { "const": "rejected" },
+        "code": { "$ref": "#/$defs/rejectionCode" },
+        "message": { "type": "string", "minLength": 1, "maxLength": 4096 }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": { "const": "unknown" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": { "const": "expired" }
+      }
+    }
+  ],
+  "$defs": {
+    "rejectionCode": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001F\\u007F]+$"
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "submissionId",
+        "scope",
+        "entryId",
+        "committedAt",
+        "projection"
+      ],
+      "properties": {
+        "submissionId": { "$ref": "urn:timelinekit:schema:entry:v1#/$defs/identifier" },
+        "scope": { "$ref": "urn:timelinekit:schema:entry:v1#/$defs/scope" },
+        "entryId": { "$ref": "urn:timelinekit:schema:entry:v1#/$defs/identifier" },
+        "committedAt": { "$ref": "urn:timelinekit:schema:entry:v1#/$defs/timestamp" },
+        "projection": { "enum": ["ready", "pending"] }
+      }
+    }
+  }
+}

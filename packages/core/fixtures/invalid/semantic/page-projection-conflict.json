@@ -1,0 +1,51 @@
+{
+  "scope": {
+    "tenantId": "tenant_example",
+    "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+  },
+  "viewId": "view_example_semantic",
+  "accessVersion": "access_example_01",
+  "entries": [
+    {
+      "schemaVersion": 1,
+      "id": "evt_semantic_conflict_01",
+      "scope": {
+        "tenantId": "tenant_example",
+        "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+      },
+      "projectionVersion": 1,
+      "family": "activity",
+      "eventType": "record.created",
+      "recordedAt": "2026-11-30T06:00:00.000Z",
+      "audience": "participants",
+      "actor": { "kind": "system", "label": "ホスト" },
+      "summary": "同じIDと同じ版で内容A",
+      "source": { "name": "itsm-host" },
+      "contentState": "visible",
+      "content": { "kind": "activity" }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "evt_semantic_conflict_01",
+      "scope": {
+        "tenantId": "tenant_example",
+        "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+      },
+      "projectionVersion": 1,
+      "family": "activity",
+      "eventType": "record.created",
+      "recordedAt": "2026-11-30T06:00:00.000Z",
+      "audience": "participants",
+      "actor": { "kind": "system", "label": "ホスト" },
+      "summary": "同じIDと同じ版で内容B",
+      "source": { "name": "itsm-host" },
+      "contentState": "visible",
+      "content": { "kind": "activity" }
+    }
+  ],
+  "nextCursor": null,
+  "capabilities": {
+    "commentAudiences": ["participants"],
+    "maxCommentBytes": 16384
+  }
+}

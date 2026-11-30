@@ -1,0 +1,52 @@
+{
+  "scope": {
+    "tenantId": "tenant_example",
+    "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+  },
+  "viewId": "view_example_01",
+  "accessVersion": "access_example_01",
+  "entries": [
+    {
+      "schemaVersion": 1,
+      "id": "evt_example_approval_01",
+      "scope": {
+        "tenantId": "tenant_example",
+        "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+      },
+      "projectionVersion": 2,
+      "family": "activity",
+      "eventType": "approval.decided",
+      "recordedAt": "2026-11-30T03:00:00.000Z",
+      "occurredAt": "2026-11-30T02:59:30.000Z",
+      "audience": "participants",
+      "actor": { "kind": "user", "id": "user_example_c", "label": "承認者C" },
+      "initiatedBy": { "kind": "service", "label": "workflow-runner" },
+      "summary": "承認者Cが承認しました",
+      "source": { "name": "itsm-host", "eventId": "src_approval_01" },
+      "contentState": "visible",
+      "content": { "kind": "activity" }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "evt_example_redacted_01",
+      "scope": {
+        "tenantId": "tenant_example",
+        "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+      },
+      "projectionVersion": 3,
+      "family": "comment",
+      "eventType": "comment.created",
+      "recordedAt": "2026-11-30T04:00:00.000Z",
+      "audience": "internal",
+      "actor": { "kind": "system", "label": "非公開" },
+      "summary": "この活動は現在表示できません",
+      "source": { "name": "itsm-host" },
+      "contentState": "redacted"
+    }
+  ],
+  "nextCursor": null,
+  "capabilities": {
+    "commentAudiences": ["participants", "internal"],
+    "maxCommentBytes": 16384
+  }
+}

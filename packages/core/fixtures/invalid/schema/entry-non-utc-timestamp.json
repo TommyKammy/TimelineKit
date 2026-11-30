@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "evt_invalid_timestamp_offset",
+  "scope": {
+    "tenantId": "tenant_example",
+    "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+  },
+  "projectionVersion": 1,
+  "family": "activity",
+  "eventType": "record.created",
+  "recordedAt": "2026-11-30T10:10:00+09:00",
+  "audience": "participants",
+  "actor": { "kind": "system", "label": "ホスト" },
+  "summary": "UTCのZ形式ではない日時",
+  "source": { "name": "itsm-host" },
+  "contentState": "visible",
+  "content": { "kind": "activity" }
+}

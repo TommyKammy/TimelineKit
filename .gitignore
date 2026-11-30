@@ -1,0 +1,19 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+*.log
+pnpm-debug.log*
+
+# Local tooling / OS
+.DS_Store
+.idea/
+.vscode/
+.env
+.env.*
+!.env.example
+
+# User-owned, unrelated directory that happens to live in this workspace.
+# TimelineKit must never read, write, package, or commit it.
+dsh-flash-workers/

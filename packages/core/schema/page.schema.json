@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:timelinekit:schema:page:v1",
+  "title": "TimelinePage",
+  "description": "One authorized page. Ordering is the host's confirmed registration order (newest first); JSON Schema cannot verify ordering, scope equality between the page and its entries, cursor opacity, or byte limits, so those are semantic checks for T1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "scope",
+    "viewId",
+    "accessVersion",
+    "entries",
+    "nextCursor",
+    "capabilities"
+  ],
+  "properties": {
+    "scope": { "$ref": "urn:timelinekit:schema:entry:v1#/$defs/scope" },
+    "viewId": { "$ref": "urn:timelinekit:schema:entry:v1#/$defs/identifier" },
+    "accessVersion": { "$ref": "urn:timelinekit:schema:entry:v1#/$defs/identifier" },
+    "entries": {
+      "type": "array",
+      "maxItems": 100,
+      "items": { "$ref": "urn:timelinekit:schema:entry:v1" }
+    },
+    "nextCursor": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 8192
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commentAudiences", "maxCommentBytes"],
+      "properties": {
+        "commentAudiences": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 2,
+          "items": { "enum": ["participants", "internal"] }
+        },
+        "maxCommentBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16384
+        }
+      }
+    }
+  }
+}

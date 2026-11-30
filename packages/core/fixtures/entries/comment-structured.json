@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "evt_example_comment_structured_01",
+  "scope": {
+    "tenantId": "tenant_example",
+    "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+  },
+  "projectionVersion": 1,
+  "family": "comment",
+  "eventType": "comment.created",
+  "recordedAt": "2026-11-30T02:10:00.000Z",
+  "audience": "participants",
+  "actor": { "kind": "user", "id": "user_example_b", "label": "利用者B" },
+  "summary": "構造化本文のコメントが追加されました",
+  "source": { "name": "itsm-host", "eventId": "src_comment_structured_01" },
+  "contentState": "visible",
+  "content": {
+    "kind": "comment",
+    "body": {
+      "format": "structured",
+      "codec": "example.blocks",
+      "formatVersion": 1,
+      "data": {
+        "blocks": [
+          { "type": "paragraph", "text": "再現手順を添えます。" },
+          { "type": "list", "items": ["起動", "操作", "停止"] }
+        ]
+      },
+      "plainText": "再現手順を添えます。\n1. 起動\n2. 操作\n3. 停止"
+    }
+  }
+}

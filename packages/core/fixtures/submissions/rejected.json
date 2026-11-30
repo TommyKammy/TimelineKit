@@ -1,0 +1,5 @@
+{
+  "status": "rejected",
+  "code": "BODY_TOO_LARGE",
+  "message": "本文が上限を超えています"
+}

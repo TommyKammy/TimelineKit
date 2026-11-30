@@ -1,0 +1,56 @@
+# 実装・レビュー進捗（管理者記録）
+
+## 運用方針
+
+- 実装担当は DeepSeek V4.1 Flash サブエージェント。管理者は段階計画、差分レビュー、独立検証、ローカルコミットを担当する。
+- G0 → T1 → T2 → T3 → T4 の順に進め、各段階でレビュー・検証後にコミットする。
+- **GitHubへのpush、npmへのpublishは行わない。** リモートは未登録。
+- Git作成者はユーザー指定の Tomoaki Kawada <tomoaki.w.kawada@gmail.com>。設定はこのリポジトリ内のみ。
+- ユーザー所有の無関係なディレクトリはignoreし、変更・追跡しない。
+- 仕様の正本は[設計書 v0.1](</Users/tsinfra/Library/Mobile Documents/com~apple~CloudDocs/ObsidianVault/Dev/TimelineKit/TimelineKit_Design_v0.1_ja.md>)。受入は[追跡表](acceptance-tracking.md)で管理し、試験していないものを合格にしない。
+
+## 段階とゲート
+
+| 段階 | 状態 | コミット | ゲート |
+|---|---|---|---|
+| G0 | 完了・管理者承認 | G0の初回ローカルコミット（履歴参照） | 型・Schema・fixture・6 ADR・依存境界、整合性検査 |
+| T1 | 次段階 | — | pure validator / 表示変換 / Headless閲覧 / 世代・保持上限 / メモリProvider |
+| T2 | 未着手 | — | element / 関数API / ja・en / テーマ / renderer / browser検証 |
+| T3 | 未着手 | — | 投稿状態 / 下書き分離 / 永続SQLiteホスト / 認可・冪等性・障害復旧 |
+| T4 | 未着手 | — | ITSM・第2レコード / tarball consumer / bundle・負荷計測 / 文書 / 全受入 |
+
+## G0 レビュー記録
+
+実装担当: `flash-g0`。独立静的レビュー: `flash-contract-review`。
+
+管理者が最終修正後に `pnpm verify` を再実行し、build / typecheck / 110 tests（8 files） / package export・runtime依存・公開定数freeze検査の成功を確認した。worktreeとstage双方の `git diff --check` も成功。G0は契約整合の承認であり、受入41ケースの合格を意味しない。
+
+修正済みと確認した事項:
+
+- cursor境界は最後に実際に返した行。未返却行・先読み行を飛ばさない。
+- 継続応答ごとに新しい不透明cursorを返す。
+- recordedAtは日時表示用であり、クライアントの並べ替えキーではない。
+- 既存投稿結果は現在の結果閲覧権限を再検証する。
+- wire DTOはclosed契約で未知項目を拒否する。入力を破壊したり、未知項目を削って再保存したりしない。
+- 公開定数は実行時にもfreezeする。
+
+最終修正で反映・差分確認した事項:
+
+1. projectionのsourceと、ホスト内部のsource dedup記録を分離する。伏字後も再配送を重複登録しない。
+2. 永続rejected結果のmessage/codeをDB制約でも必須とする。
+3. 参照ホストは認可済み集合にLIMITを適用する。認可前windowの後段除外をしない。
+4. cursorの文字上限をUTF-8 byte保証と混同しない。空cursorを拒否する。
+5. validator / Controller / ホストの保証範囲を文書で区別する。
+6. renderer/dictionary lookupはown propertyだけ、error/status messageは上限付きとする。
+
+## T1以降のレビュー重点
+
+- ProviderがAbortを無視して解決しても、旧世代の内容・通知が復活しない。
+- refresh/filterの一覧世代と、投稿のsession/access世代を混同しない。
+- cursor循環と空ページ自動追跡を制限し、500件/8MiBでも古い履歴へ進める。
+- pure coreにDOM・通信・暗黙の現在時刻・乱数を入れない。指定日時を扱う純粋処理は許容する。
+- UTF-8上限・深さ・総要素数・禁止キー・非有限数・循環・不正日時を検証する。
+- 投稿応答喪失はunknown。照会・再送で同じsubmissionIdを維持し、確定結果は退行させない。
+- ホスト系の受入をメモリProviderで代替しない。並行要求は実DB接続・worker等で検証する。
+- T2着手前にfrontend関連skillを読み、実ブラウザで検証する。別のDSHサーバーを起動して現在のGUIを置き換えない。
+- T4で tarball / consumer / minified+gzip+Brotli / 主要3ブラウザ / 破棄・負荷を測定し、未検証範囲を明示する。

@@ -1,0 +1,13 @@
+{
+  "status": "committed",
+  "receipt": {
+    "submissionId": "submission_example_02",
+    "scope": {
+      "tenantId": "tenant_example",
+      "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+    },
+    "entryId": "evt_example_comment_04",
+    "committedAt": "2026-11-30T05:10:00.000Z",
+    "projection": "pending"
+  }
+}

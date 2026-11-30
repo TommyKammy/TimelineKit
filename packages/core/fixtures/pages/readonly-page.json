@@ -1,0 +1,39 @@
+{
+  "scope": {
+    "tenantId": "tenant_example",
+    "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+  },
+  "viewId": "view_example_readonly",
+  "accessVersion": "access_example_01",
+  "entries": [
+    {
+      "schemaVersion": 1,
+      "id": "evt_example_automation_01",
+      "scope": {
+        "tenantId": "tenant_example",
+        "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+      },
+      "projectionVersion": 1,
+      "family": "activity",
+      "eventType": "automation.failed",
+      "recordedAt": "2026-11-30T03:10:00.000Z",
+      "audience": "internal",
+      "actor": { "kind": "service", "label": "automation-worker" },
+      "summary": "自動処理に失敗し、担当者確認が必要です",
+      "source": { "name": "itsm-host", "eventId": "src_automation_01" },
+      "contentState": "visible",
+      "content": {
+        "kind": "activity",
+        "body": {
+          "format": "plain",
+          "text": "外部連携がタイムアウトしました。担当者が結果を確認してください。"
+        }
+      }
+    }
+  ],
+  "nextCursor": null,
+  "capabilities": {
+    "commentAudiences": [],
+    "maxCommentBytes": 0
+  }
+}

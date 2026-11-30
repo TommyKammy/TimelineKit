@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "evt_invalid_family_mismatch",
+  "scope": {
+    "tenantId": "tenant_example",
+    "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+  },
+  "projectionVersion": 1,
+  "family": "comment",
+  "eventType": "comment.created",
+  "recordedAt": "2026-11-30T06:00:00.000Z",
+  "audience": "participants",
+  "actor": { "kind": "user", "label": "担当者A" },
+  "summary": "familyとcontent.kindが不一致",
+  "source": { "name": "itsm-host" },
+  "contentState": "visible",
+  "content": {
+    "kind": "change",
+    "changes": [
+      {
+        "fieldId": "status",
+        "label": "状態",
+        "before": { "state": "absent" },
+        "after": { "state": "value", "value": "解決済み" }
+      }
+    ]
+  }
+}

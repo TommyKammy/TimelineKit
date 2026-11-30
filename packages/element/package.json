@@ -1,0 +1,27 @@
+{
+  "name": "@timelinekit/element",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TimelineKit Web Component and functional embedding API (G0 boundary types only)",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@timelinekit/core": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "rm -rf dist"
+  }
+}

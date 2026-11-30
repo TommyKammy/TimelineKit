@@ -1,0 +1,12 @@
+{
+  "status": "committed",
+  "receipt": {
+    "submissionId": "submission_example_invalid",
+    "scope": {
+      "tenantId": "tenant_example",
+      "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+    },
+    "entryId": "evt_example_comment_invalid",
+    "committedAt": "2026-11-30T05:00:00.000Z"
+  }
+}

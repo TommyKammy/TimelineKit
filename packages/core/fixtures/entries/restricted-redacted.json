@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "evt_example_redacted_01",
+  "scope": {
+    "tenantId": "tenant_example",
+    "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+  },
+  "projectionVersion": 3,
+  "family": "comment",
+  "eventType": "comment.created",
+  "recordedAt": "2026-11-30T04:00:00.000Z",
+  "audience": "internal",
+  "actor": { "kind": "system", "label": "非公開" },
+  "summary": "この活動は現在表示できません",
+  "source": { "name": "itsm-host" },
+  "contentState": "redacted"
+}

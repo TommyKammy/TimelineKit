@@ -1,0 +1,68 @@
+{
+  "scope": {
+    "tenantId": "tenant_example",
+    "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+  },
+  "viewId": "view_example_01",
+  "accessVersion": "access_example_01",
+  "entries": [
+    {
+      "schemaVersion": 1,
+      "id": "evt_example_comment_01",
+      "scope": {
+        "tenantId": "tenant_example",
+        "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+      },
+      "projectionVersion": 1,
+      "family": "comment",
+      "eventType": "comment.created",
+      "recordedAt": "2026-11-30T02:00:00.000Z",
+      "audience": "participants",
+      "actor": { "kind": "user", "id": "user_example_b", "label": "利用者B" },
+      "summary": "関係者向けコメントが追加されました",
+      "source": { "name": "itsm-host", "eventId": "src_comment_01" },
+      "contentState": "visible",
+      "content": {
+        "kind": "comment",
+        "body": {
+          "format": "plain",
+          "text": "画面が固まります。再起動後も同じです。"
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "evt_example_01",
+      "scope": {
+        "tenantId": "tenant_example",
+        "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+      },
+      "projectionVersion": 1,
+      "family": "change",
+      "eventType": "record.fieldsChanged",
+      "recordedAt": "2026-11-30T01:10:00.000Z",
+      "occurredAt": "2026-11-30T01:09:58.000Z",
+      "audience": "participants",
+      "actor": { "kind": "user", "id": "user_example", "label": "担当者A" },
+      "summary": "状態が対応中から解決済みに変更されました",
+      "source": { "name": "itsm-host" },
+      "contentState": "visible",
+      "content": {
+        "kind": "change",
+        "changes": [
+          {
+            "fieldId": "status",
+            "label": "状態",
+            "before": { "state": "value", "value": "対応中" },
+            "after": { "state": "value", "value": "解決済み" }
+          }
+        ]
+      }
+    }
+  ],
+  "nextCursor": "cursor_example_01",
+  "capabilities": {
+    "commentAudiences": ["participants", "internal"],
+    "maxCommentBytes": 16384
+  }
+}

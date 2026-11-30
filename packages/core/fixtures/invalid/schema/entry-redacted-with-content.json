@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "evt_invalid_redacted_with_content",
+  "scope": {
+    "tenantId": "tenant_example",
+    "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+  },
+  "projectionVersion": 1,
+  "family": "comment",
+  "eventType": "comment.created",
+  "recordedAt": "2026-11-30T06:00:00.000Z",
+  "audience": "internal",
+  "actor": { "kind": "system", "label": "非公開" },
+  "summary": "伏字行に本文が残っている",
+  "source": { "name": "itsm-host" },
+  "contentState": "redacted",
+  "content": {
+    "kind": "comment",
+    "body": { "format": "plain", "text": "漏れてはならない本文" }
+  }
+}

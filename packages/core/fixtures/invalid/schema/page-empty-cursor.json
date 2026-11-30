@@ -1,0 +1,14 @@
+{
+  "scope": {
+    "tenantId": "tenant_example",
+    "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+  },
+  "viewId": "view_example_invalid",
+  "accessVersion": "access_example_01",
+  "entries": [],
+  "nextCursor": "",
+  "capabilities": {
+    "commentAudiences": [],
+    "maxCommentBytes": 0
+  }
+}

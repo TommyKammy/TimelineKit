@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "evt_invalid_unsafe_key",
+  "scope": {
+    "tenantId": "tenant_example",
+    "subject": { "type": "incident", "id": "INC-EXAMPLE-001" }
+  },
+  "projectionVersion": 1,
+  "family": "comment",
+  "eventType": "comment.created",
+  "recordedAt": "2026-11-30T06:00:00.000Z",
+  "audience": "participants",
+  "actor": { "kind": "user", "label": "担当者A" },
+  "summary": "安全でないキーを含む構造化本文",
+  "source": { "name": "itsm-host" },
+  "contentState": "visible",
+  "content": {
+    "kind": "comment",
+    "body": {
+      "format": "structured",
+      "codec": "example.blocks",
+      "formatVersion": 1,
+      "data": {
+        "__proto__": { "polluted": true }
+      },
+      "plainText": "安全でないキー"
+    }
+  }
+}

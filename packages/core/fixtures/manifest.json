@@ -1,0 +1,305 @@
+{
+  "fixturesVersion": 1,
+  "description": "Synthetic G0 fixtures. 'schema' is checked now with Ajv 2020-12; 'semantics' records the T1 validator contract. 't1Codes' must be members of VALIDATION_ISSUE_CODES. 'dedupe' means the page is schema-valid and exact same-ID/same-version duplicates are merged rather than rejected.",
+  "fixtures": [
+    {
+      "path": "entries/activity-approval.json",
+      "kind": "entry",
+      "note": "Activity with initiatedBy; no body.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "entries/activity-automation-failed.json",
+      "kind": "entry",
+      "note": "Service actor, internal audience, plain activity body.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "entries/activity-unknown-type.json",
+      "kind": "entry",
+      "note": "Known family and schema, unknown eventType; must display from summary.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "entries/change-status.json",
+      "kind": "entry",
+      "note": "Design v0.1 section 5.4 example.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "entries/comment-internal.json",
+      "kind": "entry",
+      "note": "Internal note projection.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "entries/comment-participants.json",
+      "kind": "entry",
+      "note": "Participant-visible plain comment.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "entries/comment-structured.json",
+      "kind": "entry",
+      "note": "Structured body accepted for display; standard display uses plainText.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "entries/restricted-deleted.json",
+      "kind": "entry",
+      "note": "Deleted row with existence disclosed and no content.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "entries/restricted-redacted.json",
+      "kind": "entry",
+      "note": "Redacted row with sanitized actor/summary and no content.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "pages/first-page.json",
+      "kind": "page",
+      "note": "Two entries, opaque next cursor, both comment audiences.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "pages/last-page.json",
+      "kind": "page",
+      "note": "Terminal page (nextCursor null) including a redacted row.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "pages/readonly-page.json",
+      "kind": "page",
+      "note": "No comment capability (empty commentAudiences, maxCommentBytes 0).",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "submissions/committed.json",
+      "kind": "submission-status",
+      "note": "Committed with ready projection.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "submissions/committed-projection-pending.json",
+      "kind": "submission-status",
+      "note": "Committed while the list projection is still pending.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "submissions/expired.json",
+      "kind": "submission-status",
+      "note": "Retry window passed; host reconciliation required.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "submissions/pending.json",
+      "kind": "submission-status",
+      "note": "Host processing with retryAfterMs.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "submissions/rejected.json",
+      "kind": "submission-status",
+      "note": "Terminal rejection with host code/message.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "submissions/unknown.json",
+      "kind": "submission-status",
+      "note": "Result currently unknown; same-ID query/retry is allowed.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "invalid/schema/entry-bad-actor-kind.json",
+      "kind": "entry",
+      "note": "actor.kind outside the enum.",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "invalid/schema/entry-control-char-id.json",
+      "kind": "entry",
+      "note": "Control character in id.",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "invalid/schema/entry-empty-changes.json",
+      "kind": "entry",
+      "note": "Change entry with zero changes (minItems 1).",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "invalid/schema/entry-extra-property.json",
+      "kind": "entry",
+      "note": "Unknown top-level property must be rejected, not silently dropped.",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "invalid/schema/entry-family-content-mismatch.json",
+      "kind": "entry",
+      "note": "family=comment with content.kind=change.",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "invalid/schema/entry-missing-actor.json",
+      "kind": "entry",
+      "note": "Required actor missing.",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "invalid/schema/entry-non-utc-timestamp.json",
+      "kind": "entry",
+      "note": "Offset timestamp instead of canonical UTC Z form.",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "invalid/schema/entry-redacted-with-content.json",
+      "kind": "entry",
+      "note": "Restricted row carrying a body.",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "invalid/schema/entry-unsafe-data-key.json",
+      "kind": "entry",
+      "note": "__proto__ key inside structured data.",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "invalid/schema/entry-unknown-schema-version.json",
+      "kind": "entry",
+      "note": "schemaVersion 2 must be rejected rather than partially interpreted.",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "invalid/schema/page-empty-cursor.json",
+      "kind": "page",
+      "note": "Empty nextCursor string; the cursor, when present, must be non-empty.",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "invalid/schema/page-invalid-cursor-type.json",
+      "kind": "page",
+      "note": "Numeric nextCursor.",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "invalid/schema/submission-committed-missing-receipt-field.json",
+      "kind": "submission-status",
+      "note": "Committed receipt missing projection.",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "invalid/semantic/page-duplicate-same-version.json",
+      "kind": "page",
+      "note": "Exact duplicate must be deduplicated, not rejected.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "dedupe"
+      }
+    },
+    {
+      "path": "invalid/semantic/page-entry-scope-mismatch.json",
+      "kind": "page",
+      "note": "Entry scope differs from page scope.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "reject",
+        "t1Codes": [
+          "SCOPE_MISMATCH"
+        ]
+      }
+    },
+    {
+      "path": "invalid/semantic/page-projection-conflict.json",
+      "kind": "page",
+      "note": "Same entry ID and projectionVersion with different content.",
+      "expect": {
+        "schema": "valid",
+        "semantics": "reject",
+        "t1Codes": [
+          "PROJECTION_CONFLICT"
+        ]
+      }
+    }
+  ]
+}
