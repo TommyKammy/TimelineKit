@@ -19,19 +19,19 @@ TimelineKit v0.1 候補の配布物を、**公開前のローカル tarball** �
 
 ### tarball に含まれるもの
 
-`pnpm pack` の結果は次のとおりです（2026-11-30、外部レビュー修正後 source `02d505b`）。
+`pnpm pack` の結果は次のとおりです（2026-11-30、第2回レビュー修正 runtime `0701fcd` と同一の固定入力。Node 26.13.0 / 24.22.2 の両consumer実行で確認）。
 
 | パッケージ | tarball | 主な内容 | `src` / test / fixture / secret |
 |---|---|---|---|
-| `@timelinekit/core` | `timelinekit-core-0.0.0.tgz`（63,526 B） | `dist/**`、`schema/**`、`package.json` | 含まれない |
-| `@timelinekit/element` | `timelinekit-element-0.0.0.tgz`（66,725 B） | `dist/**`、`package.json` | 含まれない |
+| `@timelinekit/core` | `timelinekit-core-0.0.0.tgz`（67,004 B） | `dist/**`、`schema/**`、`package.json` | 含まれない |
+| `@timelinekit/element` | `timelinekit-element-0.0.0.tgz`（70,826 B） | `dist/**`、`package.json` | 含まれない |
 
 2026-11-30 の `pnpm verify:consumers` 再実行時の tarball SHA-256:
 
-- core: `402c59208264df0cd95397dfbb16e8664a88d73cc74c1a60fb4e516afaa5397d`
-- element: `850494f472c711528ff399a86c393d3574ea24052a0bc7cc8135a6440e9575ae`
+- core: `4e4cd0fd522524e6dd7b1d899432c9b4fbf7d8c192290a49c9ae8ca9616f427c`
+- element: `3c38f7ec5d9fbebf9b45bbcfbcef8b77d7addb1a0ca54b586df198ff44a0f13b`
 
-tarball は pack のたびに再生成されるため、これらの digest は同一 source / 同一 pnpm 条件でのその run の記録であり、将来の pack を同一視するものではありません。Node での consumer 実行と実 Chromium 確認は v26.13.0 / Chromium 159.0.8154.6 のみです。
+tarball は pack のたびに再生成されるため、これらの digest は同一 source / 同一 pnpm 条件でのその run の記録であり、将来の pack を同一視するものではありません。Node consumerと実Chromium確認はNode v26.13.0 / v24.22.2の両方で成功しました。browser engineはChromium 159.0.8154.6のみです。
 
 - `dist` には `.js`、`.d.ts`、`.js.map`、`.d.ts.map` が含まれます。source map は `sourcesContent` を持たず、元ソース本文を同梱しません。
 - `files` は core が `["dist", "schema"]`、element が `["dist"]` です。
@@ -55,7 +55,7 @@ pnpm verify:consumers
 3. `pnpm install --ignore-scripts --offline` で空 consumer に導入する。registry へは問い合わせない。
 4. consumer 内の実解決先が tarball 展開先であり、workspace の `packages/*/src` ではないことを確認する。
 5. root の TypeScript devtool で consumer を型検査し、Node で core の validator / 表示変換と controller の list / submit / status lookup / terminal を DOM なしで実行する。
-6. Vite で browser consumer を bundle し、実 Chromium で通常 import の無副作用、`/define` の明示登録、`ja`、`createTimeline`、標準 composer、`<timeline-kit>` の表示を確認する。
+6. Vite で browser consumer を bundle し、実 Chromium で通常 import の無副作用、`/define` の明示登録、`ja`、`createTimeline`、標準 composer、`<timeline-kit>`の表示と実posting handleのfreeze / 5操作 / receiver / 接続寿命 / refresh通知を確認する。公開d.tsのreadonly / nullable / 限定操作型も検証する。
 7. 一時ディレクトリ、HTTP server（port 0）、Chromium を終了・削除する。
 
 ### 手動で同じ構成を作る場合
@@ -158,13 +158,13 @@ pnpm measure:bundles   # build 後に docs/measurements/bundle.json と bundle.m
 pnpm verify:bundles    # 再ビルドして記録済みのサイズ・SHA-256 と一致するか検査
 ```
 
-同じ Vite / Rolldown / Oxc 条件、ESM、`target: es2022`、source map なしで、実 runtime を使う 3 fixture を測定します（2026-11-30、source `02d505b`）。
+同じ Vite / Rolldown / Oxc 条件、ESM、`target: es2022`、source map なしで、実 runtime を使う 3 fixture を測定します（2026-11-30、第2回修正runtime `0701fcd`）。
 
 | Fixture | 実際に使う API | 実測 combined gzip | 予算 |
 |---|---|---:|---:|
 | A pure core | `validateTimelineEntry`、`toEntryDisplayView`、`createTextPreview` | 6,057 B | 10 KiB |
-| B core + controller | A + `createTimelineController` の list / submit / status lookup | 14,904 B | 20 KiB |
-| C element + composer | `createTimeline`、`/define`、標準 CSS、`ja`、plain composer | 33,272 B | 45 KiB |
+| B core + controller | A + `createTimelineController` の list / submit / status lookup | 15,494 B | 20 KiB |
+| C element + composer | `createTimeline`、`/define`、標準 CSS、`ja`、plain composer | 34,255 B | 45 KiB |
 
 - B / C は累積です。C には element が内部で使う core / controller / CSS も含みます。
 - 予算比較は、各 fixture の全 JS / CSS artifact を連結して 1 回 gzip した値で行います。別々の gzip 値の足し算ではありません。
@@ -187,13 +187,13 @@ pnpm verify:bundles    # 再ビルドして記録済みのサイズ・SHA-256 �
 | `pnpm measure:performance` | 実 browser の性能ベースライン（時間が長い） | 長 |
 | `pnpm verify:t4` | `verify` + `verify:consumers` + `verify:bundles` + `verify:integration` | 長 |
 
-性能測定は実行時間が長いため `verify:t4` の既定には含めません。性能の再現は `pnpm measure:performance` を個別に実行します。2026-11-30T10:15:23.670Z の実測は [performance baseline](measurements/performance-baseline.md) に記録されています（source `02d505b`（性能測定時点で clean）/ source runtime / single machine / Chromium、P95 や FPS の保証ではない）。統合と性能の数値は canonical 記録を正とし、このガイドでは未確認の数値を記載しません。
+性能測定は実行時間が長いため `verify:t4` の既定には含めません。性能の再現は `pnpm measure:performance` を個別に実行します。実行日時・source / dirty状態・各assertion・cleanupは[performance baseline](measurements/performance-baseline.md)とraw JSONに記録します（source runtime / single machine / Chromium、P95やFPSの保証ではない）。統合と性能の数値は canonical 記録を正とし、このガイドでは未確認の数値を記載しません。
 
 ## 5. 検証の境界
 
 - P03 の実ブラウザ確認は **Chromium 159.0.8154.6**（Playwright 1.65.1）です。T2 / T3 の既存 suite は Chromium / Firefox / WebKit で実行済みですが、T4 の consumer 検証は Chromium のみです。
 - Playwright の WebKit 27.2 は Safari 製品版そのものではありません。Safari 実機の未検証範囲は [compatibility.md](compatibility.md) に記録しています。
-- Node の検証は **v26.13.0** です（tarball consumer・browser runner はこの version のみ）。`engines.node` は `>=24.0.0` で、Vitest 全 512 tests / 36 files は v24.22.2 でも成功しましたが、25.x・24 の全 patch・Windows / Linux は未検証です。レビュー環境 24.22.3 の完全再実行ではありません。
+- Node **v26.13.0 / v24.22.2**のそれぞれでverify（572 tests / 41 files）・tarball consumer・3engine UI・integrationを再実行しました。`engines.node >=24.0.0`の全patch、25.x、Windows / Linuxは未検証で、24.22.3の完全再実行ではありません。
 - SSR の保証範囲は `core` / `controller` のみです。element のサーバー描画は対象外です。
 - consumer 検証は「公開 entry だけで動く」ことの確認であり、導入先の本番認証・認可・可用性・保持期限を保証しません。
 - 統合 app と性能測定の結果は、それぞれの担当の記録を参照してください。受入表の未検証項目をこのガイドで合格にしません。

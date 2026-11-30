@@ -13,12 +13,12 @@ TimelineKit はホストアプリへ埋め込む部品であり、標準の表�
 ## 決定
 
 1. `@timelinekit/element` はブラウザ専用エントリとし、Node での import 保証は core と controller に限定する。通常 import でカスタム要素を自動登録せず、`@timelinekit/element/define` の副作用を明示する（T2 で追加）。
-2. 関数 API `createTimeline(container, options)` と Custom Element `<timeline-kit>` は同じ Provider 契約と Controller を使う。`configure()` は必須設定が揃うまで取得を開始せず、接続済みなら一度だけ初回取得を始める。初期設定後の scope / viewer 変更は `setContext()` を使う。
+2. 関数 API `createTimeline(container, options)` と Custom Element `<timeline-kit>` は同じ Provider 契約と Controller を使う。`configure()` は必須設定が揃うまで取得を開始せず、接続済みなら一度だけ同期に初回取得を始める。接続済み CE の必須 property 個別設定は、設定完了後の microtask で一度だけ開始し、同一同期 block の静的 option を取り込む。保留開始は接続世代が所有し、切断・永久 destroy で取り消す。初期設定後の scope / viewer 変更は `setContext()` を使う。
 3. scope、Provider、本文、credentials、renderer、`createSubmissionId` は JSON 文字列属性にしない。型付き property または `configure()` から渡す。属性は theme、locale、time-zone、readonly 等の単純な表示設定に限定する。
 4. 標準表示は plain text を text node / `textContent` で描画する。`summary`、`actor.label`、field label、エラー message も同様に非信頼テキストとして扱い、HTML として解釈しない。リンクの自動変換、外部画像の自動読込、`eval`、`new Function`、JSON からの module import を行わない。
 5. `EntryRenderer` は `eventType` ごとにホストがコードで登録する信頼済み拡張である。sandbox ではない。受け取るのは認可済み Entry だけで、認証トークンや DB 接続を context に渡さない。renderer の例外はその行の安全な汎用表示へフォールバックし、他の行や composer を停止させない。`EntryRendererRegistry` の lookup は own-property のみとし、prototype chain のキー（`constructor`、`__proto__` 等）を renderer として解決しない。
 6. `projectionVersion` が変わった行は、古い renderer を `destroy()` して再マウントする。複雑な差分更新 API は必要になるまで追加しない。
-7. slots は `header-extra`、`empty-state`、`composer` の 3 つ。カスタム composer も送信は Controller を通し、第 8 章の下書き・結果不明契約を満たす。標準の status とエラーを拡張 UI で見えなくしない。
+7. slots は `header-extra`、`empty-state`、`composer` の 3 つ。カスタム composer も送信は Controller を通し、第 8 章の下書き・結果不明契約を満たす。CE には `submissionController: TimelineSubmissionHandle | null` を公開し、凍結 wrapper の `getState` / `subscribe` / `submit` / `resolveSubmission` / `retrySubmission` だけを委譲する。同一接続の context 更新には追従し、再接続には追従しない。完全な Controller を CE から公開せず、関数 API の `.controller` は維持する。標準の status とエラーを拡張 UI で見えなくしない。
 8. parts は `root`、`header`、`status`、`list`、`entry`、`comment`、`activity`、`composer`、`submit-button`、`pagination`。内部 DOM の全階層は公開しない。
 9. CSS 変数は `--timeline-background`、`--timeline-text`、`--timeline-muted`、`--timeline-border`、`--timeline-accent`、`--timeline-internal-background`、`--timeline-font-family`、`--timeline-radius`。フォントはシステムフォントを既定とし、外部 CDN を自動取得しない。
 10. DOM イベントは `timeline-ready`、`timeline-state-change`、`timeline-entry-open`、`timeline-draft-state`、`timeline-error`。detail は scope の識別、entryId、操作状態、診断コード等の必要最小限に限定し、本文、変更値、下書き、秘密、raw error を載せない。

@@ -22,11 +22,11 @@ TimelineKit G0 で固定し、T1 で閲覧 SDK、T2 で埋め込み UI、T3 で 
 ```text
 element  ->  core/controller  ->  core
                 |                  ^
-                +------------------+  (型のみ)
+                +------------------+  (型・純粋runtime)
 ```
 
 - `core`（`src/controller` 以外）は相対 import だけを使い、controller・element・DOM・fetch・DB・実時刻・乱数へ依存しません。`tsconfig.pure.json` と `test/dependencies.test.ts` で検査します。
-- `core/controller` は `core` の型だけを参照し、element を import しません。
+- `core/controller` は pure core の型と純粋な runtime 関数・定数（validator、canonical JSON・freeze・UTF-8計数、`LIMITS` 等）を使用し、element を import しません。pure core は Controller を参照しません。
 - `element` は `@timelinekit/core` と `@timelinekit/core/controller` だけを参照します。
 - 外部ランタイム依存は 0。`@timelinekit/core` への workspace 依存だけを許します。
 
@@ -207,10 +207,20 @@ T3 で `submit` / `resolveSubmission` / `retrySubmission` を実装しました�
 - `createTimeline(container, options)` は native `div` に open shadow root を作り、共有 view を mount します。`customElements` の登録・upgrade を必要とせず、戻り値は `{ controller, element, destroy() }` です。`element` は mount した `div` です。
 - `createTimeline` は接続後に初回 `refresh()` を 1 回だけ行います。`destroy()` は冪等で mount node を除去します。
 - `<timeline-kit>` は property で `provider`、`context`、`createSubmissionId`、`filter`、`pageSize`、`retentionLimit`、`maxRetainedBytes`、`renderers`、`dictionary`、`onOpenEntry`、`onSubmissionDetached`、`submissionScheduler`、`submissionPollIntervalMs`、`locale`、`timeZone`、`theme`、`readonly` を受け取ります。`configure(config)` は同じ形で、接続後の初回 1 回だけ取得を開始します。開始後の `configure()` はエラーとし、scope / viewer 変更は `setContext()` を使います。
+- 接続済みの未開始 CE へ `provider` / `context` / `createSubmissionId` を個別設定した場合、3 必須設定が揃うと microtask で一度だけ開始します。同一同期処理内の `pageSize` / `renderers` 等も初回取得へ取り込みます。接続前設定・upgrade・`configure()` の同期開始は維持します。未完了設定・切断・永久 destroy では保留開始を破棄し、古い microtask は新接続を開始しません。無効設定は従来の設定不足 shell で扱います。
 - 属性は `theme`（`light` / `dark` / `auto`）、`locale`、`time-zone`、`readonly` だけです。表示属性・dictionary・renderers の変更は再描画のみで provider を再呼び出ししません。required 設定がないときは取得を始めず、status に設定不足を表示します。
 - upgrade 前に設定された property は upgrade 時に引き継ぎます。`connectedCallback` で接続世代を作り、不要な取得をしません。切断時は controller・購読・renderer・DOM イベントを止め、再接続は新しい接続世代として初回取得を 1 回行います。
 - 初回取得後の `provider` / `createSubmissionId` / `pageSize` / `retentionLimit` / `maxRetainedBytes` / `onSubmissionDetached` の property 変更は error にします（再マウントが必要）。`context` と `filter` の property 代入は `setContext()` / `setFilter()` と同様に新しい取得を開始します。
 - `destroy()` は冪等で、以降の DOM イベント・描画・遅着応答を止めます。`timeline-ready` の listener が同期に refresh / setContext / destroy した場合、開始側は追加の初回取得を行いません。
+- 切断時は CE が旧接続の参照を先に切り離してから旧 Controller を破棄します。同期 `onSubmissionDetached` callback 内でも切断済みとして扱い、そこで設定して再 append した場合は新接続が一度だけ開始します。旧 cleanup は新接続の Controller・DOM を消しません。
+
+#### CE の投稿用限定ハンドル
+
+- `readonly submissionController: TimelineSubmissionHandle | null` は、その接続の Controller へ `getState` / `subscribe` / `submit` / `resolveSubmission` / `retrySubmission` の 5 操作だけを委譲する凍結 wrapper です。実 Controller の型castではなく、detachして取り出したメソッドも動きます。`destroy` / `setContext` / `refresh` 等の責務は CE に残します。認可や機密隔離の sandbox ではありません。
+- 未接続・設定不足・開始前・開始失敗・切断後・永久 destroy 後は `null` です。接続内の同一 Controller では wrapper の identity が安定します。同一接続内の scope / viewer 変更では同じ handle が最新 context を読み、最新 context に投稿します。**viewer に固定した権限トークンではありません。**
+- 再接続は新しい Controller / handle になります。以前の接続から保持した handle は旧 destroyed Controller のままで、新接続へ追従しません。旧 handle の投稿・照会・再送は ID 採番 / I/O を行いません。外部が保存した古い state snapshot や独自 composer の draft まで消去する保証はありません。
+- `composer` slot のホスト UI はこの handle で標準と同じ投稿状態機械へ接続できます。購読した `context` / `generations` の境界でホスト自身の draft を破棄し、現在の capabilities と未解決状態から操作可能性を判断してください。handle の存在だけでは初回 capabilities の取得完了も認可も意味しません。本文を DOM イベント detail へ載せません。
+- 関数 API の `TimelineInstance.controller` は従来の完全な Controller のままです。`TimelineKitElement` の required readonly member 追加により、外部の構造的 mock / 独自実装には更新が必要になる場合があります。
 
 ### 6.2 標準表示
 
@@ -240,7 +250,7 @@ T3 で `submit` / `resolveSubmission` / `retrySubmission` を実装しました�
 
 ### 6.5 DOM イベント
 
-- `timeline-ready` は接続・設定完了後に接続世代ごとに 1 回、`timeline-state-change` / `timeline-error` / `timeline-entry-open` は必要な状態変化で発火します。`bubbles: true`、`composed: true`。`timeline-ready` は接続時に同期発火するため、Custom Element では append 前に listener を付けてください。関数 API では container / document 側で先に listener を付けます。
+- `timeline-ready` は接続・設定完了後に接続世代ごとに 1 回、`timeline-state-change` / `timeline-error` / `timeline-entry-open` は必要な状態変化で発火します。`bubbles: true`、`composed: true`。`timeline-ready` は開始処理中に同期発火します（個別 property の自動開始では microtask 内）。Custom Element では append 前に listener を付けてください。関数 API では container / document 側で先に listener を付けます。
 - detail は `timeline-ready` / `timeline-entry-open` が scope と entryId、`timeline-state-change` が scope・load phase・submission phase、`timeline-error` が scope・code・任意の diagnosticId だけです。本文・変更値・下書き・raw error を含めません。
 - `timeline-draft-state` は T3 の標準 composer で発火します。detail は `{scope, audience, hasDraft, frozen, phase}` のみで、本文・receipt・raw error を含みません。ホストの状態変更 listener が同期に access 無効化・context 変更・destroy した場合、旧状態の error を後から発火しません。
 

@@ -2,14 +2,14 @@
 
 この文書は、リポジトリで**実際に検証した engine と範囲**を記録します。検証していない engine を「対応済み」と表現しません。数値や engine version は実行時点のもので、将来の patch を保証するものではありません。
 
-本表の T4 配布・統合・性能の再検証は source `02d505b102ae5a19eed3c3f43d82ab35f8914b0c`（2026-11-30。性能測定時点の source は clean）を基準にしています。T4 時点の `d105b3d` の記録は履歴であり、現行 source の成功を意味しません。
+現行runtimeは第2回修正の `0701fcd07b314ffe3554900aa930467458c23712` です。Node 26.13.0 / 24.22.2の両方でverify（572 tests / 41 files）、tarball consumer、browser（319 passed / 2 skipped）、integration（73 passed / 2 skipped）を直列再実行しました。新規レビュー72 browser casesはskip / flaky 0です。T4初期`d105b3d`・第1回`02d505b`は履歴であり、計測ごとのsource / dirty状態はcanonical reportを正とします。
 
 ## 1. 検証済みの実行環境
 
 | 環境 | 検証した version | 検証内容 | 状態 |
 |---|---|---|---|
-| Node.js | **v26.13.0**（macOS arm64） | core / controller の tarball consumer 型検査・実行、DOM なし | 検証済み |
-| Node.js | **v24.22.2**（macOS arm64） | Vitest 全 512 tests / 36 files（unit / native SQLite / HTTP-child 回帰）。tarball consumer・browser runner は未実行 | 一部検証 |
+| Node.js | **v26.13.0**（macOS arm64） | verify 572 / 41、tarball型 / Node / Chromium、UI 319 passed / 2 skipped、integration 73 passed / 2 skipped | 検証済み |
+| Node.js | **v24.22.2**（macOS arm64） | 同じ全体gateを直列再実行（unit / native SQLite / HTTP-child / tarball / 3engine） | 検証済み |
 | pnpm | **10.34.9** | `pnpm pack`、`pnpm install --ignore-scripts --offline`、workspace 検証 | 検証済み |
 | TypeScript | **7.0.2** | consumer の `tsc --noEmit`、NodeNext 解決、`.d.ts` 読み込み | 検証済み |
 | Vite | **8.4.0**（Rolldown 1.3.4、minify `oxc`） | P02 の bundle 測定、P03 の browser bundle | 検証済み |
@@ -22,7 +22,7 @@ P03 の実行結果は `Chromium 159.0.8154.6`、page error 0、console error 0�
 
 ### 宣言しているが未検証の範囲
 
-- `engines.node` は `>=24.0.0` です。全体を検証したのは Node v26.13.0 で、Node v24.22.2 は Vitest 全 512 tests / 36 files（unit / native SQLite / HTTP-child）だけを再実行しました。tarball consumer と browser runner は v26.13.0 のみです。
+- `engines.node` は `>=24.0.0` です。全体gateを実行したのはNode v26.13.0 / v24.22.2です。他versionの成功は推定しません。
 - レビュー環境は Node 24.22.3 ですが、当方の Node 24 再実行は v24.22.2 で、24.22.3 の完全再実行ではありません。Node 25.x と 24 の全 patch も未検証です。
 - Firefox / WebKit は T2 / T3 browser suite と T4 統合 suite で確認した version です。T4 の tarball consumer は Chromium のみで再実行しました。
 - **Playwright の WebKit 27.2 は Safari 製品版と同一ではありません。** macOS / iOS の Safari 実機、Safari Technology Preview、モバイル browser は未検証です。
@@ -62,7 +62,8 @@ SSR で保証するのは **`core` と `controller` だけ**です。これら�
 - `container-type: inline-size` と container query
 - `oklch()` 色関数
 - `forced-colors`、`prefers-reduced-motion`
-- native `<textarea>`、`<button>`、`<input type="radio">`
+- native `<textarea>`、`<button>`、`<input type="radio">`、`<select>`
+- `queueMicrotask`（CE個別property設定の開始を同一同期block後にまとめる）
 
 正確な最低 version は engine ごとに検証していません。P02 の bundle は `target: "es2022"` で、それより古い構文への transpile は行いません。したがって「es2022 と上記 CSS 機能を持つ現行 browser」が実用上の前提で、**検証済みなのは上表の version だけ**です。
 
@@ -73,6 +74,8 @@ SSR で保証するのは **`core` と `controller` だけ**です。これら�
 - 公開 entry の削除・改名・意味変更は破壊的変更です。追加は互換性判断の対象です。v0.x でも破壊的変更には migration note と fixture 更新を付けます。
 - 参照 host の accessVersion は permission mask を束縛する `av3_` 形式です。全 ACL 失効は deny tombstone（全 permission 0）で revision を単調化し、旧 `av2_` cursor は `VIEW_CHANGED` となるため初回再取得が必要です。
 - 継続 cursor は初回発行から 15 分の期限を継承し、継続発行で延長しません。旧版で既に延長された保存期限は初回時刻を復元できないため、その期限のまま維持され、追加延長はされません。
+- 第2回レビューの CE 追加契約は `readonly submissionController: TimelineSubmissionHandle | null` です。既存メソッドの削除・改名はありませんが、`TimelineKitElement` を構造的に実装する外部 mock / adapter は required member の追加が必要になる場合があります。未開始 / 切断中は `null`、同一接続内では最新 context に追従し、再接続後は新 handle を取得します。関数 API の `.controller` は縮小しません。
+- 接続済み CE の個別 required property 設定は、3 設定が揃った後の microtask で自動開始します。開始前に静的 option を追加するホストは、required property と同一同期 block にまとめるか `configure()` を使ってください。`await` を挟んでから `pageSize` 等を変更する従来の未開始状態には依存できません。接続前設定・upgrade・`configure()` の同期開始は維持します。
 - 配布物は `private: true` / `UNLICENSED` で、npm namespace の確保・publish は行っていません。registry からの install はこの版では想定していません。
 
 ## 5. 再現コマンド
@@ -84,7 +87,7 @@ pnpm test:browser       # T2 / T3 の 3 engine suite（既存）
 pnpm verify:bundles     # P02 の記録照合
 ```
 
-P03 の consumer 検証は `verify:consumers` が行い、browser は Chromium のみです。3 engine の UI suite は `test:browser` で、T2 / T3 の既存試験です。T4 の統合 app は `verify:integration`（3 engine、実 HTTP / 実 SQLite）で、T4 final gate（`d105b3d`）と外部レビュー修正後の再実行はいずれも 73 passed / 2 skipped（skip は非 Chromium の撮影のみ）でした。
+P03 の consumer 検証は `verify:consumers` が行い、browser は Chromium のみです。3 engineのUI suiteは`test:browser`で、今回319 passed / 2 skipped、新規レビュー72 casesも含みます。T4 の統合 app は `verify:integration`（3 engine、実 HTTP / 実 SQLite）で、T4 final gate（`d105b3d`）と外部レビュー修正後の再実行はいずれも 73 passed / 2 skipped（skip は非 Chromium の撮影のみ）でした。
 
 ## 6. 未検証・既知の制約
 
@@ -96,5 +99,8 @@ P03 の consumer 検証は `verify:consumers` が行い、browser は Chromium �
 - CJS / UMD、npm / yarn / Bun での install、Node 25.x、Node 24 の 24.22.2 以外の patch、Windows / Linux。
 - 古い browser への transpile / polyfill。
 - T5 の Nobita adapter、rich 投稿、添付、メンション、リアルタイム同期、編集。
+- 第2回調査 C2: 合法な年0000/0001付近で era を省略した日時表示・dayKeyが衝突します。Node source probe と3engineで確認済みの未修正bugです。単にUTC年0を拒否してもtimeZoneによる紀元前への移動は解消しません。
+- 第2回調査 C5: 大きな `retryAfterMs`（有限試験では `2**31` ms）で標準composerのnative timerが早期発火し、照会ボタンのcooldownを早く解除します。3engineで確認済み、未修正です。注入schedulerへのlogical delayの値は正しく、将来のnative timer修正はlogical deadlineを短縮せず分割待機する必要があります。24日間の実待機や実Safariでの検証ではありません。
+- 第2回調査 C6: cursor全履歴はページ数とともに増え、毎ページの全Setコピーによる累積コストもあります。DTOの500件 / 8 MiBはcursor履歴や全heapの上限を保証しません。heap / GC / OOMの無発生は測定・保証していません。
 
 未検証の範囲は [acceptance-tracking.md](acceptance-tracking.md) の状態列と合わせて読み、検証していないものを合格として扱わないでください。

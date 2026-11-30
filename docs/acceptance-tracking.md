@@ -7,6 +7,17 @@
 - 詳細は [contracts.md](contracts.md)、[implementation-plan.md](implementation-plan.md)、[reference-host.md](reference-host.md)、[T1 migration note](migrations/T1-headless-viewer.md) を参照。
 - メモリ Provider と UI の試験だけで、権限分離・原子的確定・障害復旧の受入を完了にしない。
 
+## 第2回レビュー後の再検証（最新runtime `0701fcd`）
+
+B節12件を修正し、C節6項目を調査・分類した。実装・回帰はFlash、source実読・差戻し・直列gate・段階ローカルcommitは管理者が担当した。詳細は[第2回対応記録](review2-followup.md)を参照。以下のT1〜T4・第1回の数値は当時の履歴であり、最新の計測はcanonical reportを正とする。
+
+- Node 26.13.0 / 24.22.2の**それぞれ**でverify **572 tests / 41 files**、実tarball consumer、3engine UI **319 passed / 2 skipped**、実HTTP / SQLite integration **73 passed / 2 skipped**が成功。unexpected / flaky 0。新規レビュー72 browser casesは全件成功・skip 0。
+- Controllerの[実装担当42 tests](../packages/core/test/review2-controller-regressions.test.ts)と[独立14 tests](../test/review2-controller-independent.test.ts)、[destroy cache独立回帰](../test/review2-destroy-caches-independent.test.ts)、[issue上限2 tests](../packages/core/test/review2-issue-limit.test.ts)を追加した。既存の独立試験を修正・削除していない。
+- UI / CEは[UI12 cases](../test/browser/review2-ui-regressions.spec.ts)、[独立3 cases](../test/browser/review2-independent.spec.ts)、[CE9 cases](../test/browser/review2-custom-element.spec.ts)を各3engineで確認した。誤った初期fixtureを再現証拠に数えず、訂正後のbaseline RED / control GREENを残した。
+- [公開型の例示unit](../packages/element/test/review2-public-api.test.ts)と、実wrapperを使う[配布consumer](../fixtures/consumers/browser-consumer/src/consumer.ts)は区別する。投稿用5操作wrapper・接続寿命・実refresh通知を公開tarballで確認し、型追加のmock移行注意も文書化した。
+- bundle gzipは **6,057 / 15,494 / 34,255 B**（10 / 20 / 45KiB内）。[bundle測定](measurements/bundle.md)と[性能測定](measurements/performance-baseline.md)は実行条件・source・具体値を含むcanonical記録を正とする。
+- C2の年0000 / 0001付近の表示とC5の長いnative cooldownは確認済みの未修正bug。C4の型表現・C6のcursor履歴コストも変更していない。B節修正をもって下表の未検証実機・本番運用を合格に変更しない。
+
 ## 1. 認可と入力境界
 
 | ID | 検証ケース | 期待結果 | 主な検証先 | Phase | G0 契約カバレッジ | 状態 |
@@ -196,12 +207,12 @@ git diff --check
 
 残る限定・未検証:
 
-- U01のscreen reader実機・OSの実IME、P04のSafari製品版/iOS/Android、WCAG全体は未検証。Nodeのengines条件>=24は全24.x/25.xの保証ではありません。外部レビュー後の実績は24.22.2の全unitと26.13.0の全体gateに限定します。
+- U01のscreen reader実機・OSの実IME、P04のSafari製品版/iOS/Android、WCAG全体は未検証。Nodeのengines条件>=24は全24.x/25.xの保証ではありません。第2回では24.22.2 / 26.13.0のverify・consumer・browser・integrationをそれぞれ再実行しました。他patchへ成功を外挿しません。
 - A05/A06/C05の部分合格はSDK/browserの有限negative試験の範囲。任意の導入先host rendererや外部rich codecの安全性まで証明しません。
 - C08は参照hostの無期限キー保持方式での安全性を確認したもので、期限切れ方式は未実装。物理DELETE・本番認証/監査/HA/backup/水平分割・本番保持設計は対象外です。
 - T5/T6（任意rich投稿・添付・メンション等）は実装範囲外。採用方式と移行手順は[Provider guide](provider-implementation-guide.md)、[統合guide](integration-guide.md)、[互換性](compatibility.md)、[release notes](release-notes-v0.1.md)を参照。
 
-## 外部レビュー後の再検証（2026-11-30）
+## 第1回外部レビュー後の再検証（2026-11-30、履歴）
 
 H1〜H5/V1〜V4/R1/R2の全11件を再現・修正した。実装はFlash、別Flashの独立fixtureと管理者reviewを経て、P1を `129bb56`、残りsourceを `02d505b` にローカルcommit。個別RED/GREEN・影響の限定・互換注意は[対応記録](review-followup.md)を参照。
 
