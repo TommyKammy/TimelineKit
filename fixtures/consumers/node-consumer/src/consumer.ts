@@ -11,11 +11,14 @@
 import {
   createTextPreview,
   toEntryDisplayView,
+  validateSubmissionStatus,
   validateTimelineEntry,
+  validateTimelinePage,
 } from '@timelinekit/core';
 import type {
   Capabilities,
   PlainBody,
+  ReadonlyTimelineEntry,
   Scope,
   SubmissionStatus,
   TimelineEntry,
@@ -25,7 +28,72 @@ import {
   TERMINAL_SUBMISSION_PHASES,
   createTimelineController,
 } from '@timelinekit/core/controller';
-import type { TimelineProvider } from '@timelinekit/core/controller';
+import type {
+  TimelineControllerState,
+  TimelineListRequest,
+  TimelineProvider,
+} from '@timelinekit/core/controller';
+
+/** Packed controller state exposes readonly entries and nested DTOs. */
+export function consumerRejectsReadonlyControllerState(
+  state: TimelineControllerState,
+): void {
+  // @ts-expect-error controller entries are read-only.
+  state.entries[0]!.summary = 'mutated';
+  // @ts-expect-error the state context scope is read-only.
+  state.context.scope.tenantId = 'mutated';
+  // @ts-expect-error submission body is read-only.
+  state.submission.body!.text = 'mutated';
+}
+
+/** Provider request fields are read-only, but the signal remains live. */
+export function consumerRejectsProviderRequestMutation(
+  request: TimelineListRequest,
+): void {
+  // @ts-expect-error provider request scope is read-only.
+  request.scope.tenantId = 'mutated';
+  // @ts-expect-error provider request filter is read-only.
+  request.filter.eventTypes = ['mutated'];
+  const signal: AbortSignal = request.signal;
+  void signal;
+}
+
+/**
+ * Compile-only proof that the packed validator function declarations return
+ * readonly output. Explicit Readonly alias parameters alone cannot detect an
+ * old mutable return declaration, so call the real functions and mutate the
+ * success value. This function is exported but never called at runtime.
+ */
+export function consumerRejectsPackedValidatorOutputMutations(
+  entry: unknown,
+  page: unknown,
+  status: unknown,
+): void {
+  const entryResult = validateTimelineEntry(entry);
+  if (entryResult.ok) {
+    // @ts-expect-error the packed validator returns a readonly entry scope.
+    entryResult.value.scope.subject.id = 'mutated';
+  }
+
+  const pageResult = validateTimelinePage(page);
+  if (pageResult.ok) {
+    // @ts-expect-error the packed validator returns readonly capabilities.
+    pageResult.value.capabilities.maxCommentBytes = 1;
+  }
+
+  const statusResult = validateSubmissionStatus(status);
+  if (statusResult.ok && statusResult.value.status === 'committed') {
+    // @ts-expect-error the packed validator returns a readonly receipt scope.
+    statusResult.value.receipt.scope.subject.id = 'mutated';
+  }
+}
+
+/** Validated output is assignable to the mutable wire input. */
+export function consumerReadonlyEntryAssignable(
+  entry: ReadonlyTimelineEntry,
+): TimelineEntry {
+  return entry;
+}
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) {

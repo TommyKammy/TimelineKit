@@ -25,6 +25,7 @@ import {
   type Capabilities,
   type ChangeView,
   type DisplayValue,
+  type EntryBase,
   type EntryContent,
   type EntrySource,
   type EntryValidationOptions,
@@ -36,6 +37,9 @@ import {
   type SubmissionValidationOptions,
   type TimelineEntry,
   type TimelinePage,
+  type ReadonlySubmissionStatus,
+  type ReadonlyTimelineEntry,
+  type ReadonlyTimelinePage,
   type ValidationIssue,
   type ValidationIssueCode,
   type ValidationResult,
@@ -1182,6 +1186,26 @@ function readContent(
   return body === undefined ? { kind } : { kind, body };
 }
 
+/**
+ * Builds a visible entry whose `family` and `content.kind` are correlated by
+ * construction. `readContent` has already rejected a mismatch, so setting the
+ * family from the content kind is equivalent to the wire family and avoids a
+ * cast across the union.
+ */
+function makeVisibleEntry(
+  base: EntryBase,
+  content: EntryContent,
+): VisibleEntry {
+  switch (content.kind) {
+    case 'comment':
+      return { ...base, family: 'comment', contentState: 'visible', content };
+    case 'change':
+      return { ...base, family: 'change', contentState: 'visible', content };
+    case 'activity':
+      return { ...base, family: 'activity', contentState: 'visible', content };
+  }
+}
+
 function readEntry(
   context: Context,
   value: unknown,
@@ -1416,12 +1440,7 @@ function readEntry(
     if (content === undefined) {
       return undefined;
     }
-    const entry: VisibleEntry = {
-      ...base,
-      contentState: 'visible',
-      content,
-    };
-    return entry;
+    return makeVisibleEntry(base, content);
   }
 
   if (recordValue.values.has('content')) {
@@ -1553,7 +1572,7 @@ function readCapabilities(
 export function validateTimelineEntry(
   input: unknown,
   options?: EntryValidationOptions,
-): ValidationResult<TimelineEntry> {
+): ValidationResult<ReadonlyTimelineEntry> {
   const optionRecord = readOptions(options);
   const limits = readLimitOverrides(optionRecord.limits);
   const expectedScope =
@@ -1572,7 +1591,7 @@ export function validateTimelineEntry(
 function validateEntryWithContext(
   context: Context,
   input: unknown,
-): ValidationResult<TimelineEntry> {
+): ValidationResult<ReadonlyTimelineEntry> {
   const value = readEntry(context, input, '', 1);
   if (value === undefined || context.issues.length > 0) {
     return failure(context);
@@ -1581,13 +1600,13 @@ function validateEntryWithContext(
     record(context, '', 'LIMIT');
     return failure(context);
   }
-  return success(value);
+  return success<ReadonlyTimelineEntry>(value);
 }
 
 export function validateTimelinePage(
   input: unknown,
   options?: PageValidationOptions,
-): ValidationResult<TimelinePage> {
+): ValidationResult<ReadonlyTimelinePage> {
   const optionRecord = readOptions(options);
   const limits = readLimitOverrides(optionRecord.limits);
   const expectedScope =
@@ -1612,7 +1631,7 @@ function validatePageWithContext(
   limits: ResolvedLimits,
   input: unknown,
   expectedViewId: string | undefined,
-): ValidationResult<TimelinePage> {
+): ValidationResult<ReadonlyTimelinePage> {
   const recordValue = readRecord(
     context,
     input,
@@ -1775,7 +1794,7 @@ function validatePageWithContext(
     record(context, '', 'LIMIT');
     return failure(context);
   }
-  return success(page);
+  return success<ReadonlyTimelinePage>(page);
 }
 
 function readReceipt(
@@ -1850,7 +1869,7 @@ function readReceipt(
 export function validateSubmissionStatus(
   input: unknown,
   options?: SubmissionValidationOptions,
-): ValidationResult<SubmissionStatus> {
+): ValidationResult<ReadonlySubmissionStatus> {
   const optionRecord = readOptions(options);
   const expectedScope =
     optionRecord.expectedScope === undefined
@@ -1880,7 +1899,7 @@ function validateSubmissionWithContext(
   context: Context,
   input: unknown,
   expectedSubmissionId: string | undefined,
-): ValidationResult<SubmissionStatus> {
+): ValidationResult<ReadonlySubmissionStatus> {
   const statusRecord = isPlainObject(input) ? input : undefined;
   if (!statusRecord) {
     record(context, '', 'TYPE');
@@ -2019,7 +2038,7 @@ function validateSubmissionWithContext(
   if (context.issues.length > 0) {
     return failure(context);
   }
-  return success(result);
+  return success<ReadonlySubmissionStatus>(result);
 }
 
 export { isStrictUtcTimestamp };

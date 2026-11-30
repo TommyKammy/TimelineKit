@@ -34,7 +34,7 @@ element  ->  core/controller  ->  core
 
 | 型 | 役割 |
 |---|---|
-| `JsonValue` | RFC 8259 の JSON 値。関数・DOM・Date を含めない |
+| `JsonValue` | RFC 8259 の JSON 値。関数・DOM・Date を含めない。readonly tree で、注釈後は in-place 変更しない |
 | `Scope` | `tenantId` と `subject {type, id}`。値は不透明で、ホストが認可する |
 | `Audience` | `participants` / `internal`。分類であり認可結果ではない |
 | `EntryFamily` | `comment` / `change` / `activity` |
@@ -45,7 +45,7 @@ element  ->  core/controller  ->  core
 | `DisplayValue` | `value` / `absent` / `redacted` の区別 |
 | `ChangeView` | `fieldId`、`label`、`before`、`after` |
 | `EntryBase` | 不変 ID、scope、projectionVersion、family、eventType、recordedAt、audience、actor、summary、source |
-| `VisibleEntry` | `contentState: 'visible'` と `content` |
+| `VisibleEntry` | `contentState: 'visible'` と `content`。`family` と `content.kind` は相関する3分岐 |
 | `RestrictedEntry` | `contentState: 'redacted' \| 'deleted'`。本文・変更値を持たない |
 | `TimelineEntry` | `VisibleEntry \| RestrictedEntry` |
 | `TimelineFilter` | `eventTypes?: readonly string[]` |
@@ -53,6 +53,7 @@ element  ->  core/controller  ->  core
 | `TimelinePage` | scope、viewId、accessVersion、entries、nextCursor、capabilities |
 | `SubmissionReceipt` | submissionId、scope、entryId、committedAt、projection |
 | `SubmissionStatus` | committed / pending / rejected / unknown / expired |
+| `Readonly*` | `ReadonlyScope`、`ReadonlyTimelineEntry`、`ReadonlyTimelinePage`、`ReadonlySubmissionStatus` など、SDK が返す deep-read-only view。入力用の既存名は mutable のまま |
 
 型の実行時定数として `AUDIENCES`、`ENTRY_FAMILIES`、`ACTOR_KINDS`、`BODY_FORMATS`、`CONTENT_KINDS`、`CONTENT_STATES`、`DISPLAY_VALUE_STATES`、`SUBMISSION_PROJECTIONS`、`SUBMISSION_STATUSES`、`SUPPORTED_SCHEMA_VERSION`、`LIMITS`、`VALIDATION_ISSUE_CODES` を公開します。enum 配列と `LIMITS` は `Object.freeze` 済みで、実行時に変更できません。JSON Schema の enum・上限値はこれらの定数とテストで一致させています。
 
@@ -60,18 +61,20 @@ element  ->  core/controller  ->  core
 
 ```ts
 export type ValidationIssue = {
-  path: string;              // JSON Pointer
-  code: ValidationIssueCode; // 固定語彙。入力値は含めない
+  readonly path: string;              // JSON Pointer
+  readonly code: ValidationIssueCode; // 固定語彙。入力値は含めない
 };
 
 export type ValidationResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; issues: readonly ValidationIssue[] };
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly issues: readonly ValidationIssue[] };
 ```
+
+validator の成功値は `ReadonlyTimelineEntry` / `ReadonlyTimelinePage` / `ReadonlySubmissionStatus` を返します。入力 DTO の既存名（`TimelineEntry`、`TimelinePage`、`Scope`、`PlainBody` など）は mutable のままで、`validate*` は引き続き `unknown` を受け取ります。
 
 `ValidateTimelineEntry`、`ValidateTimelinePage`、`ValidateSubmissionStatus` は関数型として契約を固定し、T1 で実装しました（status validator は T3 の土台）。実装 export は `validateTimelineEntry`、`validateTimelinePage`、`validateSubmissionStatus` です。失敗結果は入力を反射せず、raw payload・stack・本文を含めません。
 
-T1 の validator は非破壊で、成功時に新しい deep-frozen 値を返します。getter / setter は実行せず、`__proto__` / `prototype` / `constructor`、循環、非有限数、非 JSON 値、lone surrogate、深さ 16 段、1 Entry 10,000 要素、Entry 64 KiB、Page 1 MiB、cursor 8 KiB（空文字も拒否）を検査します。revoked Proxy や throwing trap など入力の introspection が例外を投げる場合は、公開 validator が安全な `TYPE` 失敗へ変換し、入力を stringify しません。Page の 1 MiB は **dedupe 前の安全に複製した全行（重複行を含む）と page envelope** の UTF-8 byte で判定し、同一行の重複で上限を回避できません。同一ページ内の同一 ID・同一 `projectionVersion` は canonical JSON が等しい場合だけ 1 件へ統合し、矛盾は `PROJECTION_CONFLICT` にします。content は `kind` ごとの閉じた形（comment は body のみ、change は changes のみ、activity は body のみ任意）で、適用外の `body` / `changes` は `UNKNOWN_PROPERTY` にします。
+T1 の validator は非破壊で、成功時に新しい deep-frozen 値を返します。`Readonly*` はこの実行時凍結を型で表したもので、TypeScript の構造的 readonly です。mutable 別名への代入を型で阻止する名目的な不変性を保証するものではありません。getter / setter は実行せず、`__proto__` / `prototype` / `constructor`、循環、非有限数、非 JSON 値、lone surrogate、深さ 16 段、1 Entry 10,000 要素、Entry 64 KiB、Page 1 MiB、cursor 8 KiB（空文字も拒否）を検査します。revoked Proxy や throwing trap など入力の introspection が例外を投げる場合は、公開 validator が安全な `TYPE` 失敗へ変換し、入力を stringify しません。Page の 1 MiB は **dedupe 前の安全に複製した全行（重複行を含む）と page envelope** の UTF-8 byte で判定し、同一行の重複で上限を回避できません。同一ページ内の同一 ID・同一 `projectionVersion` は canonical JSON が等しい場合だけ 1 件へ統合し、矛盾は `PROJECTION_CONFLICT` にします。content は `kind` ごとの閉じた形（comment は body のみ、change は changes のみ、activity は body のみ任意）で、適用外の `body` / `changes` は `UNKNOWN_PROPERTY` にします。
 
 表示変換として `createTextPreview`（既定 2,000 code point、surrogate pair を分割しない）と `toEntryDisplayView`（HTML 解釈なしの閉じた表示モデル）を公開します。
 
@@ -196,7 +199,7 @@ T3 で `submit` / `resolveSubmission` / `retrySubmission` を実装しました�
 - `resolveSubmission` は `sending` / `pending` / `unknown` の間だけ同じ ID で照会します。同時 status は 1 件で、手動照会回数に上限はありません。
 - `retrySubmission` は `unknown` のときだけ動作し、照会を先に行います。照会が `unknown` を返した場合だけ、同一 ID・同一 body で再送します。`pending` は照会も再送もせず、照会失敗・terminal 結果では再送しません。新しい ID は採番しません。
 - 自動照会は注入された `submissionScheduler` がある場合だけ動き、最大 3 回（`LIMITS.statusPollMax`）です。`retryAfterMs` と `submissionPollIntervalMs`（既定 2000 ms）の長い方を尊重します。controller は暗黙の clock / timer を持ちません。element はブラウザ scheduler を既定注入します。
-- `setContext`、`invalidate({reason:'access'})`、`destroy`、accessVersion 変更、access 系 Provider error では、未解決投稿を中断し、`onSubmissionDetached({scope, submissionId, reason})` を一度だけ呼びます。本文は渡さず、遅着応答は generation / serial / ID で破棄します。`setFilter` / `refresh` は未解決投稿を追跡し続けます。
+- `setContext`、`invalidate({reason:'access'})`、`destroy`、accessVersion 変更、access 系 Provider error では、未解決投稿を中断し、`onSubmissionDetached({scope, submissionId, reason})` を一度だけ呼びます。本文は渡さず、遅着応答は generation / serial / ID で破棄します。`setFilter` / `refresh` は未解決投稿を追跡し続けます。 `SubmissionDetachedInfo.scope` は SDK が返す callback DTO として `ReadonlyScope` で、既存の外側 `readonly` も維持します。
 - 外部 callback の再入（ID 生成器、購読者、detach callback、renderer / DOM event listener）で context / access / 新しい投稿が始まった場合、旧操作は新しい state・request・timer を上書き・中断しません。
 
 ## 6. Element 契約（`@timelinekit/element`、T2 / T3 実装済み）

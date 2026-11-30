@@ -12,26 +12,38 @@ import '/packages/element/src/define.ts';
 import { createTimeline } from '/packages/element/src/index.ts';
 import { ja } from '/packages/element/src/locales/ja.ts';
 import type {
+  RestrictedEntry,
   Scope,
   TimelineEntry,
   TimelinePage,
-  TimelineProvider,
+  VisibleEntry,
 } from '@timelinekit/core';
+import type { TimelineProvider } from '@timelinekit/core/controller';
 
 const scope: Scope = {
   tenantId: 'tenant_demo',
   subject: { type: 'incident', id: 'INC-DEMO-001' },
 };
 
-function entry(
-  value: Omit<TimelineEntry, 'schemaVersion' | 'scope'> &
-    Partial<Pick<TimelineEntry, 'schemaVersion' | 'scope'>>,
-): TimelineEntry {
-  return {
-    schemaVersion: 1,
-    scope,
-    ...value,
-  } as TimelineEntry;
+type EntrySeed =
+  | Omit<Extract<VisibleEntry, { family: 'comment' }>, 'schemaVersion' | 'scope'>
+  | Omit<Extract<VisibleEntry, { family: 'change' }>, 'schemaVersion' | 'scope'>
+  | Omit<Extract<VisibleEntry, { family: 'activity' }>, 'schemaVersion' | 'scope'>
+  | Omit<RestrictedEntry, 'schemaVersion' | 'scope'>;
+
+function entry(value: EntrySeed): TimelineEntry {
+  if (value.contentState === 'visible') {
+    const { content } = value;
+    switch (content.kind) {
+      case 'comment':
+        return { schemaVersion: 1, scope, ...value, family: 'comment', content };
+      case 'change':
+        return { schemaVersion: 1, scope, ...value, family: 'change', content };
+      case 'activity':
+        return { schemaVersion: 1, scope, ...value, family: 'activity', content };
+    }
+  }
+  return { schemaVersion: 1, scope, ...value };
 }
 
 const entries: TimelineEntry[] = [
@@ -53,7 +65,7 @@ const entries: TimelineEntry[] = [
         text: '画面が固まります。再起動後も同じです。\n再現手順を添えました。',
       },
     },
-  } as TimelineEntry),
+  }),
   entry({
     id: 'demo_internal_1',
     projectionVersion: 1,
@@ -72,7 +84,7 @@ const entries: TimelineEntry[] = [
         text: '内部メモ: 再現環境で確認中です。関係者には共有していません。',
       },
     },
-  } as TimelineEntry),
+  }),
   entry({
     id: 'demo_change_1',
     projectionVersion: 1,
@@ -114,7 +126,7 @@ const entries: TimelineEntry[] = [
         },
       ],
     },
-  } as TimelineEntry),
+  }),
   entry({
     id: 'demo_automation_1',
     projectionVersion: 1,
@@ -127,7 +139,7 @@ const entries: TimelineEntry[] = [
     source: { name: 'automation' },
     contentState: 'visible',
     content: { kind: 'activity' },
-  } as TimelineEntry),
+  }),
   entry({
     id: 'demo_unknown_1',
     projectionVersion: 1,
@@ -140,7 +152,7 @@ const entries: TimelineEntry[] = [
     source: { name: 'demo-host' },
     contentState: 'visible',
     content: { kind: 'activity' },
-  } as TimelineEntry),
+  }),
   entry({
     id: 'demo_comment_2',
     projectionVersion: 1,
@@ -156,7 +168,7 @@ const entries: TimelineEntry[] = [
       kind: 'comment',
       body: { format: 'plain', text: '前の日のコメントです。' },
     },
-  } as TimelineEntry),
+  }),
   entry({
     id: 'demo_deleted_1',
     projectionVersion: 2,
@@ -168,7 +180,7 @@ const entries: TimelineEntry[] = [
     summary: 'レコードが登録されました',
     source: { name: 'demo-host' },
     contentState: 'deleted',
-  } as TimelineEntry),
+  }),
 ];
 
 function provider(): TimelineProvider {

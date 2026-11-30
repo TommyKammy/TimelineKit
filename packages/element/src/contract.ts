@@ -11,8 +11,8 @@
 
 import type {
   Audience,
-  Scope,
-  TimelineEntry,
+  ReadonlyScope,
+  ReadonlyTimelineEntry,
   TimelineFilter,
 } from '@timelinekit/core';
 import type {
@@ -81,7 +81,7 @@ export type TimelineDomEventName = (typeof TIMELINE_DOM_EVENTS)[number];
 export type TimelineDictionary = Readonly<Record<string, string>>;
 
 export type TimelineOpenEntryHandler = (input: {
-  readonly scope: Scope;
+  readonly scope: ReadonlyScope;
   readonly entryId: string;
 }) => void;
 
@@ -121,7 +121,7 @@ export type EntryRendererHandle = {
 export interface EntryRenderer {
   mount(
     target: HTMLElement,
-    entry: TimelineEntry,
+    entry: ReadonlyTimelineEntry,
     context: EntryRendererContext,
   ): EntryRendererHandle;
 }
@@ -155,19 +155,19 @@ export type TimelineElementConfig = CreateTimelineOptions;
 
 export type TimelineDomEventDetailMap = {
   'timeline-ready': {
-    readonly scope: Scope;
+    readonly scope: ReadonlyScope;
   };
   'timeline-state-change': {
-    readonly scope: Scope;
+    readonly scope: ReadonlyScope;
     readonly phase: TimelineLoadPhase;
     readonly submissionPhase: SubmissionPhase;
   };
   'timeline-entry-open': {
-    readonly scope: Scope;
+    readonly scope: ReadonlyScope;
     readonly entryId: string;
   };
   'timeline-draft-state': {
-    readonly scope: Scope;
+    readonly scope: ReadonlyScope;
     readonly audience: Audience;
     /** True when the audience-specific draft contains any text. Never the text itself. */
     readonly hasDraft: boolean;
@@ -177,7 +177,7 @@ export type TimelineDomEventDetailMap = {
     readonly phase: SubmissionPhase;
   };
   'timeline-error': {
-    readonly scope: Scope;
+    readonly scope: ReadonlyScope;
     readonly code: ProviderErrorCode;
     readonly diagnosticId?: string;
   };

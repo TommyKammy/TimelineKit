@@ -8,14 +8,22 @@
  * clock, or a random source.
  */
 
-/** JSON value as defined by RFC 8259. Functions, DOM nodes, and Dates are not JSON. */
+/**
+ * JSON value as defined by RFC 8259. Functions, DOM nodes, and Dates are not JSON.
+ *
+ * The tree is deeply read-only: a mutable literal or a local mutable array is
+ * assignable to it, but once a value is viewed as `JsonValue`, its properties
+ * and array elements cannot be mutated through that view. This mirrors the
+ * validator's deep-frozen output. Readonly in TypeScript is structural, not a
+ * nominal immutability guarantee.
+ */
 export type JsonValue =
   | null
   | boolean
   | number
   | string
-  | JsonValue[]
-  | { [key: string]: JsonValue };
+  | readonly JsonValue[]
+  | { readonly [key: string]: JsonValue };
 
 /** Tenant and business record identity. Values are opaque; hosts must authorize them. */
 export type Scope = {
@@ -23,6 +31,15 @@ export type Scope = {
   subject: {
     type: string;
     id: string;
+  };
+};
+
+/** Deep-read-only view of {@link Scope} returned by the SDK. */
+export type ReadonlyScope = {
+  readonly tenantId: string;
+  readonly subject: {
+    readonly type: string;
+    readonly id: string;
   };
 };
 
@@ -41,6 +58,13 @@ export type ActorView = {
   kind: ActorKind;
   id?: string;
   label: string;
+};
+
+/** Deep-read-only view of {@link ActorView} returned by the SDK. */
+export type ReadonlyActorView = {
+  readonly kind: ActorKind;
+  readonly id?: string;
+  readonly label: string;
 };
 
 export const BODY_FORMATS = Object.freeze(['plain', 'structured'] as const);
@@ -73,6 +97,24 @@ export type StructuredBody = {
 
 export type Body = PlainBody | StructuredBody;
 
+/** Deep-read-only view of {@link PlainBody} returned by the SDK. */
+export type ReadonlyPlainBody = {
+  readonly format: 'plain';
+  readonly text: string;
+};
+
+/** Deep-read-only view of {@link StructuredBody} returned by the SDK. */
+export type ReadonlyStructuredBody = {
+  readonly format: 'structured';
+  readonly codec: string;
+  readonly formatVersion: number;
+  readonly data: JsonValue;
+  readonly plainText: string;
+};
+
+/** Deep-read-only view of {@link Body} returned by the SDK. */
+export type ReadonlyBody = ReadonlyPlainBody | ReadonlyStructuredBody;
+
 export const DISPLAY_VALUE_STATES = Object.freeze(['value', 'absent', 'redacted'] as const);
 export type DisplayValueState = (typeof DISPLAY_VALUE_STATES)[number];
 
@@ -85,6 +127,12 @@ export type DisplayValue =
   | { state: 'absent' }
   | { state: 'redacted' };
 
+/** Deep-read-only view of {@link DisplayValue} returned by the SDK. */
+export type ReadonlyDisplayValue =
+  | { readonly state: 'value'; readonly value: null | boolean | number | string }
+  | { readonly state: 'absent' }
+  | { readonly state: 'redacted' };
+
 export type ChangeView = {
   fieldId: string;
   label: string;
@@ -92,9 +140,23 @@ export type ChangeView = {
   after: DisplayValue;
 };
 
+/** Deep-read-only view of {@link ChangeView} returned by the SDK. */
+export type ReadonlyChangeView = {
+  readonly fieldId: string;
+  readonly label: string;
+  readonly before: ReadonlyDisplayValue;
+  readonly after: ReadonlyDisplayValue;
+};
+
 export type EntrySource = {
   name: string;
   eventId?: string;
+};
+
+/** Deep-read-only view of {@link EntrySource} returned by the SDK. */
+export type ReadonlyEntrySource = {
+  readonly name: string;
+  readonly eventId?: string;
 };
 
 export const CONTENT_STATES = Object.freeze(['visible', 'redacted', 'deleted'] as const);
@@ -133,6 +195,23 @@ export type EntryBase = {
   source: EntrySource;
 };
 
+/** Deep-read-only view of {@link EntryBase} returned by the SDK. */
+export type ReadonlyEntryBase = {
+  readonly schemaVersion: 1;
+  readonly id: string;
+  readonly scope: ReadonlyScope;
+  readonly projectionVersion: number;
+  readonly family: EntryFamily;
+  readonly eventType: string;
+  readonly recordedAt: string;
+  readonly occurredAt?: string;
+  readonly audience: Audience;
+  readonly actor: ReadonlyActorView;
+  readonly initiatedBy?: ReadonlyActorView;
+  readonly summary: string;
+  readonly source: ReadonlyEntrySource;
+};
+
 export const CONTENT_KINDS = Object.freeze(['comment', 'change', 'activity'] as const);
 export type ContentKind = (typeof CONTENT_KINDS)[number];
 
@@ -153,14 +232,72 @@ export type ActivityContent = {
 
 export type EntryContent = CommentContent | ChangeContent | ActivityContent;
 
+/** Deep-read-only view of {@link CommentContent} returned by the SDK. */
+export type ReadonlyCommentContent = {
+  readonly kind: 'comment';
+  readonly body: ReadonlyBody;
+};
+
+/** Deep-read-only view of {@link ChangeContent} returned by the SDK. */
+export type ReadonlyChangeContent = {
+  readonly kind: 'change';
+  readonly changes: readonly ReadonlyChangeView[];
+};
+
+/** Deep-read-only view of {@link ActivityContent} returned by the SDK. */
+export type ReadonlyActivityContent = {
+  readonly kind: 'activity';
+  readonly body?: ReadonlyBody;
+};
+
+/** Deep-read-only view of {@link EntryContent} returned by the SDK. */
+export type ReadonlyEntryContent =
+  | ReadonlyCommentContent
+  | ReadonlyChangeContent
+  | ReadonlyActivityContent;
+
 /**
  * A row whose content is disclosed. `family` and `content.kind` must match
- * (`comment`/`comment`, `change`/`change`, `activity`/`activity`).
+ * (`comment`/`comment`, `change`/`change`, `activity`/`activity`), mirroring
+ * the JSON Schema `oneOf`.
  */
-export type VisibleEntry = EntryBase & {
-  contentState: 'visible';
-  content: EntryContent;
-};
+export type VisibleEntry =
+  | (EntryBase & {
+      family: 'comment';
+      contentState: 'visible';
+      content: CommentContent;
+    })
+  | (EntryBase & {
+      family: 'change';
+      contentState: 'visible';
+      content: ChangeContent;
+    })
+  | (EntryBase & {
+      family: 'activity';
+      contentState: 'visible';
+      content: ActivityContent;
+    });
+
+/**
+ * Deep-read-only view of {@link VisibleEntry} returned by the SDK. The three
+ * family/content branches stay correlated.
+ */
+export type ReadonlyVisibleEntry =
+  | (ReadonlyEntryBase & {
+      readonly family: 'comment';
+      readonly contentState: 'visible';
+      readonly content: ReadonlyCommentContent;
+    })
+  | (ReadonlyEntryBase & {
+      readonly family: 'change';
+      readonly contentState: 'visible';
+      readonly content: ReadonlyChangeContent;
+    })
+  | (ReadonlyEntryBase & {
+      readonly family: 'activity';
+      readonly contentState: 'visible';
+      readonly content: ReadonlyActivityContent;
+    });
 
 /**
  * A row whose existence is disclosed but whose content is not. No body,
@@ -170,7 +307,17 @@ export type RestrictedEntry = EntryBase & {
   contentState: 'redacted' | 'deleted';
 };
 
+/** Deep-read-only view of {@link RestrictedEntry} returned by the SDK. */
+export type ReadonlyRestrictedEntry = ReadonlyEntryBase & {
+  readonly contentState: 'redacted' | 'deleted';
+};
+
 export type TimelineEntry = VisibleEntry | RestrictedEntry;
+
+/** Deep-read-only view of {@link TimelineEntry} returned by the SDK. */
+export type ReadonlyTimelineEntry =
+  | ReadonlyVisibleEntry
+  | ReadonlyRestrictedEntry;
 
 /** DTO schema version supported by this package version. */
 export const SUPPORTED_SCHEMA_VERSION = 1 as const;
@@ -188,6 +335,11 @@ export type TimelineFilter = {
   eventTypes?: readonly string[];
 };
 
+/** Deep-read-only view of {@link TimelineFilter} returned in controller state. */
+export type ReadonlyTimelineFilter = {
+  readonly eventTypes?: readonly string[];
+};
+
 /**
  * Current UI capability hints. Never an authorization proof: hosts must
  * re-check the current permission when accepting a submission.
@@ -196,6 +348,12 @@ export type Capabilities = {
   commentAudiences: readonly Audience[];
   /** Maximum accepted plain-text body size in UTF-8 bytes; `0` means comments are unavailable. */
   maxCommentBytes: number;
+};
+
+/** Deep-read-only view of {@link Capabilities} returned by the SDK. */
+export type ReadonlyCapabilities = {
+  readonly commentAudiences: readonly Audience[];
+  readonly maxCommentBytes: number;
 };
 
 /**
@@ -219,6 +377,16 @@ export type TimelinePage = {
   capabilities: Capabilities;
 };
 
+/** Deep-read-only view of {@link TimelinePage} returned by the SDK. */
+export type ReadonlyTimelinePage = {
+  readonly viewId: string;
+  readonly accessVersion: string;
+  readonly scope: ReadonlyScope;
+  readonly entries: readonly ReadonlyTimelineEntry[];
+  readonly nextCursor: string | null;
+  readonly capabilities: ReadonlyCapabilities;
+};
+
 export const SUBMISSION_PROJECTIONS = Object.freeze(['ready', 'pending'] as const);
 export type SubmissionProjection = (typeof SUBMISSION_PROJECTIONS)[number];
 
@@ -229,6 +397,15 @@ export type SubmissionReceipt = {
   entryId: string;
   committedAt: string;
   projection: SubmissionProjection;
+};
+
+/** Deep-read-only view of {@link SubmissionReceipt} returned by the SDK. */
+export type ReadonlySubmissionReceipt = {
+  readonly submissionId: string;
+  readonly scope: ReadonlyScope;
+  readonly entryId: string;
+  readonly committedAt: string;
+  readonly projection: SubmissionProjection;
 };
 
 export const SUBMISSION_STATUSES = Object.freeze([
@@ -252,6 +429,14 @@ export type SubmissionStatus =
   | { status: 'rejected'; code: string; message: string }
   | { status: 'unknown' }
   | { status: 'expired' };
+
+/** Deep-read-only view of {@link SubmissionStatus} returned by the SDK. */
+export type ReadonlySubmissionStatus =
+  | { readonly status: 'committed'; readonly receipt: ReadonlySubmissionReceipt }
+  | { readonly status: 'pending'; readonly retryAfterMs?: number }
+  | { readonly status: 'rejected'; readonly code: string; readonly message: string }
+  | { readonly status: 'unknown' }
+  | { readonly status: 'expired' };
 
 /**
  * Initial numeric limits from design v0.1 section 12.1. These are defaults,
@@ -337,8 +522,8 @@ export type ValidationIssueCode = (typeof VALIDATION_ISSUE_CODES)[number];
  * offending value, a raw payload, or a stack trace.
  */
 export type ValidationIssue = {
-  path: string;
-  code: ValidationIssueCode;
+  readonly path: string;
+  readonly code: ValidationIssueCode;
 };
 
 /**
@@ -346,8 +531,8 @@ export type ValidationIssue = {
  * raw payloads are not echoed into errors.
  */
 export type ValidationResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; issues: readonly ValidationIssue[] };
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly issues: readonly ValidationIssue[] };
 
 export type EntryValidationOptions = {
   /** When supplied, every `scope` in the entry must equal this value. */
@@ -379,7 +564,7 @@ export type SubmissionValidationOptions = {
 export type ValidateTimelineEntry = (
   input: unknown,
   options?: EntryValidationOptions,
-) => ValidationResult<TimelineEntry>;
+) => ValidationResult<ReadonlyTimelineEntry>;
 
 /**
  * Contract for the T1 page validator. In addition to entry checks it must
@@ -390,10 +575,10 @@ export type ValidateTimelineEntry = (
 export type ValidateTimelinePage = (
   input: unknown,
   options?: PageValidationOptions,
-) => ValidationResult<TimelinePage>;
+) => ValidationResult<ReadonlyTimelinePage>;
 
 /** Contract for the T3 provider-response validator. Not implemented at G0. */
 export type ValidateSubmissionStatus = (
   input: unknown,
   options?: SubmissionValidationOptions,
-) => ValidationResult<SubmissionStatus>;
+) => ValidationResult<ReadonlySubmissionStatus>;

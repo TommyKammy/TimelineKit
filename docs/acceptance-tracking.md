@@ -7,16 +7,28 @@
 - 詳細は [contracts.md](contracts.md)、[implementation-plan.md](implementation-plan.md)、[reference-host.md](reference-host.md)、[T1 migration note](migrations/T1-headless-viewer.md) を参照。
 - メモリ Provider と UI の試験だけで、権限分離・原子的確定・障害復旧の受入を完了にしない。
 
-## 第2回レビュー後の再検証（最新runtime `0701fcd`）
+## 最新ゲート（C2/C4/C5/C6後、2026-12-01）
+
+C2/C4/C5/C6 の限定修正後、管理者が両Nodeと実tarballを直列再実行しました。以下が現在の最新結果で、過去節の数値は当時の履歴です。
+
+- Node 26.13.0 / 24.22.2 の**それぞれ**で verify **629 tests / 48 files**、pure core、demo scoped typecheck、actual tarball consumer、3engine UI **367 passed / 2 skipped**、integration **73 passed / 2 skipped**、unexpected / flaky **0**。
+- 実tarballは両Node同一: core **69,485 B**（SHA-256 `c24d16472118a542aaec1d3534ff9900df71c95f37e9781e48a86e1568c22e8e`）、element **77,639 B**（`e2ce5b9315e66c28eca5f1f709adc854f5fcbe0e252ce128250cb608721a9b12`）。
+- bundle gzipは **A 6,114 / B 15,576 / C 35,250 B**（予算 10/20/45 KiB、差 4,126/4,904/10,830 B）。条件・SHAは[bundle測定](measurements/bundle.md)を正とする。
+- C2の紀元前表示/dayKeyとC5の長いnative cooldownは修正済み。C5のoptions例外・getter・issue.pathは別扱いのまま、safe整数deadlineは維持し、時計/host遅延のSLAは保証しない。C6は毎ページ全Set copyを解消したが、cursor完全履歴のO(N)とheap上限なしは残る。
+- C4の型変更（`Readonly*`、family/content相関、`JsonValue` readonly tree）は[C4 migration note](migrations/C4-output-readonly.md)を参照。段階commitと性能再測定は[第3回対応記録](review3-approved-followup.md)で追跡します。
+- 性能のcanonical reportは clean `f624919` 時点の既存記録で、C4後の再測定は clean commit 後に実施します。本節はC4後の性能成功を主張しません。
+- 実機 Safari・iOS/Android・OS IME・screen reader・WCAG全体・本番運用は未検証のままです。下表の未検証項目を合格へ上げません。
+
+## 第2回レビュー後の再検証（当時、runtime `0701fcd`、履歴）
 
 B節12件を修正し、C節6項目を調査・分類した。実装・回帰はFlash、source実読・差戻し・直列gate・段階ローカルcommitは管理者が担当した。詳細は[第2回対応記録](review2-followup.md)を参照。以下のT1〜T4・第1回の数値は当時の履歴であり、最新の計測はcanonical reportを正とする。
 
-- Node 26.13.0 / 24.22.2の**それぞれ**でverify **572 tests / 41 files**、実tarball consumer、3engine UI **319 passed / 2 skipped**、実HTTP / SQLite integration **73 passed / 2 skipped**が成功。unexpected / flaky 0。新規レビュー72 browser casesは全件成功・skip 0。
+- 当時のNode 26.13.0 / 24.22.2の**それぞれ**でverify **572 tests / 41 files**、実tarball consumer、3engine UI **319 passed / 2 skipped**、実HTTP / SQLite integration **73 passed / 2 skipped**が成功。unexpected / flaky 0。新規レビュー72 browser casesは全件成功・skip 0。
 - Controllerの[実装担当42 tests](../packages/core/test/review2-controller-regressions.test.ts)と[独立14 tests](../test/review2-controller-independent.test.ts)、[destroy cache独立回帰](../test/review2-destroy-caches-independent.test.ts)、[issue上限2 tests](../packages/core/test/review2-issue-limit.test.ts)を追加した。既存の独立試験を修正・削除していない。
 - UI / CEは[UI12 cases](../test/browser/review2-ui-regressions.spec.ts)、[独立3 cases](../test/browser/review2-independent.spec.ts)、[CE9 cases](../test/browser/review2-custom-element.spec.ts)を各3engineで確認した。誤った初期fixtureを再現証拠に数えず、訂正後のbaseline RED / control GREENを残した。
 - [公開型の例示unit](../packages/element/test/review2-public-api.test.ts)と、実wrapperを使う[配布consumer](../fixtures/consumers/browser-consumer/src/consumer.ts)は区別する。投稿用5操作wrapper・接続寿命・実refresh通知を公開tarballで確認し、型追加のmock移行注意も文書化した。
-- bundle gzipは **6,057 / 15,494 / 34,255 B**（10 / 20 / 45KiB内）。[bundle測定](measurements/bundle.md)と[性能測定](measurements/performance-baseline.md)は実行条件・source・具体値を含むcanonical記録を正とする。
-- C2の年0000 / 0001付近の表示とC5の長いnative cooldownは確認済みの未修正bug。C4の型表現・C6のcursor履歴コストも変更していない。B節修正をもって下表の未検証実機・本番運用を合格に変更しない。
+- 当時のbundle gzipは **6,057 / 15,494 / 34,255 B**（10 / 20 / 45KiB内）。最新値は上記「最新ゲート」と[bundle測定](measurements/bundle.md)を正とする。
+- 当時未修正だったC2の年0000 / 0001付近の表示、C5の長いnative cooldown、C6の毎ページ全Set copyは、その後の限定修正で更新済み。C5のoptions/getter/issue.pathとC6のO(N)完全履歴/heap上限なしは残る。B節修正をもって下表の未検証実機・本番運用を合格に変更しない。
 
 ## 1. 認可と入力境界
 
@@ -72,7 +84,7 @@ B節12件を修正し、C節6項目を調査・分類した。実装・回帰は
 | U05 | renderer 例外と未知 rich codec | その行を安全に fallback し、一覧や composer は操作可能 | element | T2/T5 | `EntryRenderer` の fallback 方針、`plainText` 表示 | 合格（browser） |
 | U06 | 長文・深い JSON・過大 page・同 cursor 反復・過大 byte cursor | 上限で停止し、無限取得・過大 DOM を作らない | core と adapter | T1/T2/T4 | `LIMITS`、`jsonDepthMax`、`CURSOR_REPEATED`、cursor byte 上限 | 合格（SDK/browser/adapter）。既存negative＋HTTP実chunk上限/途中cancel/UTF8/abortの15件、2,000 previewと500行/8MiBを確認 |
 | P01 | 純粋 core と controller だけを Node で導入 | ブラウザ DOM や Nobita / Draflow へ依存しない | consumer | T1 | `tsconfig.pure.json`、依存方向テスト | 合格（SDK） |
-| P02 | element の最小配布 fixture を bundle | 外部 runtime 依存 0。実測サイズと予算との差を記録 | consumer | T4 | 実tarballの最小A/B/C runtime fixture | 合格（consumer）。外部レビュー修正後の累積gzip A=6,057/B=14,904/C=33,272 bytes、全予算内。CSS内包・外部import/URL 0 |
+| P02 | element の最小配布 fixture を bundle | 外部 runtime 依存 0。実測サイズと予算との差を記録 | consumer | T4 | 実tarballの最小A/B/C runtime fixture | 合格（consumer）。C2/C4/C5/C6後の累積gzip A=6,114/B=15,576/C=35,250 bytes、全予算内（差 4,126/4,904/10,830 B）。CSS内包・外部import/URL 0 |
 | P03 | tarball を空の consumer へインストール | 公開型・import・登録が動く。内部 path を必要としない | consumer | T4 | exports / files / d.ts の契約 | 合格（consumer）。repo外空consumerへ実tgz導入、型・DOMなしNode・Chromium・明示define・日本語・plain投稿を確認。workspace sourceへのfallbackなし |
 | P04 | theme、parts、翻訳、現行主要 browser | 公開契約が一致し、基本操作が欠けない | browser | T2/T4 | `TIMELINE_*` 定数、theme / locale 契約 | 部分合格（browser） |
 
@@ -207,7 +219,7 @@ git diff --check
 
 残る限定・未検証:
 
-- U01のscreen reader実機・OSの実IME、P04のSafari製品版/iOS/Android、WCAG全体は未検証。Nodeのengines条件>=24は全24.x/25.xの保証ではありません。第2回では24.22.2 / 26.13.0のverify・consumer・browser・integrationをそれぞれ再実行しました。他patchへ成功を外挿しません。
+- U01のscreen reader実機・OSの実IME、P04のSafari製品版/iOS/Android、WCAG全体は未検証。Nodeのengines条件>=24は全24.x/25.xの保証ではありません。最新ゲートでは24.22.2 / 26.13.0のverify 629 tests / 48 files・consumer・browser・integrationをそれぞれ再実行しましたが、他patchへ成功を外挿しません。
 - A05/A06/C05の部分合格はSDK/browserの有限negative試験の範囲。任意の導入先host rendererや外部rich codecの安全性まで証明しません。
 - C08は参照hostの無期限キー保持方式での安全性を確認したもので、期限切れ方式は未実装。物理DELETE・本番認証/監査/HA/backup/水平分割・本番保持設計は対象外です。
 - T5/T6（任意rich投稿・添付・メンション等）は実装範囲外。採用方式と移行手順は[Provider guide](provider-implementation-guide.md)、[統合guide](integration-guide.md)、[互換性](compatibility.md)、[release notes](release-notes-v0.1.md)を参照。

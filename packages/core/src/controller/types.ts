@@ -14,12 +14,15 @@
 
 import type {
   Audience,
-  Capabilities,
   PlainBody,
+  ReadonlyCapabilities,
+  ReadonlyPlainBody,
+  ReadonlyScope,
+  ReadonlySubmissionReceipt,
+  ReadonlyTimelineEntry,
+  ReadonlyTimelineFilter,
   Scope,
-  SubmissionReceipt,
   SubmissionStatus,
-  TimelineEntry,
   TimelineFilter,
   TimelinePage,
 } from '../model.js';
@@ -28,6 +31,12 @@ import type {
 export type TimelineContext = {
   scope: Scope;
   viewerKey: string;
+};
+
+/** Deep-read-only view of {@link TimelineContext} returned in controller state. */
+export type ReadonlyTimelineContext = {
+  readonly scope: ReadonlyScope;
+  readonly viewerKey: string;
 };
 
 export const PROVIDER_ERROR_CODES = Object.freeze([
@@ -57,13 +66,23 @@ export type TimelineProviderError = {
   diagnosticId?: string;
 };
 
+/** Deep-read-only view of {@link TimelineProviderError} returned in state. */
+export type ReadonlyTimelineProviderError = {
+  readonly name: 'TimelineProviderError';
+  readonly code: ProviderErrorCode;
+  readonly message: string;
+  readonly retryAfterMs?: number;
+  readonly diagnosticId?: string;
+};
+
 /** Request to fetch one authorized page. `cursor` is opaque to the client. */
 export type TimelineListRequest = {
-  scope: Scope;
-  filter: TimelineFilter;
-  cursor?: string;
-  limit: number;
-  signal: AbortSignal;
+  readonly scope: ReadonlyScope;
+  readonly filter: ReadonlyTimelineFilter;
+  readonly cursor?: string;
+  readonly limit: number;
+  /** Live WebIDL abort signal; never deep-frozen or deep-read-only. */
+  readonly signal: AbortSignal;
 };
 
 /**
@@ -76,18 +95,20 @@ export type TimelineListRequest = {
  * fixed ordered UTF-8 sequence.
  */
 export type SubmitCommentRequest = {
-  scope: Scope;
-  submissionId: string;
-  audience: Audience;
-  body: PlainBody;
-  signal: AbortSignal;
+  readonly scope: ReadonlyScope;
+  readonly submissionId: string;
+  readonly audience: Audience;
+  readonly body: ReadonlyPlainBody;
+  /** Live WebIDL abort signal; never deep-frozen or deep-read-only. */
+  readonly signal: AbortSignal;
 };
 
 /** Request to look up the result of one logical submission. */
 export type GetSubmissionStatusRequest = {
-  scope: Scope;
-  submissionId: string;
-  signal: AbortSignal;
+  readonly scope: ReadonlyScope;
+  readonly submissionId: string;
+  /** Live WebIDL abort signal; never deep-frozen or deep-read-only. */
+  readonly signal: AbortSignal;
 };
 
 /**
@@ -245,6 +266,12 @@ export type SubmissionRejection = {
   message: string;
 };
 
+/** Deep-read-only view of {@link SubmissionRejection} returned in state. */
+export type ReadonlySubmissionRejection = {
+  readonly code: string;
+  readonly message: string;
+};
+
 /**
  * Host-injected timing source for automatic submission-status follow-up.
  *
@@ -273,9 +300,9 @@ export type SubmissionState = {
   readonly phase: SubmissionPhase;
   readonly audience: Audience;
   readonly submissionId: string | null;
-  readonly body: PlainBody | null;
-  readonly receipt: SubmissionReceipt | null;
-  readonly rejection: SubmissionRejection | null;
+  readonly body: ReadonlyPlainBody | null;
+  readonly receipt: ReadonlySubmissionReceipt | null;
+  readonly rejection: ReadonlySubmissionRejection | null;
   readonly retryAfterMs: number | null;
   /**
    * True when the host must reconcile the logical submission manually, for
@@ -290,7 +317,7 @@ export type SubmissionState = {
    *
    * Added in T3. Additive: T1/T2 consumers never received a value.
    */
-  readonly error: TimelineProviderError | null;
+  readonly error: ReadonlyTimelineProviderError | null;
   /**
    * True while a `getSubmissionStatus` request is in flight. A concurrent
    * status lookup is suppressed; one submit request and one status request may
@@ -322,13 +349,13 @@ export type SubmissionState = {
  * `entries` is a frozen snapshot for the current display range.
  */
 export type TimelineControllerState = {
-  readonly context: TimelineContext;
-  readonly filter: TimelineFilter;
+  readonly context: ReadonlyTimelineContext;
+  readonly filter: ReadonlyTimelineFilter;
   readonly phase: TimelineLoadPhase;
   readonly generations: TimelineGenerations;
-  readonly entries: readonly TimelineEntry[];
+  readonly entries: readonly ReadonlyTimelineEntry[];
   readonly nextCursor: string | null;
-  readonly capabilities: Capabilities | null;
+  readonly capabilities: ReadonlyCapabilities | null;
   /** Page-series ID, or `null` before the first successful page / after discard. */
   readonly viewId: string | null;
   readonly accessVersion: string | null;
@@ -337,7 +364,7 @@ export type TimelineControllerState = {
   readonly pagination: TimelinePaginationState;
   /** Old entries are retained after a transient fetch failure. */
   readonly stale: boolean;
-  readonly error: TimelineProviderError | null;
+  readonly error: ReadonlyTimelineProviderError | null;
   readonly contractViolation: ControllerContractViolation | null;
   readonly submission: SubmissionState;
 };
@@ -357,7 +384,7 @@ export type SubmissionDetachedReason = 'context-change' | 'access' | 'destroy';
 
 /** Deliberately excludes the body. Host owns any later reconciliation. */
 export type SubmissionDetachedInfo = {
-  readonly scope: Scope;
+  readonly scope: ReadonlyScope;
   readonly submissionId: string;
   readonly reason: SubmissionDetachedReason;
 };

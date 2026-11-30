@@ -8,10 +8,10 @@
 
 | 項目 | 承認された修正 | 維持する境界 | 現在の状態 |
 |---|---|---|---|
-| C2 | 紀元前のera表示と衝突しないdayKey | 通常の西暦表示・キーを維持。入力年やSchemaの受理範囲を縮小しない | 管理者の段階検証済み。全体gateは後段 |
-| C5 timer | 論理待機期限を保持したnative分割待機 | composerと標準browser schedulerを対象。受理上限や注入scheduler契約を変更しない | 管理者の段階検証済み。公開tarball等の最終gateは後段 |
-| C6 | 完全なcursor履歴を維持して全Setコピーを削減 | 循環検出範囲・保持窓置換を維持。履歴上限・古履歴破棄は導入せず、O(N)保持は残る | 管理者の段階検証済み。全体gateは後段 |
-| C4 | family/content相関unionと公開出力deep-readonly、移行説明と公開tarball型検証 | wire / validator受理 / 実行時凍結 / 公開operationは縮小しない。型注釈・汎用処理・mockの移行コストを明示 | 影響計画承認、隔離snapshotで実装中（root未適用） |
+| C2 | 紀元前のera表示と衝突しないdayKey | 通常の西暦表示・キーを維持。入力年やSchemaの受理範囲を縮小しない | `45fe3b3`。段階検証と統合後の両Node / 3engine全体gate成功 |
+| C5 timer | 論理待機期限を保持したnative分割待機 | composerと標準browser schedulerを対象。受理上限や注入scheduler契約を変更しない | `d55ca4d`。段階検証と統合後の両Node / 実tarball / 3engine全体gate成功 |
+| C6 | 完全なcursor履歴を維持して全Setコピーを削減 | 循環検出範囲・保持窓置換を維持。履歴上限・古履歴破棄は導入せず、O(N)保持は残る | `61fed7f`。段階検証と統合後の両Node全体gate成功 |
+| C4 | family/content相関unionと公開出力deep-readonly、移行説明と公開tarball型検証 | wire / validator受理 / 実行時凍結 / 公開operationは縮小しない。型注釈・汎用処理・mockの移行コストを明示 | root統合・型 / 両Node / 実tarball / 3engineと文書同期後のNode26集約T4 gate成功。clean source性能測定は後段 |
 
 C5のoptions例外・getter・issue.pathの動作変更と、C6の履歴上限／到達時動作は今回から分離する。文書の約束だけを縮小して修正済みに数えない。Safari実機・実AT / IME・全Node patch・全heap上限の保証を追加しない。
 
@@ -50,6 +50,41 @@ C5のoptions例外・getter・issue.pathの動作変更と、C6の履歴上限�
 - 同一最終specの新しいcancel / arm再入2件を、保存した初期候補へ当てて6件全てRED（3 engines）を確認。helperを持たないbaselineへのmissing importやhook未発火を根拠にしていない。最終specではpage realmへNodeのclosureを持ち込まず、clamped chunkの数ms差にも依存しないhookで実際のorphan／取消を検査する。
 - 修正版source固定でNode 24.22.2 / 26.13.0の`pnpm verify`が成功（各623 tests / 46 files、build / typecheck / Node smoke / package boundariesを含む）。core pure noEmitも両Nodeで成功。最終3-engine browserはC5 30件＋C2 18件の48件成功、unexpected / flaky / skipはいずれも0。
 - 数十日の実時間待機を行った証明ではない。時計後退で待機は延び、前進の認識は次native wake時となる。sleep・background throttling等のhost遅延もあり、callbackの実時間SLAは保証しない。
-- 本節を含むC5段階commitはローカルのみ。C5のoptions / getter / issue.path診断の変更は今回から分離したまま。
+- C5段階commitは`d55ca4d005c653ca6259faa03ea6b8c0e8f16b94`（ローカルのみ）。C5のoptions / getter / issue.path診断の変更は今回から分離したまま。
 
-C4は隔離snapshotで実装・独立検証を継続中（root未適用）。公開tarball・全ブラウザ回帰・integration・bundle・performanceの最終gateは統合後に追記する。
+### C4：相関unionと公開出力型
+
+- Flashの影響計画を先に承認し、隔離prototypeで[model](../packages/core/src/model.ts)、[validator](../packages/core/src/validate.ts)、[controller型](../packages/core/src/controller/types.ts)、[display](../packages/core/src/display.ts)、[element契約](../packages/element/src/contract.ts)を実装した。`VisibleEntry`はfamily/contentの3分岐union、SDK出力は明示的な`Readonly*` aliasとした。再帰mapped typeの汎用展開は導入していない。
+- 既存wire入力名とProvider戻り値はmutableのまま維持する。ただし`JsonValue`注釈後のin-place変更、非分配`Omit` / `Partial`で相関を失うfactory、既存出力への可変注釈には移行上の注意がある。[移行説明](migrations/C4-output-readonly.md)に、構造的readonlyは名目的不変性でないこと、逆方向の`content.kind`から親familyは自動narrowされないことを明記した。
+- Provider requestのDTOはreadonly、`signal`は生きたAbortSignalのまま。signalを凍結したり操作メソッドをreadonly化していない。独立回帰でlistener登録とdestroy後のabort観測も確認する。公開operation / Schema / validator受理範囲 / 診断コード / 実行時deepFreezeの縮小はない。
+- 独立担当が発見した`SubmissionDetachedInfo.scope`の深いreadonly欠落を差戻し、`ReadonlyScope`へ修正。outer readonlyとcallbackのcontextual推論も維持し、owner・独立・配布consumerの負の型テストで固定した。
+- [owner型・実行時回帰](../packages/core/test/types-output.test.ts)と[独立型・実行時回帰](../test/review3-independent-output-types.test.ts)を追加した。管理者は旧API名だけを使う同一probeを固定697b66fとcandidateへ当て、両Nodeで旧実装は正確に7件のTS2578（期待した拒否がない）、candidateは診断0、旧入力のmutable編集controlも診断0と確認した。欠落した新aliasへのimport errorをREDにしていない。
+- 配布consumerにはReadonly aliasのパラメータだけでなく、[Node consumer](../fixtures/consumers/node-consumer/src/consumer.ts)の実validator戻り値、[browser consumer](../fixtures/consumers/browser-consumer/src/consumer.ts)のcontextual renderer / detach callbackを直接検査する負の型テストを追加。旧runtime assertionsは維持し、負の関数をruntimeで呼び出していない。
+- [demo](../apps/demo/main.ts)は8個の`as TimelineEntry`を撤去し、7 fixtureの値・順序を維持した分岐factoryへ移行。[参照host](../examples/host/src/host.ts)は既存family一致guardの後に分岐構築する。property挿入順の変更はあるが、byte長・DB列保存・返却再構築・受理拒否の意味は維持する。管理者と独立担当が両差分を再読した。
+- root適用はレビュー済み14 pathsだけに限定し、prototypeに残っていた旧C5候補はコピーしていない。C2 / C5 / C6の確定source hash、既存96 tests / scripts、4 Schema paths、2 review ZIPの保護を前後で確認した。
+
+### 統合後の管理者直列gate
+
+Nodeごとに同一sourceのhashを再確認し、以下をNode 26.13.0 / 24.22.2でそれぞれ実行した。
+
+| 検証 | Node 26.13.0 | Node 24.22.2 |
+|---|---|---|
+| build / workspace型 / root型 / Vitest / Node smoke / package boundaries (`pnpm verify`) | 629 tests / 48 files、成功 | 629 tests / 48 files、成功 |
+| core pure noEmit / 追加demo scoped noEmit | 成功 | 成功 |
+| 実tarballのみを入れた空consumerの公開d.ts / DOM不要Node / 実Chromium | 成功 | 成功 |
+| 全3engine UI | 367 passed / 2 skipped | 367 passed / 2 skipped |
+| integration型 / 実HTTP / SQLite / 全3engine | 73 passed / 2 skipped | 73 passed / 2 skipped |
+
+unexpected / flakyはいずれも0。既存の非Chromium撮影skipを合格へ換算していない。環境はmacOS arm64、TypeScript 7.0.2、pnpm 10.34.9、Playwright 1.65.1、Chromium 159.0.8154.6 / Firefox 159.0 / WebKit 27.2。WebKitを実Safariの代替証明にはしない。
+
+実tarballは両Nodeで同じdigestだった。coreは69,485 B (`c24d16472118a542aaec1d3534ff9900df71c95f37e9781e48a86e1568c22e8e`)、elementは77,639 B (`e2ce5b9315e66c28eca5f1f709adc854f5fcbe0e252ce128250cb608721a9b12`)。workspace sourceを解決に使わず、page / console error、外部requestは0、通常終了時のtemp削除も確認した。publish / registry照会 / pushはしていない。
+
+証跡は管理者のローカル`/tmp/timelinekit-review3-evidence/`に保存した。`PARENT-C4-final-results-v3.json`は14入力hashと各command / Node / status / reportを持つ。v1はnative TypeScript 7の診断exitを旧来の2と仮定、v2は外部demo configのNode type roots不足で停止したrunner訂正記録であり、製品REDではない。v3では外部configに通常と同じNode型解決を設定し、root tsconfig / source / testsは変更せず全gateを完了した。
+
+文書同期・管理者の全差分実読後、Node 26.13.0で`pnpm verify:t4`を集約commandとしてもう一度実行し成功した（629 tests / 48 files、実tarball、bundle記録のartifact SHA / サイズ / 公開3文書の一致、integration 73 passed / 2 skipped）。証跡は`PARENT-C4-aggregate-results-v1.json`と同名prefixのlog。bundle照合はcanonicalと同じNode 26 / Vite条件で行い、Node 24の機能・配布・UI・integration gateとは区別する。
+
+### bundleとclean sourceからの性能再測定
+
+統合後の[公開tarball bundle](measurements/bundle.md)を同じVite 8.4.0 / Rolldown 1.3.4 / Oxc条件で再計測した。gzipはA 6,114 / B 15,576 / C 35,250 Bで、10 / 20 / 45 KiBの3予算内（余裕4,126 / 4,904 / 10,830 B）。別々に圧縮した値の加算ではなく、各fixtureの全JS / CSSを連結した値である。
+
+性能の現canonical reportはまだ旧clean source `f624919`由来の351/351で、C節後続へ外挿しない。文書同期・bundle照合・C4段階commitを完了してclean sourceにした後、同一fixtureで別途再測定し、この節へ測定sourceと保存commitの区別を追記する。

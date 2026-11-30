@@ -1375,10 +1375,11 @@ export function createReferenceTimelineHost(
       prop(request, 'submissionId'),
       'submissionId',
     );
-    const audience = prop(request, 'audience');
-    if (audience !== 'participants' && audience !== 'internal') {
+    const audienceValue = prop(request, 'audience');
+    if (audienceValue !== 'participants' && audienceValue !== 'internal') {
       throw new HostError('CONTRACT_INVALID', 'audience is invalid');
     }
+    const audience: Audience = audienceValue;
     // Fingerprint lookup must remain possible when a host later configures a
     // smaller acceptance limit. Normalization/fingerprint therefore use the
     // fixed wire bound (16 KiB); the current acceptance limit is enforced only
@@ -1611,10 +1612,11 @@ export function createReferenceTimelineHost(
       throw new HostError('CONTRACT_INVALID', 'family is invalid');
     }
     const eventType = readIdentifier(prop(request, 'eventType'), 'eventType');
-    const audience = prop(request, 'audience');
-    if (audience !== 'participants' && audience !== 'internal') {
+    const audienceValue = prop(request, 'audience');
+    if (audienceValue !== 'participants' && audienceValue !== 'internal') {
       throw new HostError('CONTRACT_INVALID', 'audience is invalid');
     }
+    const audience: Audience = audienceValue;
     const actor = readActor(prop(request, 'actor'), 'actor');
     let initiatedBy: ActorView | undefined;
     if (prop(request, 'initiatedBy') !== undefined) {
@@ -1644,12 +1646,11 @@ export function createReferenceTimelineHost(
       sourceName,
       sourceEventId,
     ]).slice(0, 40)}`;
-    const entry: TimelineEntry = {
-      schemaVersion: 1,
+    const entryBase = {
+      schemaVersion: 1 as const,
       id: entryId,
       scope,
       projectionVersion: 1,
-      family,
       eventType,
       recordedAt: nowIso,
       ...(occurredAt === undefined ? {} : { occurredAt }),
@@ -1658,9 +1659,39 @@ export function createReferenceTimelineHost(
       ...(initiatedBy === undefined ? {} : { initiatedBy }),
       summary,
       source: { name: sourceName },
-      contentState: 'visible',
-      content,
     };
+    // The runtime check above proves content.kind === family. Build the DTO
+    // branch-by-branch so the family/content union stays correlated without a
+    // cast; the default is unreachable.
+    let entry: TimelineEntry;
+    switch (content.kind) {
+      case 'comment':
+        entry = {
+          ...entryBase,
+          family: 'comment',
+          contentState: 'visible',
+          content,
+        };
+        break;
+      case 'change':
+        entry = {
+          ...entryBase,
+          family: 'change',
+          contentState: 'visible',
+          content,
+        };
+        break;
+      case 'activity':
+        entry = {
+          ...entryBase,
+          family: 'activity',
+          contentState: 'visible',
+          content,
+        };
+        break;
+      default:
+        throw new HostError('CONTRACT_INVALID', 'content.kind is invalid');
+    }
     if (utf8Bytes(JSON.stringify(entry)) > entryBytesMax) {
       throw new HostError('CONTRACT_INVALID', 'entry exceeds the byte limit');
     }

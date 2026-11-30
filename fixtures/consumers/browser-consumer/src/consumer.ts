@@ -14,17 +14,22 @@ import { TIMELINE_ELEMENT_TAG, createTimeline } from '@timelinekit/element';
 import { ja } from '@timelinekit/element/locales/ja';
 import type {
   Capabilities,
+  ReadonlyTimelineEntry,
+  ReadonlyTimelinePage,
   Scope,
   SubmissionStatus,
   TimelineEntry,
   TimelinePage,
 } from '@timelinekit/core';
 import type {
+  CreateTimelineOptions,
+  EntryRenderer,
   TimelineInstance,
   TimelineKitElement,
   TimelineSubmissionHandle,
 } from '@timelinekit/element';
 import type {
+  SubmissionDetachedInfo,
   TimelineController,
   TimelineProvider,
 } from '@timelinekit/core/controller';
@@ -37,6 +42,19 @@ import type {
 type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type Expect<T extends true> = T;
 type HasKey<T, K extends PropertyKey> = K extends keyof T ? true : false;
+type KeysOfUnion<T> = T extends unknown ? keyof T : never;
+
+/** The packed declaration keeps the same entry/page key surface. */
+export type ConsumerReadonlyEntryKeys = Expect<
+  Equal<KeysOfUnion<ReadonlyTimelineEntry>, KeysOfUnion<TimelineEntry>>
+>;
+export type ConsumerReadonlyPageKeys = Expect<
+  Equal<KeysOfUnion<ReadonlyTimelinePage>, KeysOfUnion<TimelinePage>>
+>;
+/** The published readonly output remains assignable to the wire input. */
+export type ConsumerReadonlyEntryAssignable = Expect<
+  Equal<ReadonlyTimelineEntry extends TimelineEntry ? true : false, true>
+>;
 type ApprovedHandleOperation =
   | 'getState'
   | 'subscribe'
@@ -133,6 +151,91 @@ export function consumerRejectsPostingHandleMutations(
   handle.setFilter({});
   // @ts-expect-error access invalidation is not part of the posting surface.
   handle.invalidate({ reason: 'access' });
+}
+
+/**
+ * Compile-only proof that the packed output aliases are deeply read-only.
+ * These functions are exported so `--noEmit` checks them; never called.
+ */
+export function consumerRejectsReadonlyOutputMutations(
+  entry: ReadonlyTimelineEntry,
+  page: ReadonlyTimelinePage,
+): void {
+  // @ts-expect-error validated entries are deeply read-only.
+  entry.summary = 'mutated';
+  // @ts-expect-error nested scope is read-only.
+  entry.scope.tenantId = 'mutated';
+  // @ts-expect-error nested actor is read-only.
+  entry.actor.label = 'mutated';
+  // @ts-expect-error the page entries array is read-only.
+  page.entries.push(entry);
+  // @ts-expect-error the page capabilities are read-only.
+  page.capabilities.maxCommentBytes = 1;
+}
+
+/** The detached callback DTO has a read-only scope. */
+export function consumerRejectsDetachedInfoMutation(
+  info: SubmissionDetachedInfo,
+): void {
+  // @ts-expect-error the detached callback scope is read-only.
+  info.scope.tenantId = 'mutated';
+  // @ts-expect-error the detached callback subject is read-only.
+  info.scope.subject.id = 'mutated';
+}
+
+/**
+ * Compile-only proof that the published `CreateTimelineOptions` callback infers
+ * a read-only scope for `onSubmissionDetached`. Never called.
+ */
+export function consumerOnSubmissionDetachedReadsScope(
+  options: CreateTimelineOptions,
+): CreateTimelineOptions {
+  return {
+    ...options,
+    onSubmissionDetached(info) {
+      // @ts-expect-error the callback scope is read-only.
+      info.scope.tenantId = 'mutated';
+      // @ts-expect-error the callback subject is read-only.
+      info.scope.subject.id = 'mutated';
+    },
+  };
+}
+
+/**
+ * Compile-only proof that the package `EntryRenderer` receives a read-only
+ * entry through its contextual mount parameter. Never called.
+ */
+export function consumerRendererReceivesReadonlyEntry(): EntryRenderer {
+  return {
+    mount(_target, entry, _context) {
+      // @ts-expect-error the renderer entry is read-only.
+      entry.summary = 'mutated';
+      return { destroy() {} };
+    },
+  };
+}
+
+/** Mutable wire input is still accepted by the published types. */
+export function consumerAcceptsMutableWireEntry(entry: TimelineEntry): void {
+  entry.summary = 'edited before validation';
+  entry.scope.tenantId = 'edited';
+}
+
+/** Published family/content branches are correlated. */
+export function consumerRejectsFamilyContentMismatch(
+  seed: TimelineEntry,
+): void {
+  const mismatch: TimelineEntry = {
+    ...seed,
+    family: 'comment',
+    contentState: 'visible',
+    content: {
+      // @ts-expect-error comment family cannot carry change content.
+      kind: 'change',
+      changes: [],
+    },
+  };
+  void mismatch;
 }
 
 type ConsumerResult = {

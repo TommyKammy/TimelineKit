@@ -10,10 +10,10 @@
 import {
   LIMITS,
   type Audience,
-  type ChangeView,
   type ContentState,
   type EntryFamily,
-  type TimelineEntry,
+  type ReadonlyChangeView,
+  type ReadonlyTimelineEntry,
 } from './model.js';
 import { deepFreeze, isPlainObject } from './internal/json.js';
 
@@ -37,7 +37,7 @@ export type EntryDisplayView = {
   /** Bounded preview of `text`; `null` when there is no text. */
   readonly preview: TextPreview | null;
   /** Change values. Empty for non-change or restricted rows. */
-  readonly changes: readonly ChangeView[];
+  readonly changes: readonly ReadonlyChangeView[];
 };
 
 export type EntryDisplayOptions = {
@@ -45,7 +45,7 @@ export type EntryDisplayOptions = {
   previewChars?: number;
 };
 
-function bodyText(entry: TimelineEntry): string | null {
+function bodyText(entry: ReadonlyTimelineEntry): string | null {
   if (entry.contentState !== 'visible') {
     return null;
   }
@@ -107,8 +107,10 @@ export function createTextPreview(
   return deepFreeze({ text: `${output}…`, truncated: true });
 }
 
-function copyChange(change: ChangeView): ChangeView {
-  const copy = (value: ChangeView['before']): ChangeView['before'] => {
+function copyChange(change: ReadonlyChangeView): ReadonlyChangeView {
+  const copy = (
+    value: ReadonlyChangeView['before'],
+  ): ReadonlyChangeView['before'] => {
     if (value.state !== 'value') {
       return { state: value.state };
     }
@@ -128,7 +130,7 @@ function copyChange(change: ChangeView): ChangeView {
  * helper intentionally does not validate unknown payloads.
  */
 export function toEntryDisplayView(
-  entry: TimelineEntry,
+  entry: ReadonlyTimelineEntry,
   options: EntryDisplayOptions = {},
 ): EntryDisplayView {
   if (entry === null || typeof entry !== 'object') {
