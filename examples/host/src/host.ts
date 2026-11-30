@@ -4,7 +4,9 @@
  * A single-process, single-writer `node:sqlite` host that demonstrates:
  * - confirmed registration order via a scope watermark inside BEGIN IMMEDIATE;
  * - opaque server-side cursors bound to viewer / scope / filter / access /
- *   membership upper bound, with a 15 minute TTL and count caps;
+ *   membership upper bound, with a 15 minute TTL and count caps; revoked ACL
+ *   grants leave a deny tombstone so the ACL revision (and therefore an old
+ *   cursor's accessVersion) never returns to an earlier identity;
  * - SQL-level authorization (an unauthorized row never enters an authorized
  *   page), minimal capabilities, and audience-separated projections;
  * - `(tenant, actor, submissionId)` idempotency with a fixed-order fingerprint,
@@ -482,24 +484,64 @@ export function createReferenceTimelineHost(
       );
     }
 
-    const existingScopeKeys = (
-      db
-        .prepare(
-          `SELECT a.scope_key AS scope_key
-             FROM timeline_acl a
-             JOIN timeline_scope s ON s.scope_key = a.scope_key
-            WHERE a.viewer_key = ? AND s.tenant_id = ?`,
-        )
-        .all(viewerKey, tenantId) as unknown as Array<{ scope_key: string }>
-    ).map((row) => row.scope_key);
+    // A revoked grant is retained as a deny tombstone (all permission flags
+    // zero) instead of being physically deleted. `revision` therefore never
+    // returns to 1 when the same scope is granted again, not even across a
+    // host restart. That monotonic revision is what keeps an old cursor and
+    // the accessVersion bound to it from being revived by revoke -> re-grant.
+    // The tombstone also keeps the scope/ACL primary key so the next grant takes
+    // the UPDATE path and advances the revision.
+    const existingGrants = db
+      .prepare(
+        `SELECT a.scope_key AS scope_key,
+                a.read_participants AS read_participants,
+                a.read_internal AS read_internal,
+                a.comment_participants AS comment_participants,
+                a.comment_internal AS comment_internal,
+                a.view_results AS view_results
+           FROM timeline_acl a
+           JOIN timeline_scope s ON s.scope_key = a.scope_key
+          WHERE a.viewer_key = ? AND s.tenant_id = ?
+          ORDER BY a.scope_key ASC`,
+      )
+      .all(viewerKey, tenantId) as unknown as Array<{
+      scope_key: string;
+      read_participants: number;
+      read_internal: number;
+      comment_participants: number;
+      comment_internal: number;
+      view_results: number;
+    }>;
 
-    for (const stale of existingScopeKeys) {
-      if (!targetKeys.has(stale)) {
-        db.prepare(
-          'DELETE FROM timeline_acl WHERE scope_key = ? AND viewer_key = ?',
-        ).run(stale, viewerKey);
-        insertNotification(stale, viewerKey, 'access.changed', null, nowIso);
+    for (const stale of existingGrants) {
+      if (targetKeys.has(stale.scope_key)) {
+        continue;
       }
+      const alreadyDenied =
+        stale.read_participants === 0 &&
+        stale.read_internal === 0 &&
+        stale.comment_participants === 0 &&
+        stale.comment_internal === 0 &&
+        stale.view_results === 0;
+      // Re-applying an already empty access list must not keep advancing the
+      // revision (and must not emit a duplicate notification) on every login.
+      if (alreadyDenied) {
+        continue;
+      }
+      db.prepare(
+        `UPDATE timeline_acl
+            SET read_participants = 0, read_internal = 0,
+                comment_participants = 0, comment_internal = 0,
+                view_results = 0, revision = revision + 1, updated_at = ?
+          WHERE scope_key = ? AND viewer_key = ?`,
+      ).run(nowIso, stale.scope_key, viewerKey);
+      insertNotification(
+        stale.scope_key,
+        viewerKey,
+        'access.changed',
+        null,
+        nowIso,
+      );
     }
 
     for (const grant of grants) {
@@ -672,6 +714,12 @@ export function createReferenceTimelineHost(
     //   deterministic (entryId, projectionVersion) digest changes exactly for
     //   viewers authorized to see that row.
     // - ACL revision changes still invalidate every old cursor for the viewer.
+    //   Revocation keeps a deny tombstone and advances the revision, so a
+    //   later re-grant cannot reproduce an earlier revision or accessVersion.
+    // - The av3 namespace retires every av2 accessVersion issued by a host
+    //   that physically deleted ACL rows. An existing database whose ACL row
+    //   was re-created at revision 1 therefore cannot revive a pre-upgrade
+    //   av2 cursor, and new cursors are always av3.
     // - Rows above the fixed cursor upper remain excluded; the cursor binds
     //   upper separately.
     // - Unauthorized internal rows never enter the SQL set, so their addition
@@ -699,11 +747,23 @@ export function createReferenceTimelineHost(
         (row) => `${row.entry_id}\u001f${String(row.projection_version)}`,
       ),
     );
-    return `av2_${sha256Hex([
-      'reference-host-access-v2',
+    // Bind the actual permission mask as well as the monotonic revision. The
+    // revision alone is sufficient for every change this host performs, but
+    // the mask keeps the version tied to the disclosure context even if an
+    // upgraded database still contains a legacy revision-1 row.
+    const aclMask = [
+      acl.read_participants,
+      acl.read_internal,
+      acl.comment_participants,
+      acl.comment_internal,
+      acl.view_results,
+    ].join('');
+    return `av3_${sha256Hex([
+      'reference-host-access-v3',
       viewerKey,
       scopeKey,
       String(acl.revision),
+      `acl:${aclMask}`,
       projectionDigest,
     ]).slice(0, 40)}`;
   }

@@ -8,6 +8,10 @@
 - 永続参照ホストは **Node.js 組込 `node:sqlite`（`DatabaseSync`）** を 1 種類だけ選定し、T3 で実装・検証しました。参照実装の範囲を超える本番運用は導入先ホストの責任です。
 - 配布物は未公開です。`@timelinekit/core` / `@timelinekit/element` は `private: true` / `UNLICENSED` / version `0.0.0` のままで、npm publish・namespace 確保・GitHub push は行いません。
 
+## 外部レビューへの対応
+
+**現在、G0〜T4完了後に受領した外部レビュー指摘を独立再現・修正しています。** 上記および以下のT4ゲート成功は `d105b3d` 時点の有限検証の記録であり、新たな反例を否定する根拠ではありません。認可失効・HTTP例外境界を先行し、validator・受信処理・検証runner等を続けて対応します。最新の修正状態・検証証跡・影響の限定は[レビュー対応記録](docs/review-followup.md)を参照してください。
+
 ## 現在の実装範囲
 
 | 範囲 | 状態 |

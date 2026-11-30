@@ -437,9 +437,9 @@ export async function createReferenceHostServer(
   async function route(
     request: IncomingMessage,
     response: ServerResponse,
+    url: URL,
   ): Promise<void> {
     const method = request.method ?? 'GET';
-    const url = new URL(request.url ?? '/', baseUrl);
     const path = url.pathname;
 
     if (path === '/demo/session' && method === 'POST') {
@@ -465,13 +465,37 @@ export async function createReferenceHostServer(
   const server: Server = createServer((request, response) => {
     const started = Date.now();
     const method = request.method ?? 'GET';
-    const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
+    // The HTTP parser accepts request-targets that WHATWG URL cannot parse
+    // (for example an absolute-form with an unterminated IPv6 host). Parsing
+    // outside the request try/catch used to throw an uncaught TypeError from
+    // the 'request' listener and terminate the host process before any
+    // authentication decision. Parse once here, contain the failure, and let
+    // the normal error path answer with a fixed 4xx instead.
+    let url: URL | null = null;
+    let pathname = '<invalid-target>';
+    try {
+      url = new URL(request.url ?? '/', baseUrl);
+      pathname = url.pathname;
+    } catch {
+      url = null;
+    }
     let status = 500;
     let code: string | undefined;
     void (async () => {
       try {
-        await route(request, response);
-        status = response.statusCode;
+        if (url === null) {
+          code = 'CONTRACT_INVALID';
+          status = 400;
+          sendJson(response, status, {
+            error: {
+              code: 'CONTRACT_INVALID',
+              message: messageForCode('CONTRACT_INVALID'),
+            },
+          });
+        } else {
+          await route(request, response, url);
+          status = response.statusCode;
+        }
       } catch (error) {
         if (response.destroyed) {
           status = 499;

@@ -239,7 +239,8 @@ host.close();
 - 登録位置は scope 行の `last_position` を `BEGIN IMMEDIATE` 内で採番します。`recordedAt` は表示用で、順序は位置です。初回ページで membership upper bound を固定し、後から登録された行・遅い commit・時計後退は旧系列へ混入しません。
 - cursor は 32 byte 乱数（base64url 43 文字）のサーバー参照で、内部位置・件数・主体を埋め込みません。`viewer_key`・`scope_key`・`filter_key`・`view_id`・`access_version`・`upper_position`・`last_position`・`expires_at` を束縛します。TTL は既定 15 分、viewer/scope あたり 1000 枚、全体 10000 枚（option で小さく注入可能）。期限切れ・不一致は `CURSOR_EXPIRED`、access 変更は `VIEW_CHANGED` で、全件取得へ迂回しません。
 - 継続応答は毎回新しい cursor を発行し、旧 cursor を消費します。境界は最後に実返却した行だけです。lookahead 行・byte 上限で未返却の行は次ページへ残します。page は既定 1 MiB、entry は 64 KiB、limit は 100 以下です。
-- `accessVersion` は「開示条件が変わったか」だけを表し、ページ membership の件数カウンタではありません。閲覧者・scope・ACL revision・`position <= upper` の認可済み行のうち `projection_version > 1` の `(entryId, projectionVersion)` を entryId 昇順で digest した値から決まります。新規登録行は `projection_version = 1` で寄与しないため、fresh refresh で `upper` と `viewId` が変わっても `accessVersion` は安定し、SDK Controller は保存済み terminal / receipt を破棄しません。ACL 変更、またはその閲覧者に見える行の redaction / soft delete では変化し、旧 cursor は `VIEW_CHANGED` になります。見えない内部行の追加・変更では変化しません。cursor は `upper_position` を別途束縛し、`upper` より上の行は digest から除外します。参照ホストは entry の物理削除を提供しません。物理削除を追加するホストは、version 1 行の削除も検知できる tombstone / 単調 revision を別に持つ必要があります。
+- `accessVersion` は「開示条件が変わったか」だけを表し、ページ membership の件数カウンタではありません。閲覧者・scope・ACL revision・ACL permission mask・`position <= upper` の認可済み行のうち `projection_version > 1` の `(entryId, projectionVersion)` を entryId 昇順で digest した値から決まります。新規登録行は `projection_version = 1` で寄与しないため、fresh refresh で `upper` と `viewId` が変わっても `accessVersion` は安定し、SDK Controller は保存済み terminal / receipt を破棄しません。ACL 変更、またはその閲覧者に見える行の redaction / soft delete では変化し、旧 cursor は `VIEW_CHANGED` になります。見えない内部行の追加・変更では変化しません。cursor は `upper_position` を別途束縛し、`upper` より上の行は digest から除外します。
+- ACL の全失効は行を物理削除せず、全 permission flag を 0 にした deny tombstone として保持し、`revision` を単調に進めます。同じ scope を減権して再付与しても revision は 1 に戻らず、プロセス再起動後も戻りません。これにより失効前の cursor / `accessVersion` は再付与で復活しません。旧版が ACL 行を削除して revision 1 で再作成した既存 DB との互換のため、新しい accessVersion は `av3_` namespace を使い、旧 `av2_` cursor は `VIEW_CHANGED` として無効化されます。同じ grant の再適用は revision を進めません（通常 append の AV 安定を維持）。参照ホストは entry の物理削除を提供しません。物理削除を追加するホストは、version 1 行の削除も検知できる tombstone / 単調 revision を別に持つ必要があります。
 - list / status は業務アクション・外部送信・entry ID の再発行を行いません。cursor 行の作成・清掃だけが書き込みです。
 
 ### 11.6 source event dedup と redaction
@@ -252,6 +253,7 @@ host.close();
 ### 11.7 HTTP adapter とログ
 
 - ルートは `GET /api/timeline`、`POST /api/timeline/comments`、`GET /api/timeline/submissions/:id`、opt-in `POST /demo/session` です。`port: 0` でテスト所有のポートに bind し、`close()` は keep-alive 接続も閉じます。DSH GUI（56022）は使用しません。
+- Node の HTTP parser が受理しても WHATWG URL として解釈できない request-target（例: `GET http://[ HTTP/1.1`）は、認証・route の前に固定 `CONTRACT_INVALID` の 400 で拒否します。parse 失敗を request handler の外へ投げないため、同一 server は後続の正常要求を処理し続けます。応答・ログに raw target や stack は含めず、ログの `path` は `<invalid-target>` です。
 - 応答は `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`。エラーは固定 `{error:{code,message}}` で、SQL・stack・本文を返しません。
 - ログは `method` / `path` / `status` / `durationMs` / `code` だけです。本文・Cookie・CSRF token・raw error stack を記録しません。
 - `createHttpTimelineProvider` は transport 層です。Node / サービス側では `sessionToken` を渡して Cookie と Origin を明示し、ブラウザでは `sessionToken` を省略して `credentials: 'include'` により HttpOnly Cookie を browser に任せ、`csrfToken` だけを渡します。ブラウザ用 import は `src/http-provider.ts` に限定し、`src/index.ts`（`node:sqlite` / `node:http`）を bundle しません。HTTP status / error code は `TimelineProviderError` へ写像し、未知の失敗は `UNAVAILABLE` の固定 message です。
@@ -272,6 +274,7 @@ host.close();
 | `test/host-http-limits.test.ts` | 成功 1 MiB / error 4 KiB の境界、stream の cancel、Content-Length 偽装・未指定、UTF-8 chunk 分割と不正 UTF-8、abort / transport 途絶、実 HTTP 大 body |
 | `test/host-concurrency.test.ts` | 別接続 worker の並行 same/different payload、遅い commit、並行 source dedup |
 | `test/host-access-version.test.ts` | 新規 v1 行の追加で `accessVersion` が安定、viewId は更新、authorized redaction / ACL 変更では変化、旧 cursor の固定 upper、core Controller + 実 host Provider で committed receipt が fresh refresh 後も保持 |
+| `test/host-review-regressions.test.ts` | 全失効→減権再付与で旧 cursor / `accessVersion` が復活しないこと、deny tombstone の revision 単調性、旧 `av2_` cursor の無効化、Controller が旧 internal entry を保持しないこと、parser 受理済み不正 request-target が 4xx で同一 server を停止させないこと |
 | `test/host-source.test.ts` | 実行時 import 境界、browser-safe な http-provider、schema/migration、SDK への `node:*` 非混入、Node 型ストリッピング直接起動 + 実 HTTP |
 | `test/reference-host-schema.test.ts` | G0 DDL の互換性（変更なし） |
 
