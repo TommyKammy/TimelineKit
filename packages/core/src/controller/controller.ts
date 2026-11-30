@@ -1129,6 +1129,11 @@ class HeadlessTimelineController implements TimelineController {
     const detached = this.takeDetachment('destroy');
     this.listeners.clear();
     this.accessBaseline = null;
+    // Release the controller-owned display caches (canonical entry copies and
+    // seen cursors) before the host detach callback. This cannot clear a
+    // Map/Set a host may have retained, and no heap/GC guarantee is claimed.
+    this.rebuildIndex(EMPTY_ENTRIES);
+    this.seenCursors = new Set();
     this.state = Object.freeze({
       ...this.state,
       ...this.clearedDisplay(),
