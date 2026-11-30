@@ -1,0 +1,345 @@
+/*
+ * Host page for the T4 integration example.
+ *
+ * The palette is the same restrained neutral + indigo system already used by
+ * the element and the T2 demo (seed oklch(0.445 0.206 279.1)). No external
+ * font, image, icon, or CDN is loaded. System fonts and light/dark/auto only.
+ */
+
+:root {
+  color-scheme: light dark;
+  --host-bg: oklch(0.985 0 0);
+  --host-surface: oklch(1 0 0);
+  --host-text: oklch(0.24 0.012 279);
+  --host-muted: oklch(0.46 0.014 279);
+  --host-border: oklch(0.88 0.01 279);
+  --host-control-border: oklch(0.62 0.02 279);
+  --host-accent: oklch(0.445 0.206 279.1);
+  --host-accent-text: oklch(0.99 0 0);
+  --host-internal-bg: oklch(0.965 0.012 279);
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    "Hiragino Kaku Gothic ProN",
+    "Noto Sans JP",
+    sans-serif;
+  background: var(--host-bg);
+  color: var(--host-text);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --host-bg: oklch(0.17 0.01 279);
+    --host-surface: oklch(0.21 0.012 279);
+    --host-text: oklch(0.94 0.006 279);
+    --host-muted: oklch(0.78 0.012 279);
+    --host-border: oklch(0.34 0.014 279);
+    --host-control-border: oklch(0.58 0.02 279);
+    --host-accent: oklch(0.76 0.15 279);
+    --host-accent-text: oklch(0.18 0.01 279);
+    --host-internal-bg: oklch(0.25 0.02 279);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 1.5rem 1rem 3rem;
+  line-height: 1.6;
+  font-size: 1rem;
+}
+
+main,
+.page-header,
+.page-footer {
+  max-width: 76ch;
+  margin-inline: auto;
+}
+
+.page-header {
+  margin-bottom: 1.25rem;
+}
+
+.product-note {
+  margin: 0 0 0.25rem;
+  color: var(--host-muted);
+  font-size: 0.875rem;
+}
+
+h1 {
+  margin: 0 0 0.375rem;
+  font-size: 1.375rem;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+h2 {
+  margin: 0 0 0.375rem;
+  font-size: 1.0625rem;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+h3 {
+  margin: 0 0 0.375rem;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+p {
+  margin: 0 0 0.75rem;
+}
+
+.lede,
+.hint {
+  color: var(--host-muted);
+  font-size: 0.9375rem;
+}
+
+.lede {
+  margin: 0;
+}
+
+.panel {
+  padding: 1.25rem 0 0;
+  border-top: 1px solid var(--host-border);
+}
+
+.panel + .panel {
+  margin-top: 1.5rem;
+}
+
+#signin-panel {
+  max-width: 52ch;
+}
+
+.button-row,
+.switch-row,
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+  align-items: end;
+}
+
+.button-row {
+  margin: 0.75rem 0;
+}
+
+.button {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid var(--host-control-border);
+  border-radius: 8px;
+  background: var(--host-surface);
+  color: var(--host-text);
+  font: inherit;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+.button:hover {
+  border-color: var(--host-accent);
+}
+
+.button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--host-accent);
+  outline-offset: 2px;
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.button-primary {
+  background: var(--host-accent);
+  border-color: var(--host-accent);
+  color: var(--host-accent-text);
+}
+
+.button-quiet {
+  background: transparent;
+}
+
+.record-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.record-identity {
+  min-width: 0;
+  flex: 1 1 18rem;
+}
+
+.kicker {
+  margin: 0 0 0.125rem;
+  color: var(--host-muted);
+  font-size: 0.8125rem;
+}
+
+.viewer-line {
+  margin: 0;
+  color: var(--host-muted);
+  font-size: 0.9375rem;
+}
+
+.toolbar {
+  gap: 0.5rem;
+}
+
+.toolbar-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8125rem;
+  color: var(--host-muted);
+}
+
+.toolbar-field label {
+  font-weight: 600;
+}
+
+select {
+  min-height: 2.75rem;
+  max-width: 100%;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--host-control-border);
+  border-radius: 6px;
+  background: var(--host-surface);
+  color: var(--host-text);
+  font: inherit;
+  font-size: 0.9375rem;
+}
+
+.record-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.75rem 1.25rem;
+  margin: 1.25rem 0;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--host-border);
+  border-radius: 8px;
+  background: var(--host-surface);
+}
+
+.record-meta div {
+  min-width: 0;
+}
+
+.record-meta dt {
+  margin-bottom: 0.125rem;
+  color: var(--host-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.record-meta dd {
+  margin: 0;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.app-status {
+  min-height: 1.5rem;
+  margin: 0 0 0.75rem;
+  color: var(--host-muted);
+  font-size: 0.9375rem;
+}
+
+.timeline-surface {
+  --timeline-background: transparent;
+  --timeline-text: var(--host-text);
+  --timeline-muted: var(--host-muted);
+  --timeline-border: var(--host-border);
+  --timeline-accent: var(--host-accent);
+  --timeline-internal-background: var(--host-internal-bg);
+  --timeline-radius: 8px;
+  min-height: 6rem;
+}
+
+.entry-details {
+  margin-top: 1rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--host-border);
+  border-radius: 8px;
+  background: var(--host-surface);
+}
+
+.entry-details p:last-child {
+  margin-bottom: 0;
+}
+
+.role-switch {
+  margin-top: 1.75rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--host-border);
+}
+
+.page-footer {
+  margin-top: 2.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--host-border);
+  color: var(--host-muted);
+  font-size: 0.875rem;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  padding: 0.5rem 0.75rem;
+  background: var(--host-surface);
+  color: var(--host-text);
+  border: 1px solid var(--host-control-border);
+  border-radius: 6px;
+}
+
+.skip-link:focus {
+  left: 0.75rem;
+  top: 0.75rem;
+  z-index: 1;
+}
+
+@media (max-width: 26rem) {
+  body {
+    padding-inline: 0.75rem;
+  }
+
+  .record-meta {
+    grid-template-columns: 1fr;
+  }
+
+  .toolbar,
+  .switch-row {
+    width: 100%;
+  }
+
+  .toolbar-field,
+  .toolbar-field select,
+  .button {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

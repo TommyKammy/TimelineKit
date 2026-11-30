@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TimelineKit 統合例</title>
+    <link rel="stylesheet" href="/apps/integration/app.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">本文へ移動</a>
+    <header class="page-header">
+      <p class="product-note">TimelineKit T4 統合例</p>
+      <h1>業務レコードの履歴とコメント</h1>
+      <p class="lede">
+        参照 SQLite ホストの実ファイル DB に対する HTTP/same-origin 接続です。
+        Nobita と Draflow は使用していません。
+      </p>
+    </header>
+
+    <main id="main">
+      <section id="signin-panel" class="panel" aria-labelledby="signin-heading">
+        <h2 id="signin-heading">デモ利用者としてサインイン</h2>
+        <p class="hint">
+          デモ専用のループバック限定ログインです。本番の認証・認可・可用性を
+          提供するものではありません。固定の利用者だけを使用します。
+        </p>
+        <div id="role-buttons" class="button-row"></div>
+        <p id="signin-status" class="hint" role="status" aria-live="polite"></p>
+      </section>
+
+      <section id="app-panel" class="panel" hidden aria-labelledby="app-heading">
+        <div class="record-header">
+          <div class="record-identity">
+            <p id="record-kicker" class="kicker">ITSM インシデント / INC-1001</p>
+            <h2 id="app-heading" tabindex="-1">社内ポータルの画面が固まる</h2>
+            <p id="record-viewer" class="viewer-line"></p>
+          </div>
+          <div class="toolbar" role="group" aria-label="レコードと履歴の操作">
+            <div class="toolbar-field">
+              <label for="record-select">レコード</label>
+              <select id="record-select"></select>
+            </div>
+            <button id="signout-button" class="button button-quiet" type="button">
+              表示を終了
+            </button>
+          </div>
+        </div>
+
+        <dl class="record-meta">
+          <div>
+            <dt>対象レコード</dt>
+            <dd id="meta-subject"></dd>
+          </div>
+          <div>
+            <dt>表示中の利用者</dt>
+            <dd id="meta-viewer"></dd>
+          </div>
+          <div>
+            <dt>日時と操作主体</dt>
+            <dd>サーバーが確定します。クライアントからの指定は受け付けません。</dd>
+          </div>
+          <div>
+            <dt>公開範囲</dt>
+            <dd>
+              関係者向けコメントはこのレコードを閲覧できる関係者に表示されます。
+              メールや外部通知は送信しません。内部メモは担当者だけに表示されます。
+            </dd>
+          </div>
+        </dl>
+
+        <p id="app-status" class="app-status" role="status" aria-live="polite"></p>
+
+        <div id="timeline-mount" class="timeline-surface"></div>
+
+        <section
+          id="entry-details"
+          class="entry-details"
+          hidden
+          aria-labelledby="entry-details-heading"
+        >
+          <h3 id="entry-details-heading">選択した項目</h3>
+          <p id="entry-details-id"></p>
+          <p class="hint">
+            業務操作や外部処理はここから実行しません。詳細画面はホストの
+            ルーティングへ委譲する想定です。
+          </p>
+        </section>
+
+        <section class="role-switch" aria-labelledby="role-switch-heading">
+          <h3 id="role-switch-heading">利用者を切り替える</h3>
+          <p class="hint">
+            別のデモ利用者としてサインインし直します。前の利用者の履歴・下書き・
+            未解決投稿は破棄されます。
+          </p>
+          <div class="switch-row">
+            <div class="toolbar-field">
+              <label for="role-select">切り替え先の利用者</label>
+              <select id="role-select"></select>
+            </div>
+            <button id="switch-role-button" class="button" type="button">
+              この利用者で再読み込み
+            </button>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <footer class="page-footer">
+      <p>
+        参照実装による統合例です。認証・可用性・監査・保持の本番保証は含みません。
+      </p>
+    </footer>
+
+    <script type="module" src="/apps/integration/main.ts"></script>
+  </body>
+</html>

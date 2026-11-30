@@ -19,7 +19,16 @@
     "verify": "pnpm build && pnpm typecheck:only && pnpm test && pnpm smoke && pnpm check:packages",
     "clean": "pnpm -r --if-present run clean",
     "smoke": "node scripts/smoke-node.mjs",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "verify:consumers": "pnpm build && node scripts/verify-consumers.mjs",
+    "measure:bundles": "pnpm build && node scripts/measure-bundles.mjs --write",
+    "verify:bundles": "pnpm build && node scripts/measure-bundles.mjs --check",
+    "measure:performance": "node scripts/measure-performance.mjs",
+    "demo:integration": "node apps/integration/server.ts",
+    "test:integration": "playwright test --config playwright.integration.config.ts",
+    "typecheck:integration": "tsc -p apps/integration/tsconfig.json",
+    "verify:integration": "pnpm typecheck:integration && pnpm test:integration",
+    "verify:t4": "pnpm verify && pnpm verify:consumers && pnpm verify:bundles && pnpm verify:integration"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

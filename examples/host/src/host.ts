@@ -661,23 +661,50 @@ export function createReferenceTimelineHost(
     upper: number,
     clause: string,
   ): string {
-    // Access version is bound to the series membership (position <= upper),
-    // the viewer's ACL revision, and the authorized projection versions. New
-    // rows above the upper bound and unauthorized internal rows do not change
-    // it. Filter is deliberately not part of the disclosure context.
-    const row = db
+    // The access version answers one question: "did the disclosure context
+    // for this viewer change?" It is not a page membership/version counter.
+    //
+    // - A newly registered row has projection_version = 1 and contributes
+    //   nothing. A fresh refresh advances `upper` and creates a new `viewId`,
+    //   but the disclosure context is unchanged, so a committed submission
+    //   receipt survives refresh in the SDK.
+    // - Redaction / soft delete increments projection_version, so the
+    //   deterministic (entryId, projectionVersion) digest changes exactly for
+    //   viewers authorized to see that row.
+    // - ACL revision changes still invalidate every old cursor for the viewer.
+    // - Rows above the fixed cursor upper remain excluded; the cursor binds
+    //   upper separately.
+    // - Unauthorized internal rows never enter the SQL set, so their addition
+    //   or change cannot affect a participant viewer's version.
+    //
+    // A deterministic digest (rather than a count/sum) avoids state collisions
+    // between different redacted row/version combinations. The reference host
+    // never physically deletes entries; if a host adds physical deletion, it
+    // must add a monotonic tombstone/revision because deleting a version-1 row
+    // is intentionally invisible to this formula.
+    const rows = db
       .prepare(
-        `SELECT COUNT(*) AS total,
-                COALESCE(SUM(projection_version), 0) AS summed
+        `SELECT entry_id, projection_version
            FROM timeline_entry
-          WHERE scope_key = ? AND position <= ? AND ${clause}`,
+          WHERE scope_key = ? AND position <= ? AND ${clause}
+            AND projection_version > 1
+          ORDER BY entry_id ASC`,
       )
-      .get(scopeKey, upper) as unknown as { total: number; summed: number };
-    return `av_${sha256Hex([
+      .all(scopeKey, upper) as unknown as Array<{
+      entry_id: string;
+      projection_version: number;
+    }>;
+    const projectionDigest = sha256Hex(
+      rows.map(
+        (row) => `${row.entry_id}\u001f${String(row.projection_version)}`,
+      ),
+    );
+    return `av2_${sha256Hex([
+      'reference-host-access-v2',
       viewerKey,
+      scopeKey,
       String(acl.revision),
-      String(row.total),
-      String(row.summed),
+      projectionDigest,
     ]).slice(0, 40)}`;
   }
 

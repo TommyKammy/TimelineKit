@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "server.ts",
+    "main.ts",
+    "src/**/*.ts",
+    "../../playwright.integration.config.ts",
+    "../../test/integration/**/*.ts"
+  ]
+}

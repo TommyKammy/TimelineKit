@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TimelineKit performance baseline fixture</title>
+    <style>
+      /* Host page only supplies sizing; all component styling comes from the
+         shipped element stylesheet under test. */
+      html,
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #ffffff;
+        color: #171717;
+        font-family: system-ui, sans-serif;
+      }
+      #perf-host {
+        max-width: 68rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="perf-host"></main>
+    <script type="module" src="./fixture.ts"></script>
+  </body>
+</html>

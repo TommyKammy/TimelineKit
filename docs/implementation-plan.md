@@ -10,11 +10,11 @@
 | T1 Headless 閲覧 | **完了・管理者承認（SDK 単体）** | 純粋 core、validator、Controller、ページ系列、メモリ Provider。投稿状態機械は T3 |
 | T2 埋め込み UI | **完了・管理者承認** | Web Component、関数 API、標準 renderer、日時、テーマ、ja/en、限定 slot、破棄。browser 試験済み |
 | T3 コメント | **完了・管理者承認** | plain composer、モード別下書き、投稿状態機械、参照SQLite/HTTPホスト、認可・永続冪等性 |
-| T4 v0.1 統合 | 未着手 | ITSM 例、第 2 レコード種別、配布 fixture、browser 試験、文書 |
+| T4 v0.1 統合 | **完了・管理者承認（参照実装・検証範囲を明記）** | 実SQLite/HTTPのITSM・購買申請、tarball consumer、bundle/性能測定、独立browser縦断、ガイド |
 | T5 任意リッチ入力 | 延期 | Nobita adapter、rich 投稿契約、本文 renderer、形式版 |
 | T6 追加機能 | 延期 | 添付、メンション、同期、編集等から個別選択 |
 
-G0 は「契約の整合性」を確認した段階です。T1 は SDK 単体の閲覧範囲を実装・試験しましたが、ホストの永続化・認可・原子的確定が必要な第 14 章の受入ケースは合格していません。
+以下の各段階の成果説明は、その段階を終了した時点の記録です。G0 は契約の整合性、T1 は SDK 単体の閲覧範囲を確認しました。永続化・認可・原子的確定は T3、実HTTPのbrowser縦断・配布・測定は T4 で追加し、現在のケース別判定と残る未検証は[受入追跡表](acceptance-tracking.md)に集約します。
 
 ## T1 の成果物（SDK 単体）
 
@@ -112,7 +112,7 @@ SDK 側（`flash-t3-sdk`）で実装・検証したもの:
 参照ホスト（`flash-t3-host`、実装・検証済み）:
 
 - `node:sqlite` 参照ホスト: `BEGIN IMMEDIATE`、WAL、busy_timeout、scope 順序行、opaque cursor、冪等結果、内部 `timeline_source_dedup`。
-- commit 直後の応答喪失、別接続の並行再送、権限変更、保持期限の試験。
+- commit 直後の応答喪失、別接続の並行再送、権限変更を試験。使用済みキーは無期限保持方式でredaction・再起動後の安全性を確認し、期限切れ方式を実装・検証したとは主張しない。
 
 終了条件: C01〜C10、A01〜A08、D03〜D06、D09 の該当行を更新できる。SDK・参照ホストとも[受入追跡表](acceptance-tracking.md)を更新済み。実browser縦断、配布・計測はT4、実機の読み上げ・IMEや本番運用保証は未検証として分離する。
 
@@ -121,7 +121,7 @@ SDK 側（`flash-t3-sdk`）で実装・検証したもの:
 - ITSM チケットの縦断例（担当者画面 / 利用者画面）と、別の `subject.type` の例。
 - 配布 tarball の空 consumer、型検査、通常 import、Custom Element 登録。
 - 最小 consumer の bundle サイズ測定（minified / gzip / Brotli）と予算との差の記録。
-- browser 試験（主要 Chromium / Firefox / Safari の対象版を記録）。
+- browser 試験（Chromium / Firefox / WebKit の実行版を記録。WebKit automationをSafari製品版の実機試験と混同しない）。
 - Provider 実装ガイド、移行方針、リリース文書。
 - 終了条件: 第 14 章の必須ケースを、SDK 単体とホスト側の区別を保って完了する。P02 / P03 / I01〜I03 を含む。
 

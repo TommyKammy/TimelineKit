@@ -993,7 +993,11 @@ export class TimelineView {
       );
       toggle.setAttribute('aria-expanded', String(expanded));
     });
-    target.append(body, toggle);
+    // Keep the disclosure control above the text, like a native <details>
+    // summary. Placing it after the body pushed the focused button thousands of
+    // pixels down when a long text expanded. The control must stay where the
+    // person activated it; never scrollIntoView or move the reading position.
+    target.append(toggle, body);
   }
 
   private deepActiveElement(): Element | null {

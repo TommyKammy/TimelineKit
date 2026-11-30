@@ -1,0 +1,259 @@
+{
+  "schemaVersion": 1,
+  "phase": "T4-P02",
+  "measuredAt": "2026-11-30T07:22:17.622Z",
+  "command": "pnpm measure:bundles",
+  "toolchain": {
+    "node": "v26.13.0",
+    "pnpm": "10.34.9",
+    "vite": "8.4.0",
+    "rolldown": "1.3.4",
+    "typescript": "7.0.2",
+    "playwright": "1.65.1"
+  },
+  "conditions": {
+    "bundler": "Vite build library mode",
+    "format": "esm",
+    "target": "es2022",
+    "minify": "oxc",
+    "comments": "none",
+    "debugComments": "absolute temporary module-id comments removed after build; runtime bytes unchanged",
+    "sourcemap": false,
+    "mode": "production",
+    "cssCodeSplit": false,
+    "emptyOutDir": true,
+    "reportCompressedSize": false,
+    "commandTimeoutMs": 180000,
+    "external": [],
+    "included": [
+      "runtime code actually referenced by each fixture",
+      "standard element CSS (shipped as a JavaScript string)",
+      "standard inline arrow glyph",
+      "optional ja dictionary for fixture C"
+    ],
+    "excluded": [
+      "source maps",
+      "demo application",
+      "Nobita / Draflow",
+      "tests, fixtures and type-only imports",
+      "external fonts, images, icon fonts and URLs"
+    ],
+    "compression": {
+      "gzip": {
+        "level": 9,
+        "library": "node:zlib.gzipSync"
+      },
+      "brotli": {
+        "quality": 11,
+        "mode": "text",
+        "library": "node:zlib.brotliCompressSync"
+      }
+    }
+  },
+  "dependencyModel": {
+    "consumer": "empty temp directory outside the workspace",
+    "install": "pnpm install --ignore-scripts --offline",
+    "runtimeResolution": "packed @timelinekit/core and @timelinekit/element tarballs only",
+    "coreOverrideReason": "Both packages remain private/unpublished, so the element tarball declares @timelinekit/core at 0.0.0 and the consumer maps it to the local core tarball with pnpm.overrides.",
+    "externalRuntimeDependencies": [],
+    "installedVersions": {
+      "core": "0.0.0",
+      "element": "0.0.0"
+    },
+    "runtimeDependencies": {
+      "core": [],
+      "element": [
+        "@timelinekit/core"
+      ]
+    }
+  },
+  "budgetBasis": "Combined gzip bytes of every emitted JS and CSS artifact per fixture; B/C are cumulative runtime totals, not sums of separately compressed files.",
+  "budgets": {
+    "aGzipBytes": 10240,
+    "bGzipBytes": 20480,
+    "cGzipBytes": 46080
+  },
+  "fixtures": [
+    {
+      "id": "a",
+      "name": "core",
+      "label": "A pure core",
+      "source": "bundle/a-core.ts",
+      "includes": [
+        "@timelinekit/core"
+      ],
+      "uses": [
+        "validateTimelineEntry",
+        "toEntryDisplayView",
+        "createTextPreview"
+      ],
+      "budgetBytes": 10240,
+      "withinBudget": true,
+      "sizes": {
+        "js": {
+          "rawBytes": 21713,
+          "gzipBytes": 5816,
+          "brotliBytes": 5070
+        },
+        "css": {
+          "present": false,
+          "rawBytes": 0,
+          "gzipBytes": 0,
+          "brotliBytes": 0
+        },
+        "combined": {
+          "rawBytes": 21713,
+          "gzipBytes": 5816,
+          "brotliBytes": 5070
+        },
+        "artifactSha256": "20b60e1779f90ec09863b5469cea379773781bc2d9eb670a314b335510de7ddf",
+        "artifactSetSha256": "7f4ca2a38ca8b75b97b2a263b24a8112bdb5105279cd05c0aa43a73a67e4b172",
+        "artifacts": [
+          {
+            "path": "bundle.js",
+            "bytes": 21713,
+            "sha256": "20b60e1779f90ec09863b5469cea379773781bc2d9eb670a314b335510de7ddf",
+            "gzipBytes": 5816,
+            "brotliBytes": 5070
+          }
+        ],
+        "jsFiles": [
+          "bundle.js"
+        ],
+        "cssFiles": [],
+        "otherFiles": [],
+        "externalRuntimeImports": [],
+        "requireCalls": [],
+        "embeddedEvidence": {
+          "standardCssInJs": false,
+          "inlineArrowGlyph": false,
+          "externalUrlLiterals": []
+        }
+      }
+    },
+    {
+      "id": "b",
+      "name": "controller",
+      "label": "B core + controller",
+      "source": "bundle/b-controller.ts",
+      "includes": [
+        "@timelinekit/core",
+        "@timelinekit/core/controller"
+      ],
+      "uses": [
+        "validateTimelineEntry",
+        "toEntryDisplayView",
+        "createTimelineController",
+        "list",
+        "submit",
+        "resolveSubmission"
+      ],
+      "budgetBytes": 20480,
+      "withinBudget": true,
+      "sizes": {
+        "js": {
+          "rawBytes": 65821,
+          "gzipBytes": 14670,
+          "brotliBytes": 12888
+        },
+        "css": {
+          "present": false,
+          "rawBytes": 0,
+          "gzipBytes": 0,
+          "brotliBytes": 0
+        },
+        "combined": {
+          "rawBytes": 65821,
+          "gzipBytes": 14670,
+          "brotliBytes": 12888
+        },
+        "artifactSha256": "e3c6be375609e6c27df371a647f44be4586ffef4a27967d78adef0aea7d8e416",
+        "artifactSetSha256": "a5836fa244550fd92de3ab73b90c09f95fa52001cfa376d8915ec97b4eaf4062",
+        "artifacts": [
+          {
+            "path": "bundle.js",
+            "bytes": 65821,
+            "sha256": "e3c6be375609e6c27df371a647f44be4586ffef4a27967d78adef0aea7d8e416",
+            "gzipBytes": 14670,
+            "brotliBytes": 12888
+          }
+        ],
+        "jsFiles": [
+          "bundle.js"
+        ],
+        "cssFiles": [],
+        "otherFiles": [],
+        "externalRuntimeImports": [],
+        "requireCalls": [],
+        "embeddedEvidence": {
+          "standardCssInJs": false,
+          "inlineArrowGlyph": false,
+          "externalUrlLiterals": []
+        }
+      }
+    },
+    {
+      "id": "c",
+      "name": "element",
+      "label": "C element + plain composer",
+      "source": "bundle/c-element.ts",
+      "includes": [
+        "@timelinekit/core",
+        "@timelinekit/core/controller",
+        "@timelinekit/element",
+        "@timelinekit/element/define",
+        "@timelinekit/element/locales/ja"
+      ],
+      "uses": [
+        "createTimeline",
+        "@timelinekit/element/define",
+        "plain composer",
+        "ja dictionary",
+        "standard CSS"
+      ],
+      "budgetBytes": 46080,
+      "withinBudget": true,
+      "sizes": {
+        "js": {
+          "rawBytes": 147926,
+          "gzipBytes": 33011,
+          "brotliBytes": 28258
+        },
+        "css": {
+          "present": false,
+          "rawBytes": 0,
+          "gzipBytes": 0,
+          "brotliBytes": 0
+        },
+        "combined": {
+          "rawBytes": 147926,
+          "gzipBytes": 33011,
+          "brotliBytes": 28258
+        },
+        "artifactSha256": "ff5010e0a6057e3ce6049226679de1572222068a0dcb7818d41a1903a9323692",
+        "artifactSetSha256": "2da123274d91d9f12d7ad301e3ffa6547f633471f11c149ad641a010324d28d9",
+        "artifacts": [
+          {
+            "path": "bundle.js",
+            "bytes": 147926,
+            "sha256": "ff5010e0a6057e3ce6049226679de1572222068a0dcb7818d41a1903a9323692",
+            "gzipBytes": 33011,
+            "brotliBytes": 28258
+          }
+        ],
+        "jsFiles": [
+          "bundle.js"
+        ],
+        "cssFiles": [],
+        "otherFiles": [],
+        "externalRuntimeImports": [],
+        "requireCalls": [],
+        "embeddedEvidence": {
+          "standardCssInJs": true,
+          "inlineArrowGlyph": true,
+          "externalUrlLiterals": []
+        }
+      }
+    }
+  ]
+}

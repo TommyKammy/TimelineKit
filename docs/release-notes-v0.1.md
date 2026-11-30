@@ -1,0 +1,165 @@
+# TimelineKit v0.1 リリースノート（T4 統合）
+
+- 日付: 2026-11-30
+- 段階: **T4 v0.1 統合（管理者 final gate 済み、未公開）**
+- 基点: `302c293`（T3 承認済み）
+- 配布状態: **未公開**。`@timelinekit/core` / `@timelinekit/element` は `private: true`、`license: UNLICENSED`、version `0.0.0` のままで、npm namespace の確保・publish は行っていません。GitHub への push も行いません（リモート未登録）。
+
+本書は T4 の配布・互換性・使用開始の記録です。統合 app は管理者の単独 final gate で 73 passed / 2 skipped（実 HTTP / 実 SQLite / 3 engine）を確認しました。性能測定は SDK 修正後に別担当が再測定した実測を参考値として記載し、canonical report を正とします。
+
+## 1. この版に含まれるもの
+
+| 段階 | 内容 |
+|---|---|
+| G0 | DTO 型、JSON Schema 3 種、合成 fixture、ADR-01〜06、依存方向、公開境界 |
+| T1 | 純粋 core の validator / 表示変換、headless Controller（取得・filter・ページ系列・保持上限・destroy）、メモリ Provider 例 |
+| T2 | `<timeline-kit>` / `createTimeline`、標準 renderer、日時、テーマ、ja / en、限定 slot / parts / CSS 変数、破棄 |
+| T3 | plain composer、audience 別 draft、投稿状態機械（sending / pending / unknown / committed / rejected / expired）、参照 SQLite / HTTP ホスト |
+| T4 | 配布 tarball の空 consumer 検証、型解決、実 Chromium consumer、bundle サイズ測定、配布・互換性・リリース文書。ITSM 統合例は [統合ガイド](integration-guide.md) / [Provider 実装ガイド](provider-implementation-guide.md) で 73 passed / 2 skipped、性能ベースラインは別担当 |
+
+管理者の単独 final gate では `pnpm verify:t4`（verify 457 tests / 29 files、consumers PASS、bundle A 5,816 / B 14,670 / C 33,011 B gzip 一致、integration 73 passed / 2 skipped）、`pnpm test:browser`（247 passed / 2 skipped）、`pnpm measure:performance`（351/351 assertions）、host 型検査、`git diff --check` が成功しました。
+
+T4 では **公開型・API・DTO 契約を維持**しています。実装には、長文 disclosure の focus 安定化、参照 host の accessVersion（通常 append と開示変更の分離）、bounded 受信 reader と host streaming 修正（成功 wire の 1 MiB 上限は不変）など、統合で判明した修正を含みます。公開契約や機能を縮小したものではありません。追加したのは配布検証 script、consumer fixture、測定記録、文書、root の検証 command です。統合 app は `apps/integration/` の新規成果物で、既存 `apps/demo` は変更しません。
+
+## 2. パッケージと公開 entry
+
+| entry | 種別 | 内容 |
+|---|---|---|
+| `@timelinekit/core` | 純粋 | DTO 型、`LIMITS`、enum 定数、validator、表示変換 |
+| `@timelinekit/core/controller` | I/O 調整 | Provider 契約、Controller、投稿状態機械、エラー契約 |
+| `@timelinekit/core/schema/*.json` | JSON Schema | Entry / Page / SubmissionStatus（Draft 2020-12） |
+| `@timelinekit/element` | browser | `createTimeline`、`<timeline-kit>` の型、標準表示、plain composer |
+| `@timelinekit/element/define` | browser 副作用 | `<timeline-kit>` の明示登録 |
+| `@timelinekit/element/locales/ja` | 静的データ | 日本語辞書 `ja` |
+
+ESM と `.d.ts` のみを配布します。`exports` にない `dist` 内部 path、`src`、`test`、`fixture` は公開契約ではありません。実行時依存は 0（element の `@timelinekit/core` を除く）です。
+
+## 3. 配布検証（P01 / P03）
+
+`pnpm verify:consumers` で、workspace 外の空 consumer に**実 tarball だけ**を `pnpm install --ignore-scripts --offline` で導入し、次を確認しました。
+
+- `@timelinekit/core` と `@timelinekit/element` の tarball は `dist` / `schema` / `package.json` だけを含み、`src`・test・fixture・secret を含まない。
+- element tarball の `workspace:*` は `0.0.0` に変換され、`dependencies` は `@timelinekit/core: "0.0.0"` になる。
+- consumer 内の解決先は tarball 展開先で、workspace の `packages/*/src` ではない。core のローカル解決だけを `pnpm.overrides` で行う（未公開のため）。
+- root TypeScript 7.0.2 で consumer を型検査でき、公開 `.d.ts` と `exports` で解決できる。
+- Node v26.13.0 で core の `validateTimelineEntry` / `toEntryDisplayView` と controller の list / submit / status lookup / terminal が **DOM なし**で動く。
+- Chromium 159.0.8154.6 で、`@timelinekit/element` の通常 import は登録副作用がなく、`@timelinekit/element/define` だけが `<timeline-kit>` を登録する。
+- 実 Chromium で `createTimeline` + 標準 plain composer + `ja` 辞書が動き、投稿が Provider に到達し、commit 後の refresh で表示される。Nobita / Draflow は使わない。
+- page error 0、console error 0、同一 origin 以外の request 0。終了後に temp dir / server / browser を残さない。
+
+tarball の実測（2026-11-30）:
+
+| パッケージ | サイズ | source / test / fixture / secret |
+|---|---:|---|
+| `@timelinekit/core@0.0.0` | 62,365 B | 0 |
+| `@timelinekit/element@0.0.0` | 66,725 B | 0 |
+
+## 4. サイズ測定（P02）
+
+同一 Vite 8.4.0 / Rolldown 1.3.4 / Oxc、ESM、`target: es2022`、source map なし、minify ありの条件で、実 runtime を使う 3 fixture を測定しました。B / C は累積で、C は element が内部で使う core / controller / CSS を含みます。予算比較は各 fixture の全 artifact を連結して 1 回 gzip した値です。
+
+| Fixture | combined gzip | 予算 | 差 |
+|---|---:|---:|---:|
+| A pure core | 5,816 B | 10 KiB | 4,424 B under |
+| B core + controller | 14,670 B | 20 KiB | 5,810 B under |
+| C element + plain composer | 33,011 B | 45 KiB | 13,069 B under |
+
+- CSS は独立 asset ではなく JavaScript 文字列として同梱されるため、CSS asset は 0、CSS bytes は JS / combined に含まれます。
+- 3 fixture とも外部 runtime import は 0 です。
+- artifact ごとの SHA-256、gzip level 9、Brotli quality 11、除外条件、再現方法は [bundle measurements](measurements/bundle.md) を参照してください。
+
+予算内であることは設計目標に対する実測であり、導入先での転送時間や実行性能を保証する SLA ではありません。
+
+## 5. 性能ベースライン（参考）
+
+`pnpm measure:performance` による 2026-11-30 の source runtime（Vite dev server、single machine / single Chromium、in-memory Provider、長文 toggle 修正後）の実測です。351/351 assertions、500 件保持、8 MiB 上限での 1 page 置換と超過保持なし、長文 toggle の shift 0 px / focus 維持 / scrollY 不変、mount / destroy 100 cycles 後の DOM nodes / listeners の baseline 復帰を確認しました。
+
+個々の latency、heap、長 task の数値は run ごとに揺れるため、このリリースノートには転記しません。canonical な [performance baseline](measurements/performance-baseline.md) と raw JSON を参照してください。minify / gzip 済み production bundle の性能ではなく、P95 / FPS / paint / INP の保証でもありません。
+
+## 6. G0 → T4 の移行
+
+G0 は契約のみで、実行時の validator / Controller / UI / composer はありませんでした。T1〜T3 で公開 API が追加され、T4 はその配布形態を検証しました。既存 consumer が G0 の型だけを使っている場合、T1〜T3 の追加は additive です。削除・改名・意味変更は行っていません。
+
+- T1: `validateTimelineEntry` / `validateTimelinePage` / `validateSubmissionStatus`、`createTextPreview`、`toEntryDisplayView`、`createTimelineController` を追加。詳細は [T1 migration note](migrations/T1-headless-viewer.md)。
+- T2: `createTimeline`、`<timeline-kit>`、`@timelinekit/element/define`、`@timelinekit/element/locales/ja`、標準表示、テーマ、slot / parts / CSS 変数を追加。詳細は [T2 migration note](migrations/T2-embedding-ui.md)。
+- T3: plain composer、`submit` / `resolveSubmission` / `retrySubmission`、投稿状態機械、`timeline-draft-state` を追加。詳細は [T3 migration note](migrations/T3-comment-composer.md)。
+- T4: 公開型・API・DTO 契約は維持。長文 disclosure の focus 安定化、参照 host の accessVersion 分離、bounded 受信 reader / host streaming 修正（成功 wire 1 MiB 上限は不変）などの実装修正を含み、配布検証と文書を追加。
+
+DTO の `schemaVersion` は `1` のままです。package version は `0.0.0` で、schemaVersion とは独立です。未知の `schemaVersion` は検証エラー、既知 schema 内の未知 `eventType` は認可済み `summary` による汎用表示へ fallback します。
+
+## 7. 使用開始
+
+```sh
+pnpm install
+pnpm build
+pnpm test
+pnpm verify
+```
+
+配布物をローカル tarball として試す場合:
+
+```sh
+pnpm verify:consumers
+pnpm measure:bundles   # build を含む
+pnpm verify:bundles
+```
+
+T4 の統合・性能を含む確認:
+
+```sh
+pnpm typecheck:integration
+pnpm test:integration
+pnpm measure:performance
+pnpm verify:t4
+```
+
+`pnpm verify:t4` は `verify` + `verify:consumers` + `verify:bundles` + `verify:integration` を実行します。性能測定は時間が長いため含めず、`pnpm measure:performance` を個別に実行します。統合例の画面は `pnpm demo:integration` で `http://127.0.0.1:4183/apps/integration/?env=dev` に起動します（`pnpm test:integration` とは同時実行不可）。
+
+利用例:
+
+```ts
+import { createTimelineController } from '@timelinekit/core/controller';
+
+const controller = createTimelineController({
+  provider: hostProvider, // list()、投稿する場合は submitComment + getSubmissionStatus
+  context: { scope: hostScope, viewerKey: hostSessionKey },
+  createSubmissionId: () => crypto.randomUUID(),
+});
+await controller.refresh();
+```
+
+```ts
+import { createTimeline } from '@timelinekit/element';
+import { ja } from '@timelinekit/element/locales/ja';
+
+const timeline = createTimeline(hostContainer, {
+  provider: hostCommentingProvider,
+  context: { scope: hostScope, viewerKey: hostSessionKey },
+  createSubmissionId: () => crypto.randomUUID(),
+  dictionary: ja,
+  locale: 'ja-JP',
+  timeZone: 'Asia/Tokyo',
+});
+```
+
+詳細は [配布ガイド](distribution-guide.md) と [互換性](compatibility.md) を参照してください。
+
+## 8. 既知の制約
+
+- **実機 IME / 読み上げ**: DOM の composition event を模擬した試験と、キーボード操作の browser 試験はありますが、OS / IME 実機、screen reader 実機での読み上げは未検証です。WCAG 全体への適合を主張しません。
+- **本番認証・認可**: 参照 SQLite / HTTP ホストで確認した範囲を超え、導入先の本番認証・認可・可用性・監査・保持を保証しません。TimelineKit は認可を決定せず、ホストが認可済み集合を返します。
+- **保持期限方式**: 参照ホストは投稿結果の使用済みキーを無期限に保持します。`expired` / 照合要求へ切り替える期限方式は未実装です。
+- **T5 延期**: Nobita adapter、rich 投稿、本文 renderer、添付、メンション、リアルタイム同期、編集は v0.1 の対象外です。plain 利用へ依存を追加していません。
+- **Safari 実機 / モバイル**: Playwright WebKit 27.2 は Safari 製品版と同一ではありません。Safari 実機、iOS、Android、モバイル browser は未検証です。
+- **Node 24.x / 25.x**: `engines.node >= 24.0.0` を宣言していますが、検証済みは Node v26.13.0 だけです。
+- **SSR**: `core` / `controller` のみ保証範囲です。element のサーバー描画・hydration は対象外です。
+- **配布**: npm へ公開していません。`private: true` / `UNLICENSED` のローカル tarball 検証だけです。registry install、namespace、publish は未実施です。
+- **サイズ**: 予算内の実測はありますが、導入先の network / CPU / DOM 条件での性能保証ではありません。統合・性能の数値は別担当の記録を正とします。
+- **受入**: P01 / P02 / P03 の配布範囲と統合例（I01〜I03）は管理者 final gate まで検証済みですが、第 14 章の全ケースを合格にしたわけではありません。Safari 実機・IME・読み上げ等の未検証範囲は [acceptance-tracking.md](acceptance-tracking.md) を参照してください。
+
+## 9. セキュリティと運用
+
+- core / element は外部解析サービスへ自動通信しません。外部 font / image / CDN を読みません。
+- 本文・ラベル・辞書・error は textContent で描画し、HTML として解釈しません。renderer はホストがコードで登録し、JSON から import / eval しません。
+- 投稿は `submissionId` に束縛した冪等処理で、結果不明時は同じ ID で照会します。新 ID の自動作成や、通信失敗を保存失敗と断定する表示はしません。
+- 本番では、認可済み集合の決定、cursor の束縛・TTL・秘匿、redaction、保持期限、監査、バックアップをホストが担当します。

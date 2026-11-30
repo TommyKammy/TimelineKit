@@ -13,11 +13,11 @@
 
 | 段階 | 状態 | コミット | ゲート |
 |---|---|---|---|
-| G0 | 完了・管理者承認 | G0の初回ローカルコミット（履歴参照） | 型・Schema・fixture・6 ADR・依存境界、整合性検査 |
-| T1 | 完了・管理者承認 | T1ローカルコミット（履歴参照） | pure validator / 表示変換 / Headless閲覧 / 世代・保持上限 / メモリProvider |
-| T2 | 完了・管理者承認 | T2ローカルコミット（履歴参照） | element / 関数API / ja・en / テーマ / renderer / browser検証 |
-| T3 | 完了・管理者承認 | T3ローカルコミット（履歴参照） | 投稿状態 / 下書き分離 / 永続SQLiteホスト / 認可・冪等性・障害復旧 |
-| T4 | 未着手 | — | ITSM・第2レコード / tarball consumer / bundle・負荷計測 / 文書 / 全受入 |
+| G0 | 完了・管理者承認 | `e85465e` | 型・Schema・fixture・6 ADR・依存境界、整合性検査 |
+| T1 | 完了・管理者承認 | `e62d50a` | pure validator / 表示変換 / Headless閲覧 / 世代・保持上限 / メモリProvider |
+| T2 | 完了・管理者承認 | `deb8c92` | element / 関数API / ja・en / テーマ / renderer / browser検証 |
+| T3 | 完了・管理者承認 | `302c293` | 投稿状態 / 下書き分離 / 永続SQLiteホスト / 認可・冪等性・障害復旧 |
+| T4 | 完了・管理者承認（明記した参照実装・検証範囲） | 本段階ローカルコミット（履歴参照） | ITSM・購買申請 / tarball consumer / bundle・有限負荷計測 / 文書 / ケース別受入と未検証の明示 |
 
 ## G0 レビュー記録
 
@@ -96,6 +96,41 @@
 - 管理者の最終再実行: `pnpm verify` が423 tests / 25 files、build、型検査、Node smoke、package境界を含め成功。`pnpm test:browser` は244 passed / 2 skipped（撮影の非Chromiumのみ）。追加host tsconfigとdiff checkも成功。
 - 管理者がブラウザで標準composerを表示し、lightと320px darkの入力・公開範囲・送信ボタンを目視確認。証跡は `test/browser/screenshots/composer-light-review.png` / `composer-dark-narrow-review.png`。consoleはfixtureのfavicon 404のみ。レビュー用の一時Vite jobを終了・回収した。
 - host文書と受入表を統合し、実DB/HTTP/workerの参照ホスト受入と、T4へ残す実ブラウザ縦断・配布・計測、実機IME/読み上げ未検証を区別した。T3を実装段階として承認する。
+
+## T4 の担当と所有境界
+
+- 基点コミット: `302c293`（T3）。G0/T1/T2/T3の順次ローカルコミットを完了。push/publishなし。
+- `flash-t4-integration`: 新規ITSM/第2レコード統合app、実HTTP・Cookie/CSRF・SQLite・composer縦断、専用Playwright試験、Providerガイド。既存T2の閲覧専用demoは保持。
+- `flash-t4-distribution`: 空consumerへ実tarball導入、公開型/import/明示登録、production最小fixtureのminified/gzip/Brotli計測、配布/互換性/リリース文書。root config/lockの唯一の編集担当。
+- `flash-t4-performance`: 実browserで50/100/500件、8MiB、長文展開、mount/destroy、DOM/longtask/heapの有限ベースラインと再現script。性能保証と測定値を分ける。
+- SDK/hostのコード変更は原則禁止とし、統合や計測で発見した不備は親へ根拠付きで差戻す。無断の機能削除・予算引上げ・仮想スクロール追加をしない。
+- 自動試験と実機未検証（Safari製品版・IME・読み上げ）を区別し、受入表の未検証を隠して全合格にしない。
+- 稼働初期の統合architecture共有後、`flash-t4-independent` を追加。所有は新規integration独立browser試験のみ、配布・性能scriptはread-onlyで証拠チェーンを検査する。
+- 統合は4183の一時UI、port0の環境別SQLite hostと閉じたcontrolを所有。Node側0600 statefileのcontrol tokenをブラウザへ渡さない。親は起動失敗時の他process statefile誤削除と、temp root削除前の対象確認をレビュー依頼した。
+- 親はintegration mainのrole再loginごとのlistener蓄積、遅いlogin中のsignout後の復活、login完了待ち中の旧内部draft保持を指摘。login直列化・世代照合・旧表示即時破棄と独立browser回帰を依頼した。
+- 性能担当の初回ベースラインは351 assertions成功、500行/8MiB/100回mount-destroyを測定。ただし長文展開でfocusされたtoggleが1162px下へ移動して画面外になる観察があった。親がview.tsを実読し、元SDK担当へ安定位置のdisclosure controlと3engine回帰の限定修正を許可。toggleをbody前へ配置し、勝手なscroll処理は追加しなかった。
+- 親がfix差分と新browser回帰を実読し、既存3engine browser全体を再実行：247 passed / 2 skipped。toggle位置・viewport内focus・preview/full/ariaの回帰も成功。性能・consumer・bundleは修正後の再実行を依頼済み（初回値は暫定扱い）。
+- 独立担当の配布/性能read-only監査では、実tarball隔離、0runtimeexternal、累計gzip、CSS内包、longtask observerの自己検証・flushを確認。runnerの永久hang/強制killまでのcleanup保証はしないと区別し、配布subprocess timeoutと性能docの限定表現を追加依頼。独立8 integrationケースは作成済みで実HTTP試験の実行調整中。
+- fix後の性能再測定は351/351成功、toggle移動0px・viewport内・scroll0→0・focus保持を確認（担当証跡）。配布再測定はgzip A=5,816/B=14,670/C=33,011 bytesと全予算内。親による最終全体gate前の担当報告として扱う。
+- 実HTTP縦断で、新規投稿の通常appendまでhost accessVersionが変化し、committed後refreshでSDKが権限変更としてterminalを消す不整合を検出。親も算定関数を実読し、SDKのaccess破棄は弱めず、host側で通常membership追加（viewId/upper）と開示変更（accessVersion）を分離する限定修正を元host担当へ依頼した。統合試験の期待値は緩めない。
+- authEpochだけではSet-Cookieの副作用を無効化できないため、signout後も旧login networkがsettleするまで新loginを許さない直列化を追加依頼。独立caseは新要求0・待機後の再login可能まで確認する。
+- host AV fixは認可済みprojection_version>1のID/版digest（av2_）へ変更。親がsourceと新regressionを実読し、host計120 tests/10 files・hosttsc・diffcheckを再実行して成功。通常appendのAV安定、権限/伏字変更で破棄するSDKの安全境界を維持。旧AV cursorはVIEW_CHANGED、物理delete追加時には別の単調revisionが必要と明記。
+- 親がHTTP adapterのresponse.text後検査を発見し、1MiB超過までに受信を止めるstream readerへ限定差戻し。新negativeで途中cancel・chunk分割UTF8・偽Content-Length・abort/途絶を確認する。成功wire予算は既存1MiBを維持（4KiBはerror/statusのmessageフィールド上限でありstatus JSON全体上限と混同しない）。修正後、Node serverもfresh processで再起動して実HTTP縦断を最終検証する。
+- AV fix後のfresh processでintegrationは73 passed / 2 skipped（担当報告、独立8 cases ×3enginesを含む）。adapter修正後にも再実行する。C06は本物ACL変更でaccess破棄されることを正しい挙動とし、既に回収できたreceipt/POST1回/DB1行と区別する。
+- 親がITSM担当者light/dark、利用者320px、購買申請の担当者/利用者の計5画像を実見し、公開範囲・標準入力・2業務の文脈・狭い画面の折返しを確認。UIの追加再設計は不要と判断。
+- bounded reader修正は担当報告で新15件成功、host計135 tests/11 files・verify452 tests/29 files。親はreader sourceを実読し、実chunk byte上限・UTF8・途中cancel・abort安全化を確認。独立8cases×3は24/24成功。
+- 並行Playwright runが同一outputDirのtraceを消すrunner干渉が確定したため、4183/PW実行所有を統合担当→親の一列へ限定。途中失敗は最終判定に混ぜず、sourcefreeze後の単独全体runを使う。
+- 起動statefileの既知所有形式以外は削除拒否し、cleanupでも自分の所有を再確認すること、temp rootはprefixだけでなく作成時canonical pathと一致を確認することを最終差戻し。ユーザー指定の無関係ファイルや他runのtempdirを削除しないnegativeを追加する。
+
+## T4 管理者最終承認
+
+- 全実装担当からsource freezeと資源の引渡しを受領後、管理者が単独・逐次で `pnpm verify:t4 && pnpm test:browser && pnpm measure:performance && pnpm exec tsc -p examples/host/tsconfig.json && git diff --check` を再実行し、全て成功。
+- unit/host/startup等は **457 tests / 29 files**（内host/DDL **135 tests / 11 files**、起動所有negative **6 tests**）。component browser **247 passed / 2 skipped**、実HTTP integration **73 passed / 2 skipped**、独立integrationは **24/24成功**。skipは非Chromiumの撮影だけ。
+- tarball consumerは実tgzをrepo外で導入し、型/Node DOMなし/Chromium plain composer/明示defineを確認。workspace source fallbackなし、外部runtime依存0。
+- bundleの再測定一致を確認：累積gzip **5,816 / 14,670 / 33,011 bytes**（A pure/B controller/C element+composer）、10/20/45KiB予算内。性能は **351/351 assertions**、500行・8MiB・100 cyclesを確認。長文toggle移動0px/focus・scroll維持。canonicalの[サイズ](measurements/bundle.md)・[性能](measurements/performance-baseline.md)に測定条件と残余を保持。
+- 起動所有はmarker/version/pid/runId一致と、作成時realpath完全一致・symlink拒否へ修正。生存owner/未知file/他runのtempを壊さない回帰を確認。管理者が4173/4183 listenerなしと今回runのstate/SQLite temp/consumer temp削除を確認。常駐テストjobなし。
+- 受入表・実装計画・release文書を最終結果へ整合。screen reader/実IME/Safari製品版/本番運用/期限切れ方式等の未検証を残し、全41ケースの無条件合格とはしない。T5/T6は延期、未公開private/UNLICENSEDを維持。
+- 管理者はT4を依頼範囲の実装段階として承認し、本記録と成果を5番目のローカルコミットへ含める。push/publish・remote追加は行わない。
 
 ## T1以降のレビュー重点
 

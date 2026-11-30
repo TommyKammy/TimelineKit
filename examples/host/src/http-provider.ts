@@ -56,7 +56,13 @@ export type HttpTimelineProviderOptions = {
 };
 
 const PAGE_BYTES_MAX = 1024 * 1024;
-const ERROR_BODY_BYTES_MAX = 8 * 1024;
+/** Error bodies are bounded to the 4 KiB message/status contract. */
+const ERROR_BODY_BYTES_MAX = 4 * 1024;
+/**
+ * Successful list / submit / status wire bodies keep the 1 MiB transport
+ * budget. 4 KiB is a message-field limit, not the whole SubmissionStatus DTO.
+ */
+const STATUS_BYTES_MAX = 1024 * 1024;
 const utf8Encoder = new TextEncoder();
 
 const ERROR_CODES: readonly HostErrorCode[] = Object.freeze([
@@ -70,10 +76,6 @@ const ERROR_CODES: readonly HostErrorCode[] = Object.freeze([
   'IDEMPOTENCY_CONFLICT',
   'RECONCILIATION_REQUIRED',
 ]);
-
-function utf8Length(value: string): number {
-  return utf8Encoder.encode(value).length;
-}
 
 function providerError(code: HostErrorCode): TimelineProviderError {
   return Object.freeze({
@@ -336,20 +338,189 @@ export function createHttpTimelineProvider(
     return headers;
   }
 
-  async function readError(response: Response): Promise<never> {
-    let code: HostErrorCode | null = null;
+  function abortLike(error: unknown, signal: AbortSignal): boolean {
+    return (
+      signal.aborted ||
+      (error !== null &&
+        typeof error === 'object' &&
+        (error as { name?: unknown }).name === 'AbortError')
+    );
+  }
+
+  function providerFailure(error: unknown): boolean {
+    return (
+      error !== null &&
+      typeof error === 'object' &&
+      (error as { name?: unknown }).name === 'TimelineProviderError'
+    );
+  }
+
+  function toBytes(value: unknown): Uint8Array {
+    if (value instanceof Uint8Array) {
+      return value;
+    }
+    if (value instanceof ArrayBuffer) {
+      return new Uint8Array(value);
+    }
+    if (ArrayBuffer.isView(value)) {
+      return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    }
+    if (typeof value === 'string') {
+      return utf8Encoder.encode(value);
+    }
+    // Do not silently skip an unreadable chunk: that would under-count the
+    // received body and defeat the byte limit.
+    throw providerError('CONTRACT_INVALID');
+  }
+
+  function cancelBestEffort(
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+  ): void {
+    // A malicious / never-settling stream must not make the provider wait for
+    // cancellation. Fire-and-forget; releaseLock still happens in `finally`.
     try {
-      const text = await response.text();
-      if (utf8Length(text) <= ERROR_BODY_BYTES_MAX) {
+      void reader.cancel('timelinekit bounded read').catch(() => {});
+    } catch {
+      // Best effort only.
+    }
+  }
+
+  /**
+   * Read a response body with a hard raw-byte ceiling and UTF-8 validation.
+   *
+   * The reader counts actual stream bytes, not Content-Length. On the first
+   * chunk that would exceed `maxBytes`, the stream is cancelled without
+   * draining it and `CONTRACT_INVALID` is raised before JSON parsing. A UTF-8
+   * sequence split across chunks is reconstructed by a streaming TextDecoder;
+   * invalid UTF-8 is a contract error rather than a silently skipped byte.
+   */
+  async function readBoundedText(
+    response: Response,
+    maxBytes: number,
+    signal: AbortSignal,
+  ): Promise<string> {
+    if (signal.aborted) {
+      throw abortError();
+    }
+    const body = response.body;
+    if (body === null || body === undefined) {
+      return '';
+    }
+    if (typeof body.getReader !== 'function') {
+      throw providerError('UNAVAILABLE');
+    }
+    let reader: ReadableStreamDefaultReader<Uint8Array>;
+    try {
+      reader = body.getReader();
+    } catch {
+      throw providerError('UNAVAILABLE');
+    }
+    let total = 0;
+    let text = '';
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    let rejectAbort: ((reason: unknown) => void) | null = null;
+    const abortPromise = new Promise<never>((_resolve, reject) => {
+      rejectAbort = reject;
+    });
+    // The race may finish before an abort; avoid an unhandled rejection then.
+    void abortPromise.catch(() => {});
+    const onAbort = (): void => {
+      cancelBestEffort(reader);
+      rejectAbort?.(abortError());
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      for (;;) {
+        if (signal.aborted) {
+          throw abortError();
+        }
+        const result = await Promise.race([reader.read(), abortPromise]);
+        if (signal.aborted) {
+          throw abortError();
+        }
+        if (result.done) {
+          break;
+        }
+        const bytes = toBytes(result.value);
+        total += bytes.byteLength;
+        if (total > maxBytes) {
+          cancelBestEffort(reader);
+          throw providerError('CONTRACT_INVALID');
+        }
+        try {
+          text += decoder.decode(bytes, { stream: true });
+        } catch {
+          cancelBestEffort(reader);
+          throw providerError('CONTRACT_INVALID');
+        }
+      }
+      if (signal.aborted) {
+        throw abortError();
+      }
+      try {
+        text += decoder.decode();
+      } catch {
+        cancelBestEffort(reader);
+        throw providerError('CONTRACT_INVALID');
+      }
+      if (signal.aborted) {
+        throw abortError();
+      }
+      return text;
+    } catch (error) {
+      if (abortLike(error, signal)) {
+        throw abortError();
+      }
+      if (providerFailure(error)) {
+        throw error;
+      }
+      throw providerError('UNAVAILABLE');
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+      try {
+        reader.releaseLock();
+      } catch {
+        // The reader may have been released/cancelled by the stream itself.
+      }
+    }
+  }
+
+  async function readError(
+    response: Response,
+    signal: AbortSignal,
+  ): Promise<never> {
+    let code: HostErrorCode | null = null;
+    let text: string | null = null;
+    try {
+      // Error bodies are bounded by the 4 KiB budget. Content-Length is
+      // deliberately not trusted; the stream counter is authoritative.
+      text = await readBoundedText(response, ERROR_BODY_BYTES_MAX, signal);
+    } catch (error) {
+      if (abortLike(error, signal)) {
+        throw abortError();
+      }
+      const providerCode =
+        error !== null && typeof error === 'object'
+          ? (error as { code?: unknown }).code
+          : undefined;
+      if (providerCode !== 'CONTRACT_INVALID') {
+        // A transport/stream failure is UNAVAILABLE, not a status guess.
+        throw providerError('UNAVAILABLE');
+      }
+      // Oversize / invalid-UTF-8 error bodies use the safe HTTP status
+      // fallback below.
+    }
+    if (text !== null) {
+      try {
         const parsed = JSON.parse(text) as {
           error?: { code?: unknown };
         };
         if (isErrorCode(parsed.error?.code)) {
           code = parsed.error.code;
         }
+      } catch {
+        // Malformed error body: use the HTTP status fallback.
       }
-    } catch {
-      // Fall back to the HTTP status below.
     }
     throw providerError(code ?? statusToCode(response.status));
   }
@@ -358,6 +529,7 @@ export function createHttpTimelineProvider(
     target: URL,
     init: RequestInit,
     signal: AbortSignal,
+    maxBytes: number,
   ): Promise<unknown> {
     if (signal.aborted) {
       throw abortError();
@@ -371,26 +543,15 @@ export function createHttpTimelineProvider(
         credentials,
       });
     } catch (error) {
-      if (signal.aborted || (error as { name?: unknown }).name === 'AbortError') {
+      if (abortLike(error, signal)) {
         throw abortError();
       }
       throw providerError('UNAVAILABLE');
     }
     if (!response.ok) {
-      await readError(response);
+      await readError(response, signal);
     }
-    let text: string;
-    try {
-      text = await response.text();
-    } catch (error) {
-      if (signal.aborted || (error as { name?: unknown }).name === 'AbortError') {
-        throw abortError();
-      }
-      throw providerError('UNAVAILABLE');
-    }
-    if (utf8Length(text) > PAGE_BYTES_MAX) {
-      throw providerError('CONTRACT_INVALID');
-    }
+    const text = await readBoundedText(response, maxBytes, signal);
     try {
       return JSON.parse(text) as unknown;
     } catch {
@@ -418,6 +579,7 @@ export function createHttpTimelineProvider(
           headers: baseHeaders(),
         },
         request.signal,
+        PAGE_BYTES_MAX,
       );
       return readTimelinePage(value);
     },
@@ -444,6 +606,7 @@ export function createHttpTimelineProvider(
           }),
         },
         request.signal,
+        STATUS_BYTES_MAX,
       );
       return readSubmissionStatus(value, request.submissionId);
     },
@@ -462,6 +625,7 @@ export function createHttpTimelineProvider(
           headers: baseHeaders(),
         },
         request.signal,
+        STATUS_BYTES_MAX,
       );
       return readSubmissionStatus(value, request.submissionId);
     },

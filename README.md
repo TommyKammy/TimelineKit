@@ -1,11 +1,12 @@
 # TimelineKit
 
-業務レコードの会話と出来事を、軽量な組み込み部品として表示するためのライブラリです。設計書 v0.1（2026-11-30）の **G0（契約確定）**、**T1（Headless 閲覧）**、**T2（埋め込み UI）**、**T3（plain 投稿と投稿状態機械、SDK 側）** までを実装した状態です。参照永続ホストは別担当で進行中で、本書はホスト受入を合格と主張しません。
+業務レコードの会話と出来事を、軽量な組み込み部品として表示するためのライブラリです。設計書 v0.1（2026-11-30）の **G0（契約確定）**、**T1（Headless 閲覧）**、**T2（埋め込み UI）**、**T3（plain 投稿・投稿状態機械・参照永続ホスト）** を実装・承認済みで、**T4（v0.1 統合）** の配布検証・サイズ計測・性能ベースライン・統合例・文書は、管理者の単独 final gate まで完了しています。T3 の参照ホストは実装・検証済み（110 tests / 9 files、基点 `302c293`）ですが、本番の認証・可用性・監査・保持期限を保証するものではありません。
 
 - 独立リポジトリ。Nobita / Draflow の内部実装に依存しません。
 - 実行時パッケージは `@timelinekit/core` と `@timelinekit/element` の 2 つだけです。
-- 外部ランタイム依存は 0。開発用の TypeScript / Vitest / Ajv のみを devDependencies に置きます。
-- 永続参照ホストは **Node.js 組込 `node:sqlite`（`DatabaseSync`）** を 1 種類だけ選定しました。サーバー実装と受入は別担当で進行中です。
+- 外部ランタイム依存は 0。TypeScript / Vitest / Ajv / Playwright / Vite 等のビルド・検証ツールは devDependencies に閉じ込めています。
+- 永続参照ホストは **Node.js 組込 `node:sqlite`（`DatabaseSync`）** を 1 種類だけ選定し、T3 で実装・検証しました。参照実装の範囲を超える本番運用は導入先ホストの責任です。
+- 配布物は未公開です。`@timelinekit/core` / `@timelinekit/element` は `private: true` / `UNLICENSED` / version `0.0.0` のままで、npm publish・namespace 確保・GitHub push は行いません。
 
 ## 現在の実装範囲
 
@@ -16,10 +17,14 @@
 | T1 Headless Controller（refresh / filter / loadMore / context / access / destroy / 保持上限 / 空ページ追跡 / cursor 循環検査） | 実装・unit test / Node smoke 済み（SDK 単体） |
 | T1 メモリ Provider 例 | デモ専用で実装。永続性・認可・cursor 秘匿は保証しない |
 | T2 Web Component / 関数 API / 標準 renderer / 日時・テーマ・ja・en / 限定 slot / 破棄 | 実装・3 engine の browser test 済み |
-| T3 plain composer / 投稿状態機械（SDK） | 実装・unit test / 3 engine の browser test 済み。参照永続ホストは別担当で進行中・未承認 |
-| T4 ITSM 縦断例 / 配布 consumer / サイズ・browser 測定 | 未着手 |
+| T3 plain composer / 投稿状態機械（SDK） | 実装・unit test / 3 engine の browser test 済み（T3 承認済み） |
+| T3 参照永続ホスト（SQLite / HTTP / 認可・冪等性） | 実装・実 DB / 別接続 worker / HTTP で 110 tests / 9 files 検証済み（T3 承認済み） |
+| T4 配布 tarball consumer（P01 / P03） | 実 tarball を空 consumer へ導入し、公開型・Node / Chromium で検証済み |
+| T4 bundle サイズ（P02） | A / B / C を実測し、3 予算内であることを記録済み |
+| T4 ITSM / 第2レコード統合例 | `apps/integration` の実 HTTP / 実 SQLite 縦断。3 engine で 73 passed / 2 skipped（管理者 final gate） |
+| T4 性能ベースライン | `scripts/measure-performance.mjs` と `docs/measurements/performance-baseline.*` に実測を記録（source runtime / single machine） |
 
-**受入は部分完了です。** SDK 単体で確認できたケースだけを [docs/acceptance-tracking.md](docs/acceptance-tracking.md) で部分合格として記録し、ホストの永続化・認可・原子的確定が必要なケースは合格にしていません。メモリ Provider や UI の試験でホスト側受入を代替しません。
+**受入は部分完了です。** SDK・参照ホスト・配布 consumer で確認できた範囲を [docs/acceptance-tracking.md](docs/acceptance-tracking.md) に記録し、未検証の範囲を合格にしていません。T4 の配布範囲（P01 / P02 / P03）と統合例（I01〜I03、73 passed / 2 skipped）は管理者 final gate まで検証済みですが、P04 の Safari 実機・IME・読み上げは未検証です。性能の個別数値は canonical report を正とします。メモリ Provider や UI の試験でホスト側受入を代替しません。
 
 T3 で plain 投稿を実装しました。標準 composer は、Provider が `submitComment` と `getSubmissionStatus` の両方を実装し、`readonly` でなく、`capabilities` が受付可能な audience と正の byte 上限を返したときだけ表示されます。`submit` は capabilities 未取得では fail-closed とし、ID 採番・Provider I/O を行いません。送信 snapshot は CRLF / CR を LF に正規化し（trim しない）、同一 ID で照会・再送します。
 
@@ -27,7 +32,7 @@ T3 で plain 投稿を実装しました。標準 composer は、Provider が `s
 
 ## 必要環境
 
-- Node.js **>= 24**（G0 検証は Node v26.13.0）
+- Node.js **>= 24**（検証済みは v26.13.0。Node 24.x / 25.x は未検証）
 - pnpm **10.34.9**（`packageManager` で固定）
 
 `node:sqlite` を使う参照ホストは Node 24 以降を前提にします。core と controller は Node で import できることを保証し、element はブラウザ専用で Node での import を保証しません。いずれも Node 専用 API を持ちません。
@@ -36,21 +41,36 @@ T3 で plain 投稿を実装しました。標準 composer は、Provider が `s
 
 ```sh
 pnpm install
-pnpm build       # core -> element の順に tsc で dist を生成
-pnpm typecheck   # build 後、pure core / controller / element / tests を型検査
-pnpm test        # Vitest（schema・fixture・validator・controller・docs・SQLite DDL）
-pnpm smoke       # build 済み ESM を Node で読み、DOM なしの閲覧を確認
-pnpm test:browser # Playwright（Chromium / Firefox / WebKit）で実ブラウザを確認
-pnpm verify      # build + typecheck + test + Node smoke + 配布境界チェック
+pnpm build             # core -> element の順に tsc で dist を生成
+pnpm typecheck         # build 後、pure core / controller / element / tests を型検査
+pnpm test              # Vitest（schema・fixture・validator・controller・docs・SQLite DDL）
+pnpm smoke             # build 済み ESM を Node で読み、DOM なしの閲覧を確認
+pnpm test:browser      # Playwright（Chromium / Firefox / WebKit）で T2 / T3 UI を確認
+pnpm verify            # build + typecheck + test + Node smoke + 配布境界チェック
+```
+
+T4 の追加コマンド:
+
+```sh
+pnpm verify:consumers    # 実 tarball を空 consumer へ導入し、型・Node・実 Chromium（P01 / P03）
+pnpm measure:bundles     # build 後に P02 を測り、docs/measurements/bundle.* を再生成
+pnpm verify:bundles      # 再ビルドして記録済みのサイズ・SHA-256 と照合
+pnpm typecheck:integration  # T4 統合 app の型検査
+pnpm test:integration    # T4 統合 app の Playwright 縦断（3 engine、実 SQLite、port 4183）
+pnpm verify:integration  # typecheck:integration + test:integration
+pnpm measure:performance # 実 browser の性能ベースライン（別担当、時間が長い）
+pnpm verify:t4           # verify + verify:consumers + verify:bundles + verify:integration
 ```
 
 `pnpm test:browser` はテスト所有の Vite サーバーを `127.0.0.1:4173` で起動し、終了時に停止します。既存の DSH GUI（`127.0.0.1:56022`）は使用・変更しません。初回は `pnpm exec playwright install` で engine を用意してください。
 
-`pnpm typecheck` は element が `@timelinekit/core` の宣言ファイルを解決するため、先に build を行います。`pnpm verify` が CI 相当の一括確認です。
+`pnpm demo:integration` は統合例を `http://127.0.0.1:4183/apps/integration/?env=dev` で起動します。`pnpm test:integration` の Playwright webServer も同じ port を専用起動するため、**demo と test は同時に実行できません**（strict port）。統合 app の制御 server と backend DB は port 0 / 一時ディレクトリを使います。
+
+`pnpm typecheck` は element が `@timelinekit/core` の宣言ファイルを解決するため、先に build を行います。`pnpm verify` が SDK / 参照ホスト / 文書の CI 相当の一括確認で、`pnpm verify:t4` が配布・統合まで含む T4 ゲートです。管理者の単独 final gate では `verify:t4`（verify 457 tests / 29 files、consumers PASS、bundles A 5,816 / B 14,670 / C 33,011 B gzip 一致、integration 73 passed / 2 skipped）と `test:browser`（247 passed / 2 skipped）、`measure:performance`（351/351 assertions）が成功しました。性能測定は実行時間が長いため `verify:t4` に含めず、`pnpm measure:performance` を個別に実行します。
 
 ## 公開エントリ
 
-| エントリ | T1 の内容 |
+| エントリ | 内容 |
 |---|---|
 | `@timelinekit/core` | JSON DTO 型、`LIMITS`、enum 相当の定数、`ValidationResult`、`validateTimelineEntry`、`validateTimelinePage`、`validateSubmissionStatus`、`createTextPreview`、`toEntryDisplayView` |
 | `@timelinekit/core/controller` | `TimelineProvider`、`TimelineController`、`TimelineControllerState`、`createTimelineController`、投稿状態機械、`TimelineSubmissionScheduler`、`TimelineProviderError`、`TimelineSubmissionUnavailableError` |
@@ -146,6 +166,52 @@ const timeline = createTimeline(hostContainer, {
 - `submit` は同じ Controller で未解決投稿が 1 件の間は no-op です。送信をやり直す場合は、まず `resolveSubmission()`、`unknown` のときだけ `retrySubmission()` を使います。
 - `timeline-draft-state` の detail は `{scope, audience, hasDraft, frozen, phase}` だけで、本文を含みません。
 
+## T4 の配布・計測・統合
+
+### 配布 tarball（P01 / P03）
+
+`pnpm verify:consumers` は workspace 外の空 consumer に `pnpm pack` の実 tarball だけを `pnpm install --ignore-scripts --offline` で導入し、次を確認します。
+
+- `@timelinekit/core` / `@timelinekit/element` の `exports`・`files`・`.d.ts`・`private` / `UNLICENSED`・`workspace:*` の実バージョン変換。
+- tarball に `src`・test・fixture・secret が混入していないこと。source map は `sourcesContent` を持ちません。
+- consumer 内の解決先が tarball 展開先で、workspace の `packages/*/src` ではないこと。未公開 core のローカル解決だけを `pnpm.overrides` で行います。
+- Node v26.13.0 で core の validator / 表示変換と controller の list / submit / status lookup / terminal が DOM なしで動くこと。
+- 実 Chromium 159.0.8154.6 で、通常 import の登録副作用なし、`@timelinekit/element/define` だけによる `<timeline-kit>` 登録、`ja`、`createTimeline`、標準 plain composer が動くこと。
+
+tarball は core 62,365 B / element 66,725 B（2026-11-30）。手順と override の理由は [配布ガイド](docs/distribution-guide.md) に記録しました。
+
+### bundle サイズ（P02）
+
+同一 Vite 8.4.0 / Rolldown 1.3.4 / Oxc、ESM、`target: es2022`、source map なし、minify ありの条件で、実 runtime を使う 3 fixture を測定しました。B / C は累積で、C は element 内部の core / controller / CSS を含みます。予算比較は各 fixture の全 artifact を連結して 1 回 gzip した値です。
+
+| Fixture | combined gzip | 予算 | 結果 |
+|---|---:|---:|---|
+| A pure core | 5,816 B | 10 KiB | PASS（4,424 B under） |
+| B core + controller | 14,670 B | 20 KiB | PASS（5,810 B under） |
+| C element + plain composer | 33,011 B | 45 KiB | PASS（13,069 B under） |
+
+CSS は独立 asset ではなく JavaScript 文字列として同梱されるため、CSS asset は 0 で、CSS bytes は JS / combined に含まれます。3 fixture とも外部 runtime import は 0 です。artifact の SHA-256・圧縮条件・再現方法は [bundle measurements](docs/measurements/bundle.md) を参照してください。
+
+### 統合例
+
+`apps/integration` に、ITSM チケットの担当者 / 利用者縦断と第2の `subject.type` の例があります。実行方法・受入 spec・既知の限界は [統合ガイド](docs/integration-guide.md)、ホスト側 Provider の実装指針は [Provider 実装ガイド](docs/provider-implementation-guide.md) を参照してください。`pnpm demo:integration` は `http://127.0.0.1:4183` で起動し、`pnpm test:integration` は同じ port を専用に使う Playwright 縦断です（3 engine、実 SQLite、backend / 制御 server は port 0）。demo と test は同時実行できません。管理者の単独 final gate で `verify:t4` の integration は 73 passed / 2 skipped（実 HTTP / 実 SQLite / 3 engine）でした。詳細と既知の限界は統合ガイドを正とします。
+
+### 性能ベースライン
+
+`pnpm measure:performance` が実 browser の 50 / 100 / 500 件、8 MiB、長文展開、mount / destroy を測ります。2026-11-30 の source runtime（Vite dev server、single machine / single Chromium、in-memory Provider、長文 toggle 修正後）では、351/351 assertions、500 件保持（DOM 6,967 elements / DTO 491,052 B）、8 MiB 上限で 400 entries から 1 page / 0.854 MiB への置換（超過保持なし）、長文展開の toggle shift 0 px / focus 維持 / scrollY 不変、mount / destroy 100 cycles 後の DOM nodes / listeners の baseline 復帰を確認しました。
+
+個々の latency、heap、長 task の数値は run ごとに変動するため、この README には転記せず、canonical な [performance baseline](docs/measurements/performance-baseline.md) と raw JSON を参照してください。これは P95 / FPS / paint / INP の保証ではなく、永続ホスト・network・認可処理の性能も対象外です。
+
+### 互換性と未検証範囲
+
+検証済み engine、SSR の範囲、WebKit と Safari 実機の区別は [互換性](docs/compatibility.md) に記録しました。要点:
+
+- Node は v26.13.0 で検証済み。`engines.node >= 24` の 24.x / 25.x は未検証。
+- Playwright WebKit 27.2 は Safari 製品版ではありません。Safari 実機・iOS・Android は未検証。
+- SSR の保証は `core` / `controller` のみ。element のサーバー描画は対象外。
+- 実機 IME・screen reader、本番認証・保持期限方式、T5 の Nobita / rich 入力等は未検証または延期です。
+- 配布物は未公開で、npm publish / namespace 確保 / push は行いません。
+
 ## 設計上の固定点
 
 - `schemaVersion` は `1`。未知の schemaVersion は検証エラー。
@@ -168,18 +234,23 @@ const timeline = createTimeline(hostContainer, {
 | `packages/core/src/controller` | Provider、閲覧 Controller、状態 snapshot、投稿状態機械、自動照会 scheduler、エラー契約 |
 | `packages/element` | `<timeline-kit>`、`createTimeline`、標準 renderer、plain composer、日時、テーマ、ja/en 辞書 |
 | `apps/demo` | T2 の薄いデモ（閲覧専用。Custom Element と関数 API） |
-| `examples/host` | 参照永続ホストの設計・SQLite DDL・実装（別担当で進行中） |
+| `apps/integration` | T4 の ITSM / 第2レコード統合例。専用 Vite server（`127.0.0.1:4183`）と実 SQLite / HTTP host |
+| `examples/host` | 参照永続ホスト（SQLite DDL・認可・HTTP・並行性）。T3 で 110 tests / 9 files 検証済み |
 | `examples/memory-provider` | デモ専用の非永続・非認可 Provider 例 |
-| `docs` | 公開契約、ADR、段階計画、受入追跡、参照ホスト設計、migration note |
-| `scripts` | 配布境界チェック、Node smoke |
+| `fixtures/consumers` | 空 consumer にコピーする P01 / P03 / P02 の最小 fixture。runtime は公開 tarball entry だけを使う |
+| `docs` | 公開契約、ADR、段階計画、受入追跡、参照ホスト設計、migration note、配布・互換性・リリースノート |
+| `docs/measurements` | P02 bundle の JSON / Markdown 実測記録と、性能ベースライン |
+| `scripts` | 配布境界チェック、Node smoke、tarball consumer 検証、bundle 計測、性能計測 |
 | `test` | リポジトリ横断の契約テスト（依存方向、docs、SQLite DDL、メモリ Provider、独立敵対テスト） |
 | `test/browser` | Playwright harness / fixture / UI・ライフサイクル・a11y・視覚・投稿 composer 試験。`independent.spec.ts` は独立担当が所有 |
+| `test/integration` | T4 統合例の Playwright 縦断。専用 tempdir / 実 DB / 3 engine |
+| `test/performance` | T4 性能ベースラインの browser 計測 |
 
-`apps/demo` と `examples/*` は workspace package ではありません。空の後続パッケージ（React wrapper、storage、Draflow 専用サーバー等）は作りません。
+`apps/demo`、`apps/integration`、`examples/*` は workspace package ではありません。空の後続パッケージ（React wrapper、storage、Draflow 専用サーバー等）は作りません。
 
 ## 参照ホスト
 
-`node:sqlite` の `DatabaseSync` を選定し、以下を G0 で設計しました。
+`node:sqlite` の `DatabaseSync` を選定し、G0 で設計、T3 で実装・検証しました。
 
 - `BEGIN IMMEDIATE` + scope 順序行ロックによる確定登録順の採番
 - `WAL`、`busy_timeout = 5000`、`foreign_keys = ON`
@@ -187,7 +258,7 @@ const timeline = createTimeline(hostContainer, {
 - `(tenant, actor, submissionId)` の一意制約と payload fingerprint
 - 確定結果キーの自動削除なし
 
-DDL は [examples/host/schema.sql](examples/host/schema.sql)、設計は [docs/reference-host.md](docs/reference-host.md) です。DDL はテストで Node 組込 SQLite 上に実行し、構文と制約を確認しています。
+DDL は [examples/host/schema.sql](examples/host/schema.sql)、設計と限界は [docs/reference-host.md](docs/reference-host.md)、受入証跡は [docs/acceptance-tracking.md](docs/acceptance-tracking.md) です。T3 では実ファイル SQLite・別接続 `worker_threads`・HTTP adapter を使い、110 tests / 9 files を実行しました。本番の認証・可用性・監査・保持期限、および使用済みキーの期限切れ方式（参照実装は無期限保持）は保証しません。
 
 ## 設計書との関係
 
@@ -195,7 +266,9 @@ DDL は [examples/host/schema.sql](examples/host/schema.sql)、設計は [docs/r
 
 ## ライセンス
 
-未選定です。G0 では `UNLICENSED` とし、両パッケージを `private: true` にしています。公開・配布の判断は T4 以降で行います。
+未選定です。v0.1 候補では `UNLICENSED` とし、両パッケージを `private: true`、version `0.0.0` にしています。T4 でも npm namespace の確保・publish は行わず、配布はローカル tarball の検証だけです。GitHub への push も行いません（リモート未登録）。
+
+T4 の配布・互換性・リリース情報は [配布ガイド](docs/distribution-guide.md)、[互換性](docs/compatibility.md)、[v0.1 リリースノート](docs/release-notes-v0.1.md) にまとめました。
 
 ## 注意
 

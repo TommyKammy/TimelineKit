@@ -239,7 +239,7 @@ host.close();
 - 登録位置は scope 行の `last_position` を `BEGIN IMMEDIATE` 内で採番します。`recordedAt` は表示用で、順序は位置です。初回ページで membership upper bound を固定し、後から登録された行・遅い commit・時計後退は旧系列へ混入しません。
 - cursor は 32 byte 乱数（base64url 43 文字）のサーバー参照で、内部位置・件数・主体を埋め込みません。`viewer_key`・`scope_key`・`filter_key`・`view_id`・`access_version`・`upper_position`・`last_position`・`expires_at` を束縛します。TTL は既定 15 分、viewer/scope あたり 1000 枚、全体 10000 枚（option で小さく注入可能）。期限切れ・不一致は `CURSOR_EXPIRED`、access 変更は `VIEW_CHANGED` で、全件取得へ迂回しません。
 - 継続応答は毎回新しい cursor を発行し、旧 cursor を消費します。境界は最後に実返却した行だけです。lookahead 行・byte 上限で未返却の行は次ページへ残します。page は既定 1 MiB、entry は 64 KiB、limit は 100 以下です。
-- `accessVersion` は閲覧者・ACL revision・`position <= upper` の認可済み行の件数と `projectionVersion` 合計から決まります。ACL 変更、またはその閲覧者に見える行の redaction / soft delete で変化し、旧 cursor は `VIEW_CHANGED` になります。見えない内部行の変更では変化しません。
+- `accessVersion` は「開示条件が変わったか」だけを表し、ページ membership の件数カウンタではありません。閲覧者・scope・ACL revision・`position <= upper` の認可済み行のうち `projection_version > 1` の `(entryId, projectionVersion)` を entryId 昇順で digest した値から決まります。新規登録行は `projection_version = 1` で寄与しないため、fresh refresh で `upper` と `viewId` が変わっても `accessVersion` は安定し、SDK Controller は保存済み terminal / receipt を破棄しません。ACL 変更、またはその閲覧者に見える行の redaction / soft delete では変化し、旧 cursor は `VIEW_CHANGED` になります。見えない内部行の追加・変更では変化しません。cursor は `upper_position` を別途束縛し、`upper` より上の行は digest から除外します。参照ホストは entry の物理削除を提供しません。物理削除を追加するホストは、version 1 行の削除も検知できる tombstone / 単調 revision を別に持つ必要があります。
 - list / status は業務アクション・外部送信・entry ID の再発行を行いません。cursor 行の作成・清掃だけが書き込みです。
 
 ### 11.6 source event dedup と redaction
@@ -255,6 +255,7 @@ host.close();
 - 応答は `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`。エラーは固定 `{error:{code,message}}` で、SQL・stack・本文を返しません。
 - ログは `method` / `path` / `status` / `durationMs` / `code` だけです。本文・Cookie・CSRF token・raw error stack を記録しません。
 - `createHttpTimelineProvider` は transport 層です。Node / サービス側では `sessionToken` を渡して Cookie と Origin を明示し、ブラウザでは `sessionToken` を省略して `credentials: 'include'` により HttpOnly Cookie を browser に任せ、`csrfToken` だけを渡します。ブラウザ用 import は `src/http-provider.ts` に限定し、`src/index.ts`（`node:sqlite` / `node:http`）を bundle しません。HTTP status / error code は `TimelineProviderError` へ写像し、未知の失敗は `UNAVAILABLE` の固定 message です。
+- 応答本文は `ReadableStream` の reader で **実 stream の生 byte** を計数します。成功する list / submit / status は 1 MiB、HTTP error body は 4 KiB の上限で、`Content-Length` は信頼しません。上限を超える最初の chunk で `reader.cancel()` を best-effort で呼び、全文読み切り・JSON parse より前に `CONTRACT_INVALID` にします（error body は安全な HTTP status fallback）。cancel の promise は待たないため、cancel が解決しない stream でも呼び出しは停止します。UTF-8 はストリーミング `TextDecoder` で chunk 分割を復元し、不正 UTF-8 は黙って byte を捨てず `CONTRACT_INVALID` にします。abort は `AbortError`、その他の transport 途絶は `UNAVAILABLE` です。
 - `SubmissionStatus` 応答は transport で再構築せず、closed shape（`receipt` / `receipt.scope` / `receipt.scope.subject` を含む）を検証して不正なら `CONTRACT_INVALID` にします。未知キーや不正な `retryAfterMs` を黙って捨てません。Page JSON は SDK validator に判定させるためそのまま返します。
 
 ### 11.8 テスト証跡
@@ -268,7 +269,9 @@ host.close();
 | `test/host-events.test.ts` | D06/D09、source dedup、correlation 区別、redaction / soft delete、開示 projection 消去、通知 |
 | `test/host-http.test.ts` | Cookie/CSRF/Origin、actor ヘッダー無視、tenant/scope 分離、HTTP provider、応答喪失、sanitized log、port close |
 | `test/host-http-provider.test.ts` | closed な SubmissionStatus（unknown/receipt/scope/retryAfter）、Node Cookie モード、browser `credentials:'include'` モード、server entry 非依存 |
+| `test/host-http-limits.test.ts` | 成功 1 MiB / error 4 KiB の境界、stream の cancel、Content-Length 偽装・未指定、UTF-8 chunk 分割と不正 UTF-8、abort / transport 途絶、実 HTTP 大 body |
 | `test/host-concurrency.test.ts` | 別接続 worker の並行 same/different payload、遅い commit、並行 source dedup |
+| `test/host-access-version.test.ts` | 新規 v1 行の追加で `accessVersion` が安定、viewId は更新、authorized redaction / ACL 変更では変化、旧 cursor の固定 upper、core Controller + 実 host Provider で committed receipt が fresh refresh 後も保持 |
 | `test/host-source.test.ts` | 実行時 import 境界、browser-safe な http-provider、schema/migration、SDK への `node:*` 非混入、Node 型ストリッピング直接起動 + 実 HTTP |
 | `test/reference-host-schema.test.ts` | G0 DDL の互換性（変更なし） |
 
