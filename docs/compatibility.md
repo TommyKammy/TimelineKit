@@ -2,11 +2,14 @@
 
 この文書は、リポジトリで**実際に検証した engine と範囲**を記録します。検証していない engine を「対応済み」と表現しません。数値や engine version は実行時点のもので、将来の patch を保証するものではありません。
 
+本表の T4 配布・統合・性能の再検証は source `02d505b102ae5a19eed3c3f43d82ab35f8914b0c`（2026-11-30。性能測定時点の source は clean）を基準にしています。T4 時点の `d105b3d` の記録は履歴であり、現行 source の成功を意味しません。
+
 ## 1. 検証済みの実行環境
 
 | 環境 | 検証した version | 検証内容 | 状態 |
 |---|---|---|---|
 | Node.js | **v26.13.0**（macOS arm64） | core / controller の tarball consumer 型検査・実行、DOM なし | 検証済み |
+| Node.js | **v24.22.2**（macOS arm64） | Vitest 全 512 tests / 36 files（unit / native SQLite / HTTP-child 回帰）。tarball consumer・browser runner は未実行 | 一部検証 |
 | pnpm | **10.34.9** | `pnpm pack`、`pnpm install --ignore-scripts --offline`、workspace 検証 | 検証済み |
 | TypeScript | **7.0.2** | consumer の `tsc --noEmit`、NodeNext 解決、`.d.ts` 読み込み | 検証済み |
 | Vite | **8.4.0**（Rolldown 1.3.4、minify `oxc`） | P02 の bundle 測定、P03 の browser bundle | 検証済み |
@@ -15,11 +18,12 @@
 | Firefox（Playwright） | **159.0** | T2 / T3 browser suite、T4 統合 suite（T4 tarball consumer では再実行していない） | 検証済み |
 | WebKit（Playwright） | **27.2** | T2 / T3 browser suite、T4 統合 suite（T4 tarball consumer では再実行していない） | 検証済み |
 
-P03 の実行結果は `Chromium 159.0.8154.6`、page error 0、console error 0、同一 origin 以外の request 0 です。T2 / T3 の 3 engine suite の証跡は [acceptance-tracking.md](acceptance-tracking.md) にあります。
+P03 の実行結果は `Chromium 159.0.8154.6`、page error 0、console error 0、同一 origin 以外の request 0 です（外部レビュー修正後の `verify:consumers` 再実行）。T2 / T3 の 3 engine suite の証跡は [acceptance-tracking.md](acceptance-tracking.md) にあります。
 
 ### 宣言しているが未検証の範囲
 
-- `engines.node` は `>=24.0.0` ですが、**Node 24.x / 25.x では実行していません**。検証済みは Node v26.13.0 だけです。
+- `engines.node` は `>=24.0.0` です。全体を検証したのは Node v26.13.0 で、Node v24.22.2 は Vitest 全 512 tests / 36 files（unit / native SQLite / HTTP-child）だけを再実行しました。tarball consumer と browser runner は v26.13.0 のみです。
+- レビュー環境は Node 24.22.3 ですが、当方の Node 24 再実行は v24.22.2 で、24.22.3 の完全再実行ではありません。Node 25.x と 24 の全 patch も未検証です。
 - Firefox / WebKit は T2 / T3 browser suite と T4 統合 suite で確認した version です。T4 の tarball consumer は Chromium のみで再実行しました。
 - **Playwright の WebKit 27.2 は Safari 製品版と同一ではありません。** macOS / iOS の Safari 実機、Safari Technology Preview、モバイル browser は未検証です。
 - npm / yarn / Bun による install・解決は未検証です。検証は pnpm 10.34.9 のみです。
@@ -67,6 +71,8 @@ SSR で保証するのは **`core` と `controller` だけ**です。これら�
 - package version と DTO の `schemaVersion` は別です。v0.1 候補は `schemaVersion: 1` のみを受け付け、package version は `0.0.0` のまま非公開です。
 - 未知の `eventType` は、既知 family かつ認可済み `summary` がある場合だけ汎用行へ fallback します。未知の `schemaVersion` は検証エラーです。
 - 公開 entry の削除・改名・意味変更は破壊的変更です。追加は互換性判断の対象です。v0.x でも破壊的変更には migration note と fixture 更新を付けます。
+- 参照 host の accessVersion は permission mask を束縛する `av3_` 形式です。全 ACL 失効は deny tombstone（全 permission 0）で revision を単調化し、旧 `av2_` cursor は `VIEW_CHANGED` となるため初回再取得が必要です。
+- 継続 cursor は初回発行から 15 分の期限を継承し、継続発行で延長しません。旧版で既に延長された保存期限は初回時刻を復元できないため、その期限のまま維持され、追加延長はされません。
 - 配布物は `private: true` / `UNLICENSED` で、npm namespace の確保・publish は行っていません。registry からの install はこの版では想定していません。
 
 ## 5. 再現コマンド
@@ -78,7 +84,7 @@ pnpm test:browser       # T2 / T3 の 3 engine suite（既存）
 pnpm verify:bundles     # P02 の記録照合
 ```
 
-P03 の consumer 検証は `verify:consumers` が行い、browser は Chromium のみです。3 engine の UI suite は `test:browser` で、T2 / T3 の既存試験です。T4 の統合 app は `verify:integration`（3 engine、実 HTTP / 実 SQLite）で、管理者 final gate では 73 passed / 2 skipped でした。
+P03 の consumer 検証は `verify:consumers` が行い、browser は Chromium のみです。3 engine の UI suite は `test:browser` で、T2 / T3 の既存試験です。T4 の統合 app は `verify:integration`（3 engine、実 HTTP / 実 SQLite）で、T4 final gate（`d105b3d`）と外部レビュー修正後の再実行はいずれも 73 passed / 2 skipped（skip は非 Chromium の撮影のみ）でした。
 
 ## 6. 未検証・既知の制約
 
@@ -87,7 +93,7 @@ P03 の consumer 検証は `verify:consumers` が行い、browser は Chromium �
 - 本番の認証・認可・可用性・監査・保持期限。参照ホストの範囲を超える保証はしません。
 - 投稿結果キーの期限切れ方式。参照ホストは使用済みキーを無期限に保持します。
 - element の SSR、server rendering、hydration。
-- CJS / UMD、npm / yarn / Bun での install、Node 24.x / 25.x、Windows / Linux。
+- CJS / UMD、npm / yarn / Bun での install、Node 25.x、Node 24 の 24.22.2 以外の patch、Windows / Linux。
 - 古い browser への transpile / polyfill。
 - T5 の Nobita adapter、rich 投稿、添付、メンション、リアルタイム同期、編集。
 

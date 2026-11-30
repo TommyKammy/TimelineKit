@@ -1,12 +1,12 @@
 # TimelineKit T4 performance baseline
 
-Generated 2026-11-30T08:01:08.692Z on the same machine as the repository checkout. This is a single-machine baseline of the **source runtime served by a local Vite dev server**, not a production bundle measurement and not a cross-engine comparison.
+Generated 2026-11-30T10:15:23.670Z on the same machine as the repository checkout. This is a single-machine baseline of the **source runtime served by a local Vite dev server**, not a production bundle measurement and not a cross-engine comparison.
 
 ## Result
 
 - Functional assertions: **351/351 passed**.
 - Scenarios completed: scale, long-preview, byte-budget.
-- Cold sample: 40.2 ms for the first scale mount before measured repeats.
+- Cold sample: 41.2 ms for the first scale mount before measured repeats.
 - Errors: none.
 - Long tasks (>= 50 ms): 0 across 22 measured step aggregates; observer self-test passed.
 
@@ -14,7 +14,7 @@ Generated 2026-11-30T08:01:08.692Z on the same machine as the repository checkou
 
 | item | value |
 | --- | --- |
-| git commit | `302c2937d54678f2d9f491408be8b22de297e8ad` (working tree has local changes) |
+| git commit | `02d505b102ae5a19eed3c3f43d82ab35f8914b0c` |
 | CPU | Apple M3 Ultra (32 logical cores) |
 | memory | 524288 MiB |
 | OS | darwin 27.2.0 (arm64) |
@@ -48,28 +48,28 @@ Measured code path: real `createTimeline` from `@timelinekit/element` (standard 
 
 | step | iterations | median ms | max ms | min ms | rows | DOM elements | entries | retained DTO bytes | provider requests | longtasks (n) | longtask max ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| initial-50 | 5 | 34.7 | 36.3 | 28.4 | 50 | 769 | 50 | 49384 | 1 | 0 | — |
-| add-100 | 5 | 33.1 | 33.7 | 32.2 | 150 | 2143 | 150 | 148404 | 2 | 0 | — |
-| hold-250 | 5 | 32.9 | 33.2 | 32 | 250 | 3516 | 250 | 244872 | 3 | 0 | — |
-| hold-350 | 5 | 33 | 33.3 | 32.8 | 350 | 4890 | 350 | 342482 | 4 | 0 | — |
-| hold-450 | 5 | 32.5 | 33.3 | 31.8 | 450 | 6263 | 450 | 440626 | 5 | 0 | — |
-| hold-500 | 5 | 32.8 | 33.7 | 32 | 500 | 6967 | 500 | 491052 | 6 | 0 | — |
-| replace-older | 5 | 34.3 | 34.7 | 31 | 100 | 1437 | 100 | 97876 | 7 | 0 | — |
-| older-append | 5 | 32.4 | 35.5 | 31.3 | 200 | 2811 | 200 | 197038 | 8 | 0 | — |
-| back-to-latest | 5 | 32.1 | 33.5 | 29.4 | 50 | 769 | 50 | 49384 | 9 | 0 | — |
+| initial-50 | 5 | 35.1 | 37.3 | 30.7 | 50 | 769 | 50 | 49384 | 1 | 0 | — |
+| add-100 | 5 | 32.5 | 33.2 | 32.4 | 150 | 2143 | 150 | 148404 | 2 | 0 | — |
+| hold-250 | 5 | 33.2 | 33.6 | 31.9 | 250 | 3516 | 250 | 244872 | 3 | 0 | — |
+| hold-350 | 5 | 32.4 | 33 | 31.6 | 350 | 4890 | 350 | 342482 | 4 | 0 | — |
+| hold-450 | 5 | 33 | 33.8 | 32.7 | 450 | 6263 | 450 | 440626 | 5 | 0 | — |
+| hold-500 | 5 | 32.8 | 33.3 | 32.4 | 500 | 6967 | 500 | 491052 | 6 | 0 | — |
+| replace-older | 5 | 33.2 | 36.6 | 31.7 | 100 | 1437 | 100 | 97876 | 7 | 0 | — |
+| older-append | 5 | 32.1 | 37.2 | 26 | 200 | 2811 | 200 | 197038 | 8 | 0 | — |
+| back-to-latest | 5 | 33.1 | 33.6 | 27 | 50 | 769 | 50 | 49384 | 9 | 0 | — |
 
-Measured warm iteration total (mount through return-to-latest): median 296.7 ms, max 298 ms over 5 iterations.
+Measured warm iteration total (mount through return-to-latest): median 297.1 ms, max 299.8 ms over 5 iterations.
 
-Cold (first-ever) scale iteration: 40.2 ms, with 0 long task(s).
+Cold (first-ever) scale iteration: 41.2 ms, with 0 long task(s).
 
 ## Long preview (2,000 codepoints -> 4,000 codepoints)
 
 | measurement | median ms | max ms | n |
 | --- | ---: | ---: | ---: |
-| mount 50 rows (one long body) | 42.8 | 43.7 | 5 |
-| expand | 33.1 | 33.4 | 5 |
-| collapse | 33.1 | 33.9 | 5 |
-| destroy | 0.7 | 0.7 | 5 |
+| mount 50 rows (one long body) | 42.5 | 43.3 | 5 |
+| expand | 33.2 | 33.3 | 5 |
+| collapse | 33.3 | 33.3 | 5 |
+| destroy | 0.6 | 0.7 | 5 |
 
 | observation | value |
 | --- | --- |
@@ -85,18 +85,18 @@ Cold (first-ever) scale iteration: 40.2 ms, with 0 long task(s).
 
 | step | iterations | median ms | max ms | min ms | rows | DOM elements | entries | retained DTO bytes | provider requests | longtasks (n) | longtask max ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| initial-40 | 5 | 62.9 | 64.6 | 47.7 | 40 | 505 | 40 | 895544 | 1 | 0 | — |
-| append-page-1 | 5 | 48.2 | 50.6 | 40.8 | 80 | 948 | 80 | 1791088 | 2 | 0 | — |
-| append-page-2 | 5 | 43.2 | 51.4 | 41.8 | 120 | 1388 | 120 | 2686632 | 3 | 0 | — |
-| append-page-3 | 5 | 47.3 | 50.9 | 41.1 | 160 | 1828 | 160 | 3582176 | 4 | 0 | — |
-| append-page-4 | 5 | 43.4 | 53.9 | 41.3 | 200 | 2271 | 200 | 4477720 | 5 | 0 | — |
-| append-page-5 | 5 | 49.7 | 51.9 | 41 | 240 | 2711 | 240 | 5373264 | 6 | 0 | — |
-| append-page-6 | 5 | 41.6 | 52 | 41.1 | 280 | 3154 | 280 | 6268808 | 7 | 0 | — |
-| append-page-7 | 5 | 44.8 | 50.2 | 43.2 | 320 | 3594 | 320 | 7164352 | 8 | 0 | — |
-| append-page-8 | 5 | 44.6 | 49 | 41.5 | 360 | 4034 | 360 | 8059896 | 9 | 0 | — |
-| byte-cap-replace | 5 | 45.6 | 48.5 | 42.2 | 40 | 508 | 40 | 895544 | 10 | 0 | — |
-| older-continue | 5 | 44.2 | 48.6 | 40.7 | 80 | 948 | 80 | 1791088 | 11 | 0 | — |
-| back-to-latest | 5 | 41.9 | 45.1 | 40 | 40 | 505 | 40 | 895544 | 12 | 0 | — |
+| initial-40 | 5 | 48.7 | 64.6 | 47.8 | 40 | 505 | 40 | 895544 | 1 | 0 | — |
+| append-page-1 | 5 | 40.3 | 50.8 | 38.6 | 80 | 948 | 80 | 1791088 | 2 | 0 | — |
+| append-page-2 | 5 | 41.1 | 47.4 | 39 | 120 | 1388 | 120 | 2686632 | 3 | 0 | — |
+| append-page-3 | 5 | 41.9 | 47.8 | 38.6 | 160 | 1828 | 160 | 3582176 | 4 | 0 | — |
+| append-page-4 | 5 | 45.6 | 48.7 | 39.8 | 200 | 2271 | 200 | 4477720 | 5 | 0 | — |
+| append-page-5 | 5 | 45 | 49.8 | 41.7 | 240 | 2711 | 240 | 5373264 | 6 | 0 | — |
+| append-page-6 | 5 | 46.8 | 49.4 | 43.7 | 280 | 3154 | 280 | 6268808 | 7 | 0 | — |
+| append-page-7 | 5 | 45.2 | 52.5 | 42.8 | 320 | 3594 | 320 | 7164352 | 8 | 0 | — |
+| append-page-8 | 5 | 46 | 50.5 | 43 | 360 | 4034 | 360 | 8059896 | 9 | 0 | — |
+| byte-cap-replace | 5 | 42.6 | 53.1 | 40.3 | 40 | 508 | 40 | 895544 | 10 | 0 | — |
+| older-continue | 5 | 41.4 | 49.2 | 36.7 | 80 | 948 | 80 | 1791088 | 11 | 0 | — |
+| back-to-latest | 5 | 38.6 | 46.8 | 35.5 | 40 | 505 | 40 | 895544 | 12 | 0 | — |
 
 Byte-budget fixture: 12 pages x 874.9 KiB, entries 21.9 KiB-21.9 KiB. The window is replaced when the cumulative DTO bytes would exceed 8 MiB after 400 fetched entries, before the 500-entry count limit; the retained window stays at one page and older-window loading continues.
 
@@ -104,31 +104,31 @@ Byte-budget fixture: 12 pages x 874.9 KiB, entries 21.9 KiB-21.9 KiB. The window
 
 | batch | cycles | mount median ms | mount max ms | destroy median ms | destroy max ms | nodes after GC | listeners after GC | heap after GC (MiB) |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 10 | 15.4 | 17 | 0.3 | 0.4 | 24 | 18 | 12.582 |
-| 2 | 10 | 16.2 | 17 | 0.3 | 0.4 | 24 | 18 | 12.585 |
-| 3 | 10 | 16.5 | 16.9 | 0.3 | 0.3 | 24 | 18 | 12.585 |
-| 4 | 10 | 16.3 | 16.9 | 0.3 | 0.4 | 24 | 18 | 12.587 |
-| 5 | 10 | 15.85 | 17 | 0.3 | 0.4 | 24 | 18 | 12.588 |
-| 6 | 10 | 15.5 | 16.7 | 0.3 | 0.3 | 24 | 18 | 12.59 |
-| 7 | 10 | 16.4 | 17 | 0.3 | 0.4 | 24 | 18 | 12.591 |
-| 8 | 10 | 16 | 17 | 0.3 | 0.4 | 24 | 18 | 12.595 |
-| 9 | 10 | 15.5 | 17.2 | 0.3 | 0.4 | 24 | 18 | 12.595 |
-| 10 | 10 | 16.15 | 17.2 | 0.25 | 0.4 | 24 | 18 | 12.595 |
+| 1 | 10 | 16.4 | 16.5 | 0.3 | 0.3 | 24 | 18 | 12.596 |
+| 2 | 10 | 15.55 | 16.5 | 0.3 | 0.3 | 24 | 18 | 12.599 |
+| 3 | 10 | 16.4 | 16.6 | 0.25 | 0.3 | 24 | 18 | 12.599 |
+| 4 | 10 | 16.4 | 16.6 | 0.25 | 0.3 | 24 | 18 | 12.601 |
+| 5 | 10 | 16.3 | 16.5 | 0.2 | 0.3 | 24 | 18 | 12.602 |
+| 6 | 10 | 16.4 | 16.5 | 0.2 | 0.3 | 24 | 18 | 12.604 |
+| 7 | 10 | 16.4 | 16.5 | 0.25 | 0.3 | 24 | 18 | 12.605 |
+| 8 | 10 | 16 | 16.4 | 0.25 | 0.3 | 24 | 18 | 12.609 |
+| 9 | 10 | 16.4 | 16.5 | 0.25 | 0.3 | 24 | 18 | 12.609 |
+| 10 | 10 | 16.4 | 16.5 | 0.2 | 0.3 | 24 | 18 | 12.61 |
 
-Baseline after reset+GC: Nodes 24, JSEventListeners 18, heap 12.6 MiB. Last batch delta: Nodes 0, listeners 0, heap 0.01 MiB. Trends: post-GC DOM nodes and JS listeners stay within the reporting guard (slope 0 nodes/batch, 0 listeners/batch). Heap slope 0.002 MiB/batch is recorded but not treated as leak proof.
+Baseline after reset+GC: Nodes 24, JSEventListeners 18, heap 12.618 MiB. Last batch delta: Nodes 0, listeners 0, heap 0.01 MiB. Trends: post-GC DOM nodes and JS listeners stay within the reporting guard (slope 0 nodes/batch, 0 listeners/batch). Heap slope 0.002 MiB/batch is recorded but not treated as leak proof.
 
 ## Main-thread task time (CDP TaskDuration per iteration)
 
 | scenario | iterations | median ms | max ms |
 | --- | ---: | ---: | ---: |
-| scale | 5 | 216.13 | 240.6 |
-| long-preview | 5 | 28.9 | 29.79 |
-| byte-budget | 5 | 553.21 | 557.58 |
+| scale | 5 | 223.37 | 229.89 |
+| long-preview | 5 | 26.52 | 29.52 |
+| byte-budget | 5 | 530.73 | 551.48 |
 
 ## Observations (recorded, not asserted)
 
 - **long-preview-toggle-shift**: Explicit disclosure of a 4,000-code-point body is measured as: the toggle vertical shift, whether the toggle remains in the viewport, and whether scrollY changed. Only the focus-retained and no-unexpected-scroll-jump invariants are asserted; the shift is recorded for review rather than treated as a threshold. `{"toggleShiftPx":0,"scrollYBefore":0,"scrollYAfter":0,"toggleVisibleAfter":true}`
-- **mount-destroy-residue**: After 100 createTimeline/destroy cycles (10 batches), forced-GC DOM nodes and JS listeners return to the pre-batch baseline. Heap moves by a small amount and is reported, not treated as leak proof. `{"baselineNodes":24,"baselineListeners":18,"lastNodes":24,"lastListeners":18,"nodesPerBatchSlope":0,"listenersPerBatchSlope":0,"heapMiBPerBatchSlope":0.0015}`
+- **mount-destroy-residue**: After 100 createTimeline/destroy cycles (10 batches), forced-GC DOM nodes and JS listeners return to the pre-batch baseline. Heap moves by a small amount and is reported, not treated as leak proof. `{"baselineNodes":24,"baselineListeners":18,"lastNodes":24,"lastListeners":18,"nodesPerBatchSlope":0,"listenersPerBatchSlope":0,"heapMiBPerBatchSlope":0.0016}`
 
 ## Assertions
 

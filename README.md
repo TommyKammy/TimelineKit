@@ -1,6 +1,6 @@
 # TimelineKit
 
-業務レコードの会話と出来事を、軽量な組み込み部品として表示するためのライブラリです。設計書 v0.1（2026-11-30）の **G0（契約確定）**、**T1（Headless 閲覧）**、**T2（埋め込み UI）**、**T3（plain 投稿・投稿状態機械・参照永続ホスト）** を実装・承認済みで、**T4（v0.1 統合）** の配布検証・サイズ計測・性能ベースライン・統合例・文書は、管理者の単独 final gate まで完了しています。T3 の参照ホストは実装・検証済み（110 tests / 9 files、基点 `302c293`）ですが、本番の認証・可用性・監査・保持期限を保証するものではありません。
+業務レコードの会話と出来事を、軽量な組み込み部品として表示するためのライブラリです。設計書 v0.1（2026-11-30）の **G0（契約確定）**、**T1（Headless 閲覧）**、**T2（埋め込み UI）**、**T3（plain 投稿・投稿状態機械・参照永続ホスト）** を実装・承認済みで、**T4（v0.1 統合）** の配布検証・サイズ計測・性能ベースライン・統合例・文書も完了しています。T4 後に受領した外部レビュー 11 件はすべて修正済みで、現行 source は `02d505b` です。管理者が文書整合後に `pnpm verify:t4` を再実行し、bundle 記録の照合まで成功しました。T3 の参照ホストは実装・検証済み（110 tests / 9 files、基点 `302c293`）ですが、本番の認証・可用性・監査・保持期限を保証するものではありません。
 
 - 独立リポジトリ。Nobita / Draflow の内部実装に依存しません。
 - 実行時パッケージは `@timelinekit/core` と `@timelinekit/element` の 2 つだけです。
@@ -10,7 +10,7 @@
 
 ## 外部レビューへの対応
 
-**現在、G0〜T4完了後に受領した外部レビュー指摘を独立再現・修正しています。** 上記および以下のT4ゲート成功は `d105b3d` 時点の有限検証の記録であり、新たな反例を否定する根拠ではありません。認可失効・HTTP例外境界を先行し、validator・受信処理・検証runner等を続けて対応します。最新の修正状態・検証証跡・影響の限定は[レビュー対応記録](docs/review-followup.md)を参照してください。
+**G0〜T4 完了後に受領した外部レビュー 11 件は、すべて独立再現・修正済みです（source `02d505b`）。** P1 の H1 / H2（認可失効・HTTP 例外境界）は `129bb56` で先行し、残り（H3–H5、V1–V4、R1 / R2。validator・受信処理・検証 runner 等）を同じ source に含めています。旧 T4 ゲート（`d105b3d`）の成功は履歴であり、現行 source の成功を意味しません。修正後の全体 gate は、Node 26.13.0 の `pnpm verify`（512 tests / 36 files）と `typecheck:integration`、Node 24.22.2 の Vitest 全 512 tests / 36 files、`verify:consumers`（実 tarball / 実 Chromium、Node 26.13.0 のみ）、実 HTTP / 実 SQLite 統合（73 passed / 2 skipped）、性能（351/351 assertions）まで再実行して成功しています。本書の旧値を解消した後、管理者が `pnpm verify:t4` を再実行し、bundle 最終照合を含めて成功しました。修正内容・検証証跡・互換影響の限定は[レビュー対応記録](docs/review-followup.md)を参照してください。
 
 ## 現在の実装範囲
 
@@ -23,12 +23,12 @@
 | T2 Web Component / 関数 API / 標準 renderer / 日時・テーマ・ja・en / 限定 slot / 破棄 | 実装・3 engine の browser test 済み |
 | T3 plain composer / 投稿状態機械（SDK） | 実装・unit test / 3 engine の browser test 済み（T3 承認済み） |
 | T3 参照永続ホスト（SQLite / HTTP / 認可・冪等性） | 実装・実 DB / 別接続 worker / HTTP で 110 tests / 9 files 検証済み（T3 承認済み） |
-| T4 配布 tarball consumer（P01 / P03） | 実 tarball を空 consumer へ導入し、公開型・Node / Chromium で検証済み |
-| T4 bundle サイズ（P02） | A / B / C を実測し、3 予算内であることを記録済み |
-| T4 ITSM / 第2レコード統合例 | `apps/integration` の実 HTTP / 実 SQLite 縦断。3 engine で 73 passed / 2 skipped（管理者 final gate） |
-| T4 性能ベースライン | `scripts/measure-performance.mjs` と `docs/measurements/performance-baseline.*` に実測を記録（source runtime / single machine） |
+| T4 配布 tarball consumer（P01 / P03） | 実 tarball（core 63,526 B / element 66,725 B）を空 consumer へ導入し、公開型・Node / Chromium で検証済み |
+| T4 bundle サイズ（P02） | A / B / C を実測（6,057 / 14,904 / 33,272 B gzip）し、3 予算内であることを記録済み |
+| T4 ITSM / 第2レコード統合例 | `apps/integration` の実 HTTP / 実 SQLite 縦断。3 engine で 73 passed / 2 skipped（管理者 final gate とレビュー修正後の再検証） |
+| T4 性能ベースライン | `scripts/measure-performance.mjs` と `docs/measurements/performance-baseline.*` に実測を記録（source runtime / single machine）。レビュー修正後の再測定は 351/351 assertions |
 
-**受入は部分完了です。** SDK・参照ホスト・配布 consumer で確認できた範囲を [docs/acceptance-tracking.md](docs/acceptance-tracking.md) に記録し、未検証の範囲を合格にしていません。T4 の配布範囲（P01 / P02 / P03）と統合例（I01〜I03、73 passed / 2 skipped）は管理者 final gate まで検証済みですが、P04 の Safari 実機・IME・読み上げは未検証です。性能の個別数値は canonical report を正とします。メモリ Provider や UI の試験でホスト側受入を代替しません。
+**受入は部分完了です。** SDK・参照ホスト・配布 consumer で確認できた範囲を [docs/acceptance-tracking.md](docs/acceptance-tracking.md) に記録し、未検証の範囲を合格にしていません。T4 の配布範囲（P01 / P02 / P03）と統合例（I01〜I03、73 passed / 2 skipped）は T4 final gate（`d105b3d`）と外部レビュー修正後の再検証で確認済みですが、P04 の Safari 実機・IME・読み上げは未検証です。性能の個別数値は canonical report を正とします。メモリ Provider や UI の試験でホスト側受入を代替しません。
 
 T3 で plain 投稿を実装しました。標準 composer は、Provider が `submitComment` と `getSubmissionStatus` の両方を実装し、`readonly` でなく、`capabilities` が受付可能な audience と正の byte 上限を返したときだけ表示されます。`submit` は capabilities 未取得では fail-closed とし、ID 採番・Provider I/O を行いません。送信 snapshot は CRLF / CR を LF に正規化し（trim しない）、同一 ID で照会・再送します。
 
@@ -36,7 +36,7 @@ T3 で plain 投稿を実装しました。標準 composer は、Provider が `s
 
 ## 必要環境
 
-- Node.js **>= 24**（検証済みは v26.13.0。Node 24.x / 25.x は未検証）
+- Node.js **>= 24**（実測は v26.13.0。Vitest 全 512 tests / 36 files は v24.22.2 でも成功。tarball consumer・browser runner は v26.13.0 のみ。25.x と 24 の全 patch は未検証）
 - pnpm **10.34.9**（`packageManager` で固定）
 
 `node:sqlite` を使う参照ホストは Node 24 以降を前提にします。core と controller は Node で import できることを保証し、element はブラウザ専用で Node での import を保証しません。いずれも Node 専用 API を持ちません。
@@ -62,7 +62,7 @@ pnpm verify:bundles      # 再ビルドして記録済みのサイズ・SHA-256 
 pnpm typecheck:integration  # T4 統合 app の型検査
 pnpm test:integration    # T4 統合 app の Playwright 縦断（3 engine、実 SQLite、port 4183）
 pnpm verify:integration  # typecheck:integration + test:integration
-pnpm measure:performance # 実 browser の性能ベースライン（別担当、時間が長い）
+pnpm measure:performance # 実 browser の性能ベースライン（時間が長い）
 pnpm verify:t4           # verify + verify:consumers + verify:bundles + verify:integration
 ```
 
@@ -70,7 +70,7 @@ pnpm verify:t4           # verify + verify:consumers + verify:bundles + verify:i
 
 `pnpm demo:integration` は統合例を `http://127.0.0.1:4183/apps/integration/?env=dev` で起動します。`pnpm test:integration` の Playwright webServer も同じ port を専用起動するため、**demo と test は同時に実行できません**（strict port）。統合 app の制御 server と backend DB は port 0 / 一時ディレクトリを使います。
 
-`pnpm typecheck` は element が `@timelinekit/core` の宣言ファイルを解決するため、先に build を行います。`pnpm verify` が SDK / 参照ホスト / 文書の CI 相当の一括確認で、`pnpm verify:t4` が配布・統合まで含む T4 ゲートです。管理者の単独 final gate では `verify:t4`（verify 457 tests / 29 files、consumers PASS、bundles A 5,816 / B 14,670 / C 33,011 B gzip 一致、integration 73 passed / 2 skipped）と `test:browser`（247 passed / 2 skipped）、`measure:performance`（351/351 assertions）が成功しました。性能測定は実行時間が長いため `verify:t4` に含めず、`pnpm measure:performance` を個別に実行します。
+`pnpm typecheck` は element が `@timelinekit/core` の宣言ファイルを解決するため、先に build を行います。`pnpm verify` が SDK / 参照ホスト / 文書の CI 相当の一括確認で、`pnpm verify:t4` が配布・統合まで含む T4 ゲートです。旧 T4 final gate（`d105b3d`）では `verify` 457 tests / 29 files、bundle A 5,816 / B 14,670 / C 33,011 B gzip 一致、integration 73 passed / 2 skipped、`test:browser` 247 passed / 2 skipped、`measure:performance` 351/351 assertions が成功しました（履歴）。外部レビュー修正後の現行 source（`02d505b`、2026-11-30、性能測定時点で clean）では、Node 26.13.0 の `pnpm verify` が 512 tests / 36 files、Node 24.22.2 の Vitest も 512 tests / 36 files で成功し、`typecheck:integration`、`verify:consumers`（Node 26.13.0）、`test:browser`（247 passed / 2 skipped）、実 HTTP / 実 SQLite 統合（73 passed / 2 skipped）、`measure:performance`（351/351 assertions、errors 0）も再実行済みです。bundle は A 6,057 / B 14,904 / C 33,272 B gzip（3 予算内）で、文書整合後の `pnpm verify:t4` 再実行で `verify:bundles` の最終照合まで成功しました。性能測定は実行時間が長いため `verify:t4` に含めず、`pnpm measure:performance` を個別に実行します。
 
 ## 公開エントリ
 
@@ -182,7 +182,7 @@ const timeline = createTimeline(hostContainer, {
 - Node v26.13.0 で core の validator / 表示変換と controller の list / submit / status lookup / terminal が DOM なしで動くこと。
 - 実 Chromium 159.0.8154.6 で、通常 import の登録副作用なし、`@timelinekit/element/define` だけによる `<timeline-kit>` 登録、`ja`、`createTimeline`、標準 plain composer が動くこと。
 
-tarball は core 62,365 B / element 66,725 B（2026-11-30）。手順と override の理由は [配布ガイド](docs/distribution-guide.md) に記録しました。
+tarball は core 63,526 B / element 66,725 B（2026-11-30、source `02d505b`）。SHA-256 を含む実測と手順、override の理由は [配布ガイド](docs/distribution-guide.md) に記録しました。
 
 ### bundle サイズ（P02）
 
@@ -190,27 +190,27 @@ tarball は core 62,365 B / element 66,725 B（2026-11-30）。手順と overrid
 
 | Fixture | combined gzip | 予算 | 結果 |
 |---|---:|---:|---|
-| A pure core | 5,816 B | 10 KiB | PASS（4,424 B under） |
-| B core + controller | 14,670 B | 20 KiB | PASS（5,810 B under） |
-| C element + plain composer | 33,011 B | 45 KiB | PASS（13,069 B under） |
+| A pure core | 6,057 B | 10 KiB | PASS（4,183 B under） |
+| B core + controller | 14,904 B | 20 KiB | PASS（5,576 B under） |
+| C element + plain composer | 33,272 B | 45 KiB | PASS（12,808 B under） |
 
 CSS は独立 asset ではなく JavaScript 文字列として同梱されるため、CSS asset は 0 で、CSS bytes は JS / combined に含まれます。3 fixture とも外部 runtime import は 0 です。artifact の SHA-256・圧縮条件・再現方法は [bundle measurements](docs/measurements/bundle.md) を参照してください。
 
 ### 統合例
 
-`apps/integration` に、ITSM チケットの担当者 / 利用者縦断と第2の `subject.type` の例があります。実行方法・受入 spec・既知の限界は [統合ガイド](docs/integration-guide.md)、ホスト側 Provider の実装指針は [Provider 実装ガイド](docs/provider-implementation-guide.md) を参照してください。`pnpm demo:integration` は `http://127.0.0.1:4183` で起動し、`pnpm test:integration` は同じ port を専用に使う Playwright 縦断です（3 engine、実 SQLite、backend / 制御 server は port 0）。demo と test は同時実行できません。管理者の単独 final gate で `verify:t4` の integration は 73 passed / 2 skipped（実 HTTP / 実 SQLite / 3 engine）でした。詳細と既知の限界は統合ガイドを正とします。
+`apps/integration` に、ITSM チケットの担当者 / 利用者縦断と第2の `subject.type` の例があります。実行方法・受入 spec・既知の限界は [統合ガイド](docs/integration-guide.md)、ホスト側 Provider の実装指針は [Provider 実装ガイド](docs/provider-implementation-guide.md) を参照してください。`pnpm demo:integration` は `http://127.0.0.1:4183` で起動し、`pnpm test:integration` は同じ port を専用に使う Playwright 縦断です（3 engine、実 SQLite、backend / 制御 server は port 0）。demo と test は同時実行できません。T4 final gate（`d105b3d`）と外部レビュー修正後の再実行で integration は 73 passed / 2 skipped（実 HTTP / 実 SQLite / 3 engine。skip は非 Chromium の撮影のみ）でした。詳細と既知の限界は統合ガイドを正とします。
 
 ### 性能ベースライン
 
-`pnpm measure:performance` が実 browser の 50 / 100 / 500 件、8 MiB、長文展開、mount / destroy を測ります。2026-11-30 の source runtime（Vite dev server、single machine / single Chromium、in-memory Provider、長文 toggle 修正後）では、351/351 assertions、500 件保持（DOM 6,967 elements / DTO 491,052 B）、8 MiB 上限で 400 entries から 1 page / 0.854 MiB への置換（超過保持なし）、長文展開の toggle shift 0 px / focus 維持 / scrollY 不変、mount / destroy 100 cycles 後の DOM nodes / listeners の baseline 復帰を確認しました。
+`pnpm measure:performance` が実 browser の 50 / 100 / 500 件、8 MiB、長文展開、mount / destroy を測ります。canonical 記録（`2026-11-30T10:15:23.670Z`、source `02d505b`（性能測定時点で clean）、Vite dev source、single machine / Apple M3 Ultra / macOS 27.2.0 arm64 / 単一 Chromium 159.0.8154.6、in-memory Provider）では、351/351 assertions / errors 0、500 件保持（DOM 6,967 elements / DTO 491,052 B）、8 MiB 上限で 400 entries から 1 page / 0.854 MiB への置換（超過保持なし）、長文展開の toggle shift 0 px / focus 維持 / scrollY 不変、mount / destroy 100 cycles 後の DOM nodes / listeners の baseline 復帰（24 nodes / 18 listeners）を確認しました。全 resource は close 済みで、一時ファイルはありません。
 
-個々の latency、heap、長 task の数値は run ごとに変動するため、この README には転記せず、canonical な [performance baseline](docs/measurements/performance-baseline.md) と raw JSON を参照してください。これは P95 / FPS / paint / INP の保証ではなく、永続ホスト・network・認可処理の性能も対象外です。
+個々の latency、heap、長 task の数値は run ごとに変動するため、この README には転記せず、canonical な [performance baseline](docs/measurements/performance-baseline.md) と raw JSON を参照してください。これは P95 / FPS / paint / INP の保証ではなく、OOM や leak の証明でもありません。永続ホスト・network・認可処理の性能も対象外です。
 
 ### 互換性と未検証範囲
 
 検証済み engine、SSR の範囲、WebKit と Safari 実機の区別は [互換性](docs/compatibility.md) に記録しました。要点:
 
-- Node は v26.13.0 で検証済み。`engines.node >= 24` の 24.x / 25.x は未検証。
+- Node は v26.13.0 で全体 gate を検証済み。Vitest 全 512 tests / 36 files は v24.22.2 でも成功しましたが、tarball consumer・browser runner は v26.13.0 のみで、25.x と 24 の全 patch、Windows / Linux は未検証です。
 - Playwright WebKit 27.2 は Safari 製品版ではありません。Safari 実機・iOS・Android は未検証。
 - SSR の保証は `core` / `controller` のみ。element のサーバー描画は対象外。
 - 実機 IME・screen reader、本番認証・保持期限方式、T5 の Nobita / rich 入力等は未検証または延期です。
@@ -258,7 +258,9 @@ CSS は独立 asset ではなく JavaScript 文字列として同梱されるた
 
 - `BEGIN IMMEDIATE` + scope 順序行ロックによる確定登録順の採番
 - `WAL`、`busy_timeout = 5000`、`foreign_keys = ON`
-- scope / viewer / filter / viewId / accessVersion / upper / last に束縛したサーバー側 cursor（TTL 15 分）
+- scope / viewer / filter / viewId / accessVersion / upper / last に束縛したサーバー側 cursor（初回発行から TTL 15 分。継続発行では延長しない）
+- accessVersion は permission mask を束縛する `av3_`。全 ACL 失効は deny tombstone（全 permission 0）で revision を単調化し、旧 `av2_` cursor は `VIEW_CHANGED` となって初回再取得が必要
+- 旧版で既に延長した cursor の保存期限は初回時刻を復元できないため維持されるが、追加延長はしない
 - `(tenant, actor, submissionId)` の一意制約と payload fingerprint
 - 確定結果キーの自動削除なし
 

@@ -1,11 +1,11 @@
 # TimelineKit v0.1 リリースノート（T4 統合）
 
 - 日付: 2026-11-30
-- 段階: **T4 v0.1 統合（管理者 final gate 済み、未公開）**
-- 基点: `302c293`（T3 承認済み）
+- 段階: **T4 v0.1 統合（T4 final gate 済み `d105b3d`、外部レビュー修正後 `02d505b`、未公開）**
+- 基点: `302c293`（T3 承認済み）。外部レビュー修正後の source: `02d505b102ae5a19eed3c3f43d82ab35f8914b0c`（2026-11-30、性能測定時点で clean）
 - 配布状態: **未公開**。`@timelinekit/core` / `@timelinekit/element` は `private: true`、`license: UNLICENSED`、version `0.0.0` のままで、npm namespace の確保・publish は行っていません。GitHub への push も行いません（リモート未登録）。
 
-本書は T4 の配布・互換性・使用開始の記録です。統合 app は管理者の単独 final gate で 73 passed / 2 skipped（実 HTTP / 実 SQLite / 3 engine）を確認しました。性能測定は SDK 修正後に別担当が再測定した実測を参考値として記載し、canonical report を正とします。
+本書は T4 の配布・互換性・使用開始の記録です。統合 app は T4 final gate と外部レビュー修正後の再実行で 73 passed / 2 skipped（実 HTTP / 実 SQLite / 3 engine。skip は非 Chromium の撮影のみ）を確認しました。性能測定は外部レビュー修正後の source で再測定した実測を参考値として記載し、canonical report を正とします。
 
 ## 1. この版に含まれるもの
 
@@ -15,9 +15,9 @@
 | T1 | 純粋 core の validator / 表示変換、headless Controller（取得・filter・ページ系列・保持上限・destroy）、メモリ Provider 例 |
 | T2 | `<timeline-kit>` / `createTimeline`、標準 renderer、日時、テーマ、ja / en、限定 slot / parts / CSS 変数、破棄 |
 | T3 | plain composer、audience 別 draft、投稿状態機械（sending / pending / unknown / committed / rejected / expired）、参照 SQLite / HTTP ホスト |
-| T4 | 配布 tarball の空 consumer 検証、型解決、実 Chromium consumer、bundle サイズ測定、配布・互換性・リリース文書。ITSM 統合例は [統合ガイド](integration-guide.md) / [Provider 実装ガイド](provider-implementation-guide.md) で 73 passed / 2 skipped、性能ベースラインは別担当 |
+| T4 | 配布 tarball の空 consumer 検証、型解決、実 Chromium consumer、bundle サイズ測定、配布・互換性・リリース文書。ITSM 統合例は [統合ガイド](integration-guide.md) / [Provider 実装ガイド](provider-implementation-guide.md) で 73 passed / 2 skipped、性能ベースラインは 351/351 assertions |
 
-管理者の単独 final gate では `pnpm verify:t4`（verify 457 tests / 29 files、consumers PASS、bundle A 5,816 / B 14,670 / C 33,011 B gzip 一致、integration 73 passed / 2 skipped）、`pnpm test:browser`（247 passed / 2 skipped）、`pnpm measure:performance`（351/351 assertions）、host 型検査、`git diff --check` が成功しました。
+旧 T4 final gate（`d105b3d`）では `pnpm verify:t4`（verify 457 tests / 29 files、consumers PASS、bundle A 5,816 / B 14,670 / C 33,011 B gzip 一致、integration 73 passed / 2 skipped）、`pnpm test:browser`（247 passed / 2 skipped）、`pnpm measure:performance`（351/351 assertions）、host 型検査、`git diff --check` が成功しました（履歴）。外部レビュー 11 件の修正後は source `02d505b` で、Node 26.13.0 の `pnpm verify`（512 tests / 36 files）、Node 24.22.2 の Vitest（512 tests / 36 files）、`typecheck:integration`、`verify:consumers`（Node 26.13.0 のみ）、`test:browser`（247 passed / 2 skipped）、統合（73 passed / 2 skipped）、性能（351/351 assertions、errors 0）を再実行して成功しています。bundle は A 6,057 / B 14,904 / C 33,272 B gzip（3 予算内）で、文書整合後に管理者が `pnpm verify:t4` を再実行し、bundle 記録の最終照合を含めて成功しました。
 
 T4 では **公開型・API・DTO 契約を維持**しています。実装には、長文 disclosure の focus 安定化、参照 host の accessVersion（通常 append と開示変更の分離）、bounded 受信 reader と host streaming 修正（成功 wire の 1 MiB 上限は不変）など、統合で判明した修正を含みます。公開契約や機能を縮小したものではありません。追加したのは配布検証 script、consumer fixture、測定記録、文書、root の検証 command です。統合 app は `apps/integration/` の新規成果物で、既存 `apps/demo` は変更しません。
 
@@ -47,12 +47,14 @@ ESM と `.d.ts` のみを配布します。`exports` にない `dist` 内部 pat
 - 実 Chromium で `createTimeline` + 標準 plain composer + `ja` 辞書が動き、投稿が Provider に到達し、commit 後の refresh で表示される。Nobita / Draflow は使わない。
 - page error 0、console error 0、同一 origin 以外の request 0。終了後に temp dir / server / browser を残さない。
 
-tarball の実測（2026-11-30）:
+tarball の実測（2026-11-30、外部レビュー修正後の `pnpm verify:consumers` 再実行時）:
 
-| パッケージ | サイズ | source / test / fixture / secret |
-|---|---:|---|
-| `@timelinekit/core@0.0.0` | 62,365 B | 0 |
-| `@timelinekit/element@0.0.0` | 66,725 B | 0 |
+| パッケージ | サイズ | SHA-256（tarball） | source / test / fixture / secret |
+|---|---:|---|---|
+| `@timelinekit/core@0.0.0` | 63,526 B | `402c59208264df0cd95397dfbb16e8664a88d73cc74c1a60fb4e516afaa5397d` | 0 |
+| `@timelinekit/element@0.0.0` | 66,725 B | `850494f472c711528ff399a86c393d3574ea24052a0bc7cc8135a6440e9575ae` | 0 |
+
+tarball は pack のたびに再生成されるため、これらの SHA-256 は同一 source / 同一 pnpm 条件でのその run の記録であり、将来の pack を同一視するものではありません。Node での consumer 実行と実 Chromium 確認は v26.13.0 / Chromium 159.0.8154.6 のみです。
 
 ## 4. サイズ測定（P02）
 
@@ -60,9 +62,9 @@ tarball の実測（2026-11-30）:
 
 | Fixture | combined gzip | 予算 | 差 |
 |---|---:|---:|---:|
-| A pure core | 5,816 B | 10 KiB | 4,424 B under |
-| B core + controller | 14,670 B | 20 KiB | 5,810 B under |
-| C element + plain composer | 33,011 B | 45 KiB | 13,069 B under |
+| A pure core | 6,057 B | 10 KiB | 4,183 B under |
+| B core + controller | 14,904 B | 20 KiB | 5,576 B under |
+| C element + plain composer | 33,272 B | 45 KiB | 12,808 B under |
 
 - CSS は独立 asset ではなく JavaScript 文字列として同梱されるため、CSS asset は 0、CSS bytes は JS / combined に含まれます。
 - 3 fixture とも外部 runtime import は 0 です。
@@ -72,9 +74,9 @@ tarball の実測（2026-11-30）:
 
 ## 5. 性能ベースライン（参考）
 
-`pnpm measure:performance` による 2026-11-30 の source runtime（Vite dev server、single machine / single Chromium、in-memory Provider、長文 toggle 修正後）の実測です。351/351 assertions、500 件保持、8 MiB 上限での 1 page 置換と超過保持なし、長文 toggle の shift 0 px / focus 維持 / scrollY 不変、mount / destroy 100 cycles 後の DOM nodes / listeners の baseline 復帰を確認しました。
+`pnpm measure:performance` による 2026-11-30T10:15:23.670Z の source runtime 実測です。source は `02d505b`（clean）、Vite dev server、single machine（Apple M3 Ultra、macOS 27.2.0 arm64）、単一 Chromium 159.0.8154.6、in-memory Provider で、production bundle ではありません。351/351 assertions / errors 0、全 resource close、500 件保持（DOM 6,967 elements / DTO 491,052 B）、8 MiB 上限での 400 entries から 1 page / 0.854 MiB への置換と超過保持なし、長文 toggle の shift 0 px / focus 維持 / scrollY 不変、mount / destroy 100 cycles 後の DOM nodes / listeners の baseline 復帰（24 nodes / 18 listeners）を確認しました。
 
-個々の latency、heap、長 task の数値は run ごとに揺れるため、このリリースノートには転記しません。canonical な [performance baseline](measurements/performance-baseline.md) と raw JSON を参照してください。minify / gzip 済み production bundle の性能ではなく、P95 / FPS / paint / INP の保証でもありません。
+個々の latency、heap、長 task の数値は run ごとに揺れるため、このリリースノートには転記しません。canonical な [performance baseline](measurements/performance-baseline.md) と raw JSON を参照してください。minify / gzip 済み production bundle の性能ではなく、P95 / FPS / paint / INP の保証でも、OOM / leak の証明でもありません。
 
 ## 6. G0 → T4 の移行
 
@@ -84,6 +86,7 @@ G0 は契約のみで、実行時の validator / Controller / UI / composer は�
 - T2: `createTimeline`、`<timeline-kit>`、`@timelinekit/element/define`、`@timelinekit/element/locales/ja`、標準表示、テーマ、slot / parts / CSS 変数を追加。詳細は [T2 migration note](migrations/T2-embedding-ui.md)。
 - T3: plain composer、`submit` / `resolveSubmission` / `retrySubmission`、投稿状態機械、`timeline-draft-state` を追加。詳細は [T3 migration note](migrations/T3-comment-composer.md)。
 - T4: 公開型・API・DTO 契約は維持。長文 disclosure の focus 安定化、参照 host の accessVersion 分離、bounded 受信 reader / host streaming 修正（成功 wire 1 MiB 上限は不変）などの実装修正を含み、配布検証と文書を追加。
+- T4 後（外部レビュー対応）: source `02d505b`。P1 の H1 / H2 は `129bb56` で先行し、残り 9 件も同じ source に含みます。公開 API / DTO / Schema / LIMITS は不変です。参照 host は accessVersion を permission mask 束縛の `av3_` に移行し、全 ACL 失効を deny tombstone で revision 単調化します。旧 `av2_` cursor は `VIEW_CHANGED` で初回再取得が必要です。継続 cursor は初回から 15 分の期限を継承して延長せず、旧版で既に延長した保存期限は初回時刻を復元できないためそのまま維持されます。詳細は [レビュー対応記録](review-followup.md)。
 
 DTO の `schemaVersion` は `1` のままです。package version は `0.0.0` で、schemaVersion とは独立です。未知の `schemaVersion` は検証エラー、既知 schema 内の未知 `eventType` は認可済み `summary` による汎用表示へ fallback します。
 
@@ -151,11 +154,11 @@ const timeline = createTimeline(hostContainer, {
 - **保持期限方式**: 参照ホストは投稿結果の使用済みキーを無期限に保持します。`expired` / 照合要求へ切り替える期限方式は未実装です。
 - **T5 延期**: Nobita adapter、rich 投稿、本文 renderer、添付、メンション、リアルタイム同期、編集は v0.1 の対象外です。plain 利用へ依存を追加していません。
 - **Safari 実機 / モバイル**: Playwright WebKit 27.2 は Safari 製品版と同一ではありません。Safari 実機、iOS、Android、モバイル browser は未検証です。
-- **Node 24.x / 25.x**: `engines.node >= 24.0.0` を宣言していますが、検証済みは Node v26.13.0 だけです。
+- **Node 24.x / 25.x**: `engines.node >= 24.0.0` を宣言しています。Vitest 全 512 tests / 36 files は v24.22.2 でも成功しましたが、tarball consumer・browser runner は v26.13.0 のみ、25.x と 24 の全 patch は未検証です。レビュー環境の 24.22.3 を当方が完全再実行したものではありません。
 - **SSR**: `core` / `controller` のみ保証範囲です。element のサーバー描画・hydration は対象外です。
 - **配布**: npm へ公開していません。`private: true` / `UNLICENSED` のローカル tarball 検証だけです。registry install、namespace、publish は未実施です。
-- **サイズ**: 予算内の実測はありますが、導入先の network / CPU / DOM 条件での性能保証ではありません。統合・性能の数値は別担当の記録を正とします。
-- **受入**: P01 / P02 / P03 の配布範囲と統合例（I01〜I03）は管理者 final gate まで検証済みですが、第 14 章の全ケースを合格にしたわけではありません。Safari 実機・IME・読み上げ等の未検証範囲は [acceptance-tracking.md](acceptance-tracking.md) を参照してください。
+- **サイズ**: 予算内の実測はありますが、導入先の network / CPU / DOM 条件での性能保証ではありません。統合・性能の数値は canonical 記録（`docs/measurements/`）を正とします。
+- **受入**: P01 / P02 / P03 の配布範囲と統合例（I01〜I03）は T4 final gate（`d105b3d`）と外部レビュー修正後の再検証で確認済みですが、第 14 章の全ケースを合格にしたわけではありません。Safari 実機・IME・読み上げ等の未検証範囲は [acceptance-tracking.md](acceptance-tracking.md) を参照してください。
 
 ## 9. セキュリティと運用
 

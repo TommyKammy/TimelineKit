@@ -14,15 +14,15 @@
 |---|---|---|---|
 | H1 | P1 | 全ACL削除後の減権再付与でrevision/accessVersionが再利用され、旧cursorと取得済みinternalのController保持が失効しない | 修正済。独立RED/GREEN・管理者gate成功。`129bb56`で先行コミット済 |
 | H2 | P1 | malformed request-targetのURL parseがHTTP例外境界外でprocessを終了させる | 修正済。独立RED/GREEN・管理者gate成功。`129bb56`で先行コミット済 |
-| H3 | P2 | chunkごとのPromise.raceが同一pending abortPromiseへ反応を蓄積する | 修正済。独立回帰・管理者verify成功。browser等の最終gate待ち |
-| H4 | P2 | HTTP投稿の不正UTF-8を置換して別本文としてcommitする | 修正済。独立回帰・管理者verify成功。browser等の最終gate待ち |
-| H5 | P3 | 継続cursor発行でTTLを延長し、初回から15分の契約と一致しない | 修正済。独立回帰・管理者verify成功。browser等の最終gate待ち |
-| V1 | P2 | 配列descriptor検査後の元要素再読で、Proxyが差し替えたgetterを実行する | 修正済。管理者verify・両Node回帰成功。最終gate待ち |
-| V2 | P3 | 配列own key `4294967295`をindexとして誤認し、値を捨てて受理する | 修正済。管理者verify・両Node回帰成功。最終gate待ち |
-| V3 | P3 | discriminator等を数えずJSON node上限10,000を超えるEntryを受理する | 修正済。管理者verify・両Node回帰成功。最終gate待ち |
-| V4 | P3 | structured dataのobject keyにあるlone surrogateを受理する | 修正済。管理者verify・両Node回帰成功。最終gate待ち |
-| R1 | P2 | consumerのChromium launch失敗で、try外で起動したHTTP serverを回収できない | 修正済。管理者verify・両Node回帰成功。最終gate待ち |
-| R2 | P2 | performance report.errorsと合否参照配列が別で、browser errorを記録しても成功終了する | 修正済。管理者verify・両Node回帰成功。最終gate待ち |
+| H3 | P2 | chunkごとのPromise.raceが同一pending abortPromiseへ反応を蓄積する | 修正済。独立回帰・管理者verify成功。最終全体gateも成功 |
+| H4 | P2 | HTTP投稿の不正UTF-8を置換して別本文としてcommitする | 修正済。独立回帰・管理者verify成功。最終全体gateも成功 |
+| H5 | P3 | 継続cursor発行でTTLを延長し、初回から15分の契約と一致しない | 修正済。独立回帰・管理者verify成功。最終全体gateも成功 |
+| V1 | P2 | 配列descriptor検査後の元要素再読で、Proxyが差し替えたgetterを実行する | 修正済。管理者verify・両Node回帰成功。最終全体gateも成功 |
+| V2 | P3 | 配列own key `4294967295`をindexとして誤認し、値を捨てて受理する | 修正済。管理者verify・両Node回帰成功。最終全体gateも成功 |
+| V3 | P3 | discriminator等を数えずJSON node上限10,000を超えるEntryを受理する | 修正済。管理者verify・両Node回帰成功。最終全体gateも成功 |
+| V4 | P3 | structured dataのobject keyにあるlone surrogateを受理する | 修正済。管理者verify・両Node回帰成功。最終全体gateも成功 |
+| R1 | P2 | consumerのChromium launch失敗で、try外で起動したHTTP serverを回収できない | 修正済。管理者verify・両Node回帰成功。最終全体gateも成功 |
+| R2 | P2 | performance report.errorsと合否参照配列が別で、browser errorを記録しても成功終了する | 修正済。管理者verify・両Node回帰成功。最終全体gateも成功 |
 
 影響の限定:
 
@@ -114,4 +114,28 @@ git diff --check
 # 成功
 ```
 
-512件は元457件＋今回55件。runner回帰時のstderrには意図したcleanup障害注入の診断が出るが、実browserのconsole/pageerrorを観測したものではない。この時点の承認はsource修正と上記ゲートまで。実browser3 engine、実HTTP統合、実tarball、bundle、性能の再測定は次の最終ゲートで確認する。
+512件は元457件＋今回55件。runner回帰時のstderrには意図したcleanup障害注入の診断が出るが、実browserのconsole/pageerrorを観測したものではない。この中間承認時点の範囲はsource修正と上記ゲートまでで、以降を次節で管理者が確認した。
+
+## 最終承認（2026-11-30）
+
+全11指摘の修正を、次の有限ゲートの範囲で承認する。実装と回帰fixtureはFlash、管理者はsource/差分の実読・差戻し・逐次検証・ローカルcommitを担当した。公開API/Schema/LIMITS、private/UNLICENSED/version 0.0.0は維持する。
+
+| 管理者の最終確認 | 結果 |
+|---|---|
+| `pnpm verify:t4`（文書整合後に全体再実行） | build / 全体型検査 / 512 tests・36 files / smoke / package境界 / consumer / bundle照合 / integration型検査・縦断すべて成功 |
+| Node24.22.2の全Vitest（別run） | 512/512成功。Node26.13.0の上記runとも一致 |
+| host/DDL等の選択run・host型検査 | 162 tests・15 files成功、host tsc成功 |
+| `pnpm test:browser` | Chromium / Firefox / WebKit、247 passed / 2 skipped |
+| 実HTTP / SQLite integration | 同3engine、73 passed / 2 skipped。両suiteのskipは非Chromiumの撮影のみ |
+| 実tarball consumer | core 63,526 B / element 66,725 B。workspace外の型/DOMなしNode/Chromium、console/pageerror/external request 0 |
+| `pnpm measure:performance` | cleanな `02d505b` を再測定し351/351、errors 0、page/context/browser/Viteすべてclosed |
+| bundle再生成・照合 | 累積gzip A 6,057 / B 14,904 / C 33,272 B、10/20/45KiB予算内。再ビルドしたサイズ・artifact SHAも記録と一致 |
+| 文書・差分 | 文書リンク5 testsと`git diff --check`成功。元の独立testsは不変 |
+
+最初のbundle照合では旧README tableを検出するstale guardが失敗した。新canonical測定値に文書を整合し、管理者が `pnpm verify:t4` 全体を再実行して成功を確認した。失敗を無視したりguardを弱めたりしていない。
+
+測定の正本は[サイズ](measurements/bundle.md)と[性能](measurements/performance-baseline.md)。性能のGit identityは `02d505b102ae5a19eed3c3f43d82ab35f8914b0c`、dirty=false、開始日時2026-11-30T10:15:23.670Z。最終記録commitは文書・測定値のみでsourceは変更しない。単一M3 Ultra/macOS/Chromiumのsource-runtime・合成Provider測定であり、本番/P95/FPS/INP/OOM/leak-free等を保証しない。
+
+歴史的レビューpacketは差し替えず保持。ZIP SHA-256 `4b21e2f8ab402c9a53250c8f033420df6aa7c6a132a183287c8cecab05c553fa`、manifestの204 project files、展開済み全207 filesのZIPとのbyte一致を管理者が再確認した。元G0〜T4および修正commitの履歴を維持し、push/publish/remote追加は行っていない。
+
+旧av2 cursorの一律失効、ACL tombstone保持、旧版で延長済みTTLの元時刻復元不可、既に返したimmutable snapshotを遡及消去できないこと、非協力的stream/engineの強制終了保証なし、Node24.22.3・他patch/OS・Safari製品版/実IME/本番運用の未検証という限定は、本承認後も残る。

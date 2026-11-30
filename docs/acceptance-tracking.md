@@ -61,7 +61,7 @@
 | U05 | renderer 例外と未知 rich codec | その行を安全に fallback し、一覧や composer は操作可能 | element | T2/T5 | `EntryRenderer` の fallback 方針、`plainText` 表示 | 合格（browser） |
 | U06 | 長文・深い JSON・過大 page・同 cursor 反復・過大 byte cursor | 上限で停止し、無限取得・過大 DOM を作らない | core と adapter | T1/T2/T4 | `LIMITS`、`jsonDepthMax`、`CURSOR_REPEATED`、cursor byte 上限 | 合格（SDK/browser/adapter）。既存negative＋HTTP実chunk上限/途中cancel/UTF8/abortの15件、2,000 previewと500行/8MiBを確認 |
 | P01 | 純粋 core と controller だけを Node で導入 | ブラウザ DOM や Nobita / Draflow へ依存しない | consumer | T1 | `tsconfig.pure.json`、依存方向テスト | 合格（SDK） |
-| P02 | element の最小配布 fixture を bundle | 外部 runtime 依存 0。実測サイズと予算との差を記録 | consumer | T4 | 実tarballの最小A/B/C runtime fixture | 合格（consumer）。累積gzip A=5,816/B=14,670/C=33,011 bytes、全予算内。CSS内包・外部import/URL 0 |
+| P02 | element の最小配布 fixture を bundle | 外部 runtime 依存 0。実測サイズと予算との差を記録 | consumer | T4 | 実tarballの最小A/B/C runtime fixture | 合格（consumer）。外部レビュー修正後の累積gzip A=6,057/B=14,904/C=33,272 bytes、全予算内。CSS内包・外部import/URL 0 |
 | P03 | tarball を空の consumer へインストール | 公開型・import・登録が動く。内部 path を必要としない | consumer | T4 | exports / files / d.ts の契約 | 合格（consumer）。repo外空consumerへ実tgz導入、型・DOMなしNode・Chromium・明示define・日本語・plain投稿を確認。workspace sourceへのfallbackなし |
 | P04 | theme、parts、翻訳、現行主要 browser | 公開契約が一致し、基本操作が欠けない | browser | T2/T4 | `TIMELINE_*` 定数、theme / locale 契約 | 部分合格（browser） |
 
@@ -163,6 +163,8 @@ pnpm verify
 
 ## T4 試験証跡（管理者の最終単独ゲート）
 
+この節は `d105b3d` 時点の履歴です。後日受領した反例を否定する根拠ではなく、最新の外部レビュー対応は[対応記録](review-followup.md)と後掲の再検証節を参照してください。
+
 2026-11-30、コード凍結後に管理者が以下を逐次再実行して、すべて成功しました。T3の110 host testsは当時の記録であり、T4追加後のhost内訳は**135 tests / 11 files**です。
 
 ```sh
@@ -194,10 +196,21 @@ git diff --check
 
 残る限定・未検証:
 
-- U01のscreen reader実機・OSの実IME、P04のSafari製品版/iOS/Android、WCAG全体は未検証。Nodeのengines条件>=24は24.x/25.xの実行実績を意味しません。
+- U01のscreen reader実機・OSの実IME、P04のSafari製品版/iOS/Android、WCAG全体は未検証。Nodeのengines条件>=24は全24.x/25.xの保証ではありません。外部レビュー後の実績は24.22.2の全unitと26.13.0の全体gateに限定します。
 - A05/A06/C05の部分合格はSDK/browserの有限negative試験の範囲。任意の導入先host rendererや外部rich codecの安全性まで証明しません。
 - C08は参照hostの無期限キー保持方式での安全性を確認したもので、期限切れ方式は未実装。物理DELETE・本番認証/監査/HA/backup/水平分割・本番保持設計は対象外です。
 - T5/T6（任意rich投稿・添付・メンション等）は実装範囲外。採用方式と移行手順は[Provider guide](provider-implementation-guide.md)、[統合guide](integration-guide.md)、[互換性](compatibility.md)、[release notes](release-notes-v0.1.md)を参照。
+
+## 外部レビュー後の再検証（2026-11-30）
+
+H1〜H5/V1〜V4/R1/R2の全11件を再現・修正した。実装はFlash、別Flashの独立fixtureと管理者reviewを経て、P1を `129bb56`、残りsourceを `02d505b` にローカルcommit。個別RED/GREEN・影響の限定・互換注意は[対応記録](review-followup.md)を参照。
+
+- 管理者の `pnpm verify` は **512 tests / 36 files**、build/型検査/smoke/package境界に成功。Node24.22.2でも全512件成功（Node26.13.0とは別run）。hostは **162 tests / 15 files**、host/integration型検査も成功。
+- component 3engine **247 passed / 2 skipped**、実HTTP+SQLite integration 3engine **73 passed / 2 skipped** を再実行成功。独立縦断24件も含む。撮影だけを非Chromiumでskipする条件は維持。
+- 実tarball consumer成功。core **63,526 B** / element **66,725 B**。Node26のDOMなし、Chromiumの標準composer/明示define/ja、外部request・console/pageerror 0、temp削除を確認。
+- bundle再測定は累積gzip **6,057 / 14,904 / 33,272 B**（10/20/45KiB内）。旧README tableによるstale guardを検出して文書整合し、管理者の `pnpm verify:t4` 再実行でbundle照合まで成功した。
+- 性能runnerのエラーauthorityを修正したうえで、cleanな `02d505b` を再測定。**351/351 assertions、errors 0、全resource closed**。機体/engine/合成Provider/source runtime等の限定はcanonical reportを正とし、普遍的な性能やleak-freeは主張しない。
+- 元G0〜T4とレビューpacketを保持（旧ZIP SHA-256・manifest204 files不変）。新しい結果を元snapshotへ上書きしていない。Node24.22.3、Safari製品版/実IME/本番運用等の未検証も維持。
 
 ## 更新ルール
 

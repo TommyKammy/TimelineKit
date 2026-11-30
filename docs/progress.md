@@ -132,6 +132,18 @@
 - 受入表・実装計画・release文書を最終結果へ整合。screen reader/実IME/Safari製品版/本番運用/期限切れ方式等の未検証を残し、全41ケースの無条件合格とはしない。T5/T6は延期、未公開private/UNLICENSEDを維持。
 - 管理者はT4を依頼範囲の実装段階として承認し、本記録と成果を5番目のローカルコミットへ含める。push/publish・remote追加は行わない。
 
+## 外部レビュー対応（T4後、2026-11-30）
+
+- ユーザーがH1〜H5、validatorのV1〜V4、runnerのR1/R2の全11指摘の再現・修正を承認。Flashが実装、別Flashが独立fixture、管理者が差戻し・全体gate・ローカルcommitを担当。
+- P1は `129bb56`、残りsourceと55件の追加回帰は `02d505b` にローカルcommit。元G0〜T4コミットは変更せず、公開型・Schema・LIMITS・依存は維持した。
+- 管理者の最終source gateはNode26.13.0の `pnpm verify` とNode24.22.2の全unitで、それぞれ **512 tests / 36 files** 成功。host/DDL等は別runで **162 tests / 15 files**、host・integration型検査も成功。24.22.3そのものや全24.xの保証ではない。
+- component browser **247 passed / 2 skipped**、実HTTP integration **73 passed / 2 skipped** を3engineで再実行成功。skipは非Chromiumの撮影のみ。consumerも実tgzで成功し、core **63,526 B** / element **66,725 B**、型/DOMなしNode/Chromium/zero externalを維持した。
+- 新bundleは累積gzip **6,057 / 14,904 / 33,272 B**、全予算内。最初の照合で旧README数値のstale guardが作動したため文書整合し、その後管理者が `pnpm verify:t4` を再実行してbundle照合を含む全体成功を確認した。
+- 修正済み性能runnerをcleanな `02d505b` に対して実行し **351/351、errors 0**、page/context/browser/serverすべてclosed。これはsingle-machine / single-Chromium / source runtimeの有限測定であり、P95/FPS/INP/OOM/leak proofではない。
+- 管理者reviewでH3の同期abort設置順・null sentinel、R2のcleanup失敗false OK、新fixtureの型エラーを差戻しし、期待を緩めず回帰を追加・補正した。旧av2 cursorはVIEW_CHANGED、deny tombstoneの保持、旧版で延長済みTTLの元時刻復元不可、非協力的engineの強制終了保証なし等を[対応記録](review-followup.md)へ明記。
+- 歴史的レビューZIPのSHA-256と、manifestの204 project filesを再確認して不変。テスト所有の4173/4183/consumer portにlistenerなし、今回のintegration state・consumer temp削除を確認した。既存レビューpacketを修正版へ置き換えていない。
+- この節が最新の再検証記録であり、上記T4承認節の457件/旧サイズは `d105b3d` 当時の履歴として保持する。push/publish/remote追加は行わない。
+
 ## T1以降のレビュー重点
 
 - ProviderがAbortを無視して解決しても、旧世代の内容・通知が復活しない。

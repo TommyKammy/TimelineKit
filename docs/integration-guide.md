@@ -104,7 +104,7 @@ screenshot は `test/integration/screenshots/` に残ります。読み上げ実
 
 - `pnpm verify:integration`: 統合型検査成功、Playwright 3 engine で 75 tests（73 passed / 2 skipped）。skip は Firefox / WebKit の screenshot 2 件だけです。
 - Chromium 25 tests（A04 4、C04/C06 2、D09 1、I01 1、I02 1、I03 1、security 4、visual 1、smoke 2、独立担当の independent 8）が pass。Firefox / WebKit も screenshot 以外は pass。
-- `pnpm verify`: build / typecheck / Vitest 457 tests（29 files）/ Node smoke / package boundary 成功。host suite は 135 tests（11 files）、host tsconfig も成功。
+- 外部レビュー修正 `02d505b` 後の管理者再実行で、`pnpm verify`: build / typecheck / Vitest **512 tests（36 files）** / Node smoke / package boundary 成功。host suite は **162 tests（15 files）**、host tsconfig も成功。Node 24.22.2でも全512 testsが成功（Node 26.13.0とは別実行）。レビュー環境24.22.3そのものの再実行ではありません。
 - `pnpm test:browser`: 既存 T2/T3 suite 249 tests（247 passed / 2 skipped、skip は screenshot の非 Chromium）。
 - 実行後の 4183 は解放済みで、常駐する test server はありません。
 
