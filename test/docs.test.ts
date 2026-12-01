@@ -7,11 +7,18 @@ const root = new URL('..', import.meta.url);
 const readText = (relativePath: string): string =>
   readFileSync(new URL(relativePath, root), 'utf8');
 
-const markdownFiles = [
+const readmeFiles = [
   'README.md',
   'apps/demo/README.md',
+  'apps/integration/README.md',
   'examples/host/README.md',
+  'examples/memory-provider/README.md',
+  'fixtures/consumers/README.md',
   'packages/core/schema/README.md',
+];
+
+const markdownFiles = [
+  ...readmeFiles,
   ...(
     readdirSync(new URL('docs/', root), {
       recursive: true,
@@ -119,9 +126,19 @@ describe('G0 documentation', () => {
     ]) {
       expect(readme, `README: ${command}`).toContain(command);
     }
-    expect(readme).toContain('G0');
+    expect(readme).toContain('docs/progress.md');
+    expect(readText('docs/progress.md')).toContain('G0');
     expect(readme).toContain('Node');
     expect(readme).toContain('pnpm');
+  });
+
+  it('keeps shipped READMEs in English', () => {
+    const cjk =
+      /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff01-\uff60]/u;
+    for (const file of readmeFiles) {
+      const match = readText(file).match(cjk);
+      expect(match?.[0], `${file}: contains CJK text`).toBeUndefined();
+    }
   });
 
   it('has no broken relative Markdown links', () => {

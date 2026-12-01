@@ -675,7 +675,7 @@ function assertDocumentedBundleNumbers(record) {
     const rows = [
       [
         'README.md',
-        `| ${fixture.label} | ${gzip} B | ${budget} KiB | PASS（${delta} B under） |`,
+        `| ${fixture.label} | ${gzip} B | ${budget} KiB | PASS (${delta} B under) |`,
       ],
       [
         'docs/release-notes-v0.1.md',
