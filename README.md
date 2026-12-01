@@ -68,6 +68,8 @@ pnpm verify:t4   # verify + tarball consumers + bundle check + integration tests
 
 `pnpm test:browser` needs Playwright engines (`pnpm exec playwright install`) and owns port `127.0.0.1:4173`. `pnpm verify:consumers` installs only packed tarballs into an empty, offline consumer.
 
+See the [CI guide](docs/ci.md) for GitHub Actions jobs and local reproduction.
+
 ## Bundle sizes
 
 Cumulative production fixture totals (combined gzip of emitted JS/CSS), not installed tarball size. See [bundle measurements](docs/measurements/bundle.md) for reproduction conditions and artifact hashes:
