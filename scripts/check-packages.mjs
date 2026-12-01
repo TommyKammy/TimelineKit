@@ -16,6 +16,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const packagesDir = path.join(root, 'packages');
 
+const rootPackageJson = JSON.parse(
+  readFileSync(path.join(root, 'package.json'), 'utf8'),
+);
+assert.equal(rootPackageJson.license, 'MIT', 'root package: license must be MIT');
+const rootLicense = readFileSync(path.join(root, 'LICENSE'));
+assert.ok(rootLicense.length > 0, 'root LICENSE must not be empty');
+
 const EXPECTED_RUNTIME_EXPORTS = {
   '@timelinekit/core': {
     '.': [
@@ -116,6 +123,14 @@ for (const packageDir of packageDirs) {
   const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf8'));
   const name = packageJson.name;
   const label = `${name} (${path.relative(root, packageDir)})`;
+
+  assert.equal(packageJson.license, 'MIT', `${label}: license must be MIT`);
+  const packageLicensePath = path.join(packageDir, 'LICENSE');
+  assert.ok(existsSync(packageLicensePath), `${label}: LICENSE is missing`);
+  assert.ok(
+    readFileSync(packageLicensePath).equals(rootLicense),
+    `${label}: LICENSE must be byte-identical to root LICENSE`,
+  );
 
   assert.equal(packageJson.type, 'module', `${label}: package must be ESM`);
 

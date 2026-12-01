@@ -20,7 +20,7 @@
 
 P03 の実行結果は `Chromium 159.0.8154.6`、page error 0、console error 0、同一 origin 以外の request 0 です（外部レビュー修正後の `verify:consumers` 再実行）。T2 / T3 の 3 engine suite の証跡は [acceptance-tracking.md](acceptance-tracking.md) にあります。
 
-最新ゲートの実tarballは両Node同一で core **69,485 B**（SHA-256 `c24d16472118a542aaec1d3534ff9900df71c95f37e9781e48a86e1568c22e8e`）/ element **77,639 B**（`e2ce5b9315e66c28eca5f1f709adc854f5fcbe0e252ce128250cb608721a9b12`）。bundle gzipは **6,114 / 15,576 / 35,250 B**（予算 10/20/45 KiB、差 4,126/4,904/10,830 B）です。
+MIT適用前の最新ゲートの実tarballは両Node同一で core **69,485 B**（SHA-256 `c24d16472118a542aaec1d3534ff9900df71c95f37e9781e48a86e1568c22e8e`）/ element **77,639 B**（`e2ce5b9315e66c28eca5f1f709adc854f5fcbe0e252ce128250cb608721a9b12`）。bundle gzipは **6,114 / 15,576 / 35,250 B**（予算 10/20/45 KiB、差 4,126/4,904/10,830 B）です。MIT適用後の実tarball・LICENSE本文一致の再検証は[GitHub公開メモ](github-publication.md)の別表に記録しています。
 
 ### 宣言しているが未検証の範囲
 
@@ -84,7 +84,7 @@ SSR で保証するのは **`core` と `controller` だけ**です。これら�
 - Provider request の `scope` / `filter` / `body` は read-only 型になります。`signal` は生きた `AbortSignal` であり、deep-freeze / deep-readonly の対象ではありません。
 - `onSubmissionDetached` の `SubmissionDetachedInfo.scope`、`onOpenEntry`、DOM event detail、renderer entry など SDK 生成の callback DTO も `ReadonlyScope` / `ReadonlyTimelineEntry` を使います。callback の外側 property の `readonly` は維持します。
 - `JsonValue` 注釈後の in-place 変更、非分配 factory、`Readonly*` への移行方法は [C4 migration note](migrations/C4-output-readonly.md) を参照してください。
-- 配布物は `private: true` / `UNLICENSED` で、npm namespace の確保・publish は行っていません。registry からの install はこの版では想定していません。
+- 配布物は `private: true` / `MIT` で、npm namespace の確保・publish は行っていません。source の公開先はユーザー承認済みの [GitHub public repository](https://github.com/TommyKammy/TimelineKit) です。registry からの install はこの版では想定していません。現状は [github-publication.md](github-publication.md) を参照してください。
 
 ## 5. 再現コマンド
 

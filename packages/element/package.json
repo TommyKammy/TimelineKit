@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "TimelineKit Web Component, functional API, standard renderers, ja/en locales and themes",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "sideEffects": [
     "./dist/define.js"
   ],

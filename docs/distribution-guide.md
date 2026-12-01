@@ -1,6 +1,6 @@
 # 配布ガイド（T4 / P01–P03）
 
-TimelineKit v0.1 候補の配布物を、**公開前のローカル tarball** として検証するためのガイドです。npm namespace の確保・publish・registry への問い合わせは行っていません。両パッケージは `private: true` / `license: UNLICENSED` / version `0.0.0` のままで、外部公開されていません。
+TimelineKit v0.1 候補の配布物を、**公開前のローカル tarball** として検証するためのガイドです。npm namespace の確保・publish・registry への問い合わせは行っていません。両パッケージは `private: true` / `license: MIT` / version `0.0.0` のままで、npm へは公開していません。source の公開先はユーザー承認済みの [GitHub public repository](https://github.com/TommyKammy/TimelineKit) です。現状は [github-publication.md](github-publication.md) を参照してください。
 
 公開契約の一覧は [contracts.md](contracts.md)、受入の追跡は [acceptance-tracking.md](acceptance-tracking.md)、サイズ実測は [bundle measurements](measurements/bundle.md) を参照してください。
 
@@ -17,28 +17,31 @@ TimelineKit v0.1 候補の配布物を、**公開前のローカル tarball** �
 
 `package.json` の `exports` に列挙した entry だけが公開契約です。`dist` 内部の深い import、`src`、`fixtures`、`test` は利用できません。ESM のみで、型宣言（`.d.ts`）を併置します。CJS / UMD は提供しません。
 
-### tarball に含まれるもの
+### tarball に含まれるもの（MIT適用前の記録）
 
-`pnpm pack` の結果は次のとおりです（C2/C4/C5/C6 後の最新ゲート。Node 26.13.0 / 24.22.2 の両consumer実行で同一 tarball を確認）。
+`pnpm pack` の結果は次のとおりです（MIT適用前の最新ゲート。Node 26.13.0 / 24.22.2 の両consumer実行で同一 tarball を確認）。
 
 | パッケージ | tarball | 主な内容 | `src` / test / fixture / secret |
 |---|---|---|---|
 | `@timelinekit/core` | `timelinekit-core-0.0.0.tgz`（69,485 B） | `dist/**`、`schema/**`、`package.json` | 含まれない |
 | `@timelinekit/element` | `timelinekit-element-0.0.0.tgz`（77,639 B） | `dist/**`、`package.json` | 含まれない |
 
-最新ゲートの tarball SHA-256（両Node同一）:
+MIT適用後は `packages/core/LICENSE` / `packages/element/LICENSE`（root LICENSEとbyte一致）を各tarballに必須同梱します。両Nodeでの再pack実測は[GitHub公開メモ](github-publication.md)のMIT後の表に別記し、上表の値はMIT適用前の履歴として保持します。
+
+MIT適用前の最新ゲートの tarball SHA-256（両Node同一）:
 
 - core: `c24d16472118a542aaec1d3534ff9900df71c95f37e9781e48a86e1568c22e8e`
 - element: `e2ce5b9315e66c28eca5f1f709adc854f5fcbe0e252ce128250cb608721a9b12`
 
-2026-11-30 時点の旧値（core 67,004 B / element 70,826 B）は履歴であり、現在の pack を同一視するものではありません。
+2026-11-30 時点の旧値（core 67,004 B / element 70,826 B）はMIT適用前の履歴であり、現在の pack を同一視するものではありません。
 
 tarball は pack のたびに再生成されるため、これらの digest は同一 source / 同一 pnpm 条件でのその run の記録であり、将来の pack を同一視するものではありません。Node consumerと実Chromium確認はNode v26.13.0 / v24.22.2の両方で成功しました。browser engineはChromium 159.0.8154.6のみです。
 
 - `dist` には `.js`、`.d.ts`、`.js.map`、`.d.ts.map` が含まれます。source map は `sourcesContent` を持たず、元ソース本文を同梱しません。
 - `files` は core が `["dist", "schema"]`、element が `["dist"]` です。
 - `workspace:*` は pack 時に実バージョンへ変換されます。element tarball の `dependencies` は `"@timelinekit/core": "0.0.0"` です。
-- `private: true`、`license: "UNLICENSED"`、`publishConfig` なし、`publish` script なしを検証しています。npm への publish は行いません。
+- `private: true`、`license: "MIT"`、`publishConfig` なし、`publish` script なしを検証します。npm への publish は行いません。
+- MIT適用後の実tarballは各package直下の `LICENSE` を同梱し、root本文とのbyte一致を両Nodeで確認済みです。`files` whitelistは変更していません。
 - 標準 CSS は独立した `.css` asset ではなく、`TIMELINE_CSS` という JavaScript 文字列として同梱されます。外部 font / image / icon font / CDN URL はありません。
 - C4 の公開型移行（`Readonly*`、family/content 相関、`JsonValue` readonly tree）は [C4 migration note](migrations/C4-output-readonly.md) を参照してください。
 

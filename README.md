@@ -6,7 +6,7 @@
 - 実行時パッケージは `@timelinekit/core` と `@timelinekit/element` の 2 つだけです。
 - 外部ランタイム依存は 0。TypeScript / Vitest / Ajv / Playwright / Vite 等のビルド・検証ツールは devDependencies に閉じ込めています。
 - 永続参照ホストは **Node.js 組込 `node:sqlite`（`DatabaseSync`）** を 1 種類だけ選定し、T3 で実装・検証しました。参照実装の範囲を超える本番運用は導入先ホストの責任です。
-- 配布物は未公開です。`@timelinekit/core` / `@timelinekit/element` は `private: true` / `UNLICENSED` / version `0.0.0` のままで、npm publish・namespace 確保・GitHub push は行いません。
+- 配布物はnpm未公開です。`@timelinekit/core` / `@timelinekit/element` は `private: true` / `MIT` / version `0.0.0` のままで、npm publish・namespace 確保は行いません。source の公開先はユーザー承認済みの [GitHub public repository](https://github.com/TommyKammy/TimelineKit) です。
 
 ## 外部レビューへの対応
 
@@ -14,7 +14,9 @@
 
 **第2回はB節12件を修正し、C節6項目を調査・分類しました（当時のruntime `0701fcd`）。** Node 26.13.0 / 24.22.2のそれぞれで、`pnpm verify`（572 tests / 41 files）、実tarball consumer、全3engine UI（319 passed / 2 skipped）、実HTTP / SQLite統合（73 passed / 2 skipped）が成功しました。新規レビュー72 browser casesはskip / flaky 0です。CEには承認済みの5操作限定handleとrequired property個別設定のmicrotask開始を追加しました。構造的mockへのrequired member追加・静的option設定の移行注意は[第2回対応記録](docs/review2-followup.md)と[互換性](docs/compatibility.md)を参照してください。当時未修正だったC2 / C5とC6のSet copyは、その後の限定修正で更新されています。
 
-**最新ゲート（C2/C4/C5/C6後）:** Node 26.13.0 / 24.22.2 の両方で、verify **629 tests / 48 files**、pure core、demo scoped typecheck、actual tarball consumer、3engine UI **367 passed / 2 skipped**、integration **73 passed / 2 skipped**、unexpected / flaky **0**。実tarballは両Node同一で core **69,485 B**（`c24d1647...`）/ element **77,639 B**（`e2ce5b93...`）。bundle gzipは **A 6,114 / B 15,576 / C 35,250 B**（予算 10/20/45 KiB、差 4,126/4,904/10,830 B）。C4段階commitは `b29cb27a311913b0126792256c9043090a40d6f5` です。段階commit前の文書同期後に Node 26 の `pnpm verify:t4` も全成功し、その後のclean `b29cb27`からの`pnpm measure:performance`は **351/351 assertions、errors 0** で成功しました。旧 `f624919` の351 assertion ID/recordと一致していますが、速度改善やSLAの主張ではありません。性能記録の保存commitは別途です。詳細は[第3回対応記録](docs/review3-approved-followup.md)、[受入追跡](docs/acceptance-tracking.md)、[配布ガイド](docs/distribution-guide.md)を参照してください。
+**最新ゲート（C2/C4/C5/C6後、tarball値はMIT適用前）:** Node 26.13.0 / 24.22.2 の両方で、verify **629 tests / 48 files**、pure core、demo scoped typecheck、actual tarball consumer、3engine UI **367 passed / 2 skipped**、integration **73 passed / 2 skipped**、unexpected / flaky **0**。実tarballは両Node同一で core **69,485 B**（`c24d1647...`）/ element **77,639 B**（`e2ce5b93...`）。bundle gzipは **A 6,114 / B 15,576 / C 35,250 B**（予算 10/20/45 KiB、差 4,126/4,904/10,830 B）。C4段階commitは `b29cb27a311913b0126792256c9043090a40d6f5` です。段階commit前の文書同期後に Node 26 の `pnpm verify:t4` も全成功し、その後のclean `b29cb27`からの`pnpm measure:performance`は **351/351 assertions、errors 0** で成功しました。旧 `f624919` の351 assertion ID/recordと一致していますが、速度改善やSLAの主張ではありません。性能記録の保存commitは別途です。詳細は[第3回対応記録](docs/review3-approved-followup.md)、[受入追跡](docs/acceptance-tracking.md)、[配布ガイド](docs/distribution-guide.md)を参照してください。
+
+MIT適用後は両Nodeで実tarball（core 70,138 B / element 78,384 B）とLICENSE本文一致を再検証しました。新SHA・条件は [GitHub公開メモ](docs/github-publication.md) に別記し、上記のtarball値はMIT適用前の履歴として残します。
 
 ## 現在の実装範囲
 
@@ -27,7 +29,7 @@
 | T2 Web Component / 関数 API / 標準 renderer / 日時・テーマ・ja・en / 限定 slot / 破棄 | 実装・3 engine の browser test 済み |
 | T3 plain composer / 投稿状態機械（SDK） | 実装・unit test / 3 engine の browser test 済み（T3 承認済み） |
 | T3 参照永続ホスト（SQLite / HTTP / 認可・冪等性） | 実装・実 DB / 別接続 worker / HTTP で 110 tests / 9 files 検証済み（T3 承認済み） |
-| T4 配布 tarball consumer（P01 / P03） | 実 tarball（core 69,485 B / element 77,639 B）を空 consumer へ導入し、Node 26.13.0 / 24.22.2 の両方で公開型・Node実行・Chromiumを検証済み |
+| T4 配布 tarball consumer（P01 / P03） | 実 tarball（MIT適用前: core 69,485 B / element 77,639 B）を空 consumer へ導入し、Node 26.13.0 / 24.22.2 の両方で公開型・Node実行・Chromiumを検証済み |
 | T4 bundle サイズ（P02） | A / B / C を再測定（6,114 / 15,576 / 35,250 B gzip、差 4,126 / 4,904 / 10,830 B）し、10 / 20 / 45 KiB の3予算内 |
 | T4 ITSM / 第2レコード統合例 | `apps/integration` の実 HTTP / 実 SQLite 縦断。3 engine で 73 passed / 2 skipped（管理者 final gate とレビュー修正後の再検証） |
 | T4 性能ベースライン | clean `b29cb27` で `pnpm measure:performance` を実行し **351/351 assertions、errors 0**。canonical report は `docs/measurements/performance-baseline.*`。旧 `f624919` のassertion ID/recordと一致するが、速度改善・SLAの主張ではない |
@@ -180,13 +182,14 @@ const timeline = createTimeline(hostContainer, {
 
 `pnpm verify:consumers` は workspace 外の空 consumer に `pnpm pack` の実 tarball だけを `pnpm install --ignore-scripts --offline` で導入し、次を確認します。
 
-- `@timelinekit/core` / `@timelinekit/element` の `exports`・`files`・`.d.ts`・`private` / `UNLICENSED`・`workspace:*` の実バージョン変換。
+- `@timelinekit/core` / `@timelinekit/element` の `exports`・`files`・`.d.ts`・`private` / `MIT`・`workspace:*` の実バージョン変換。
 - tarball に `src`・test・fixture・secret が混入していないこと。source map は `sourcesContent` を持ちません。
+- tarball 直下の `LICENSE` が存在し、非空で、root `LICENSE` と byte 一致すること。
 - consumer 内の解決先が tarball 展開先で、workspace の `packages/*/src` ではないこと。未公開 core のローカル解決だけを `pnpm.overrides` で行います。
 - Node v26.13.0 / v24.22.2でcoreのvalidator / 表示変換とcontrollerのlist / submit / status lookup / terminalがDOMなしで動くこと。
 - 実 Chromium 159.0.8154.6 で、通常 import の登録副作用なし、`@timelinekit/element/define` だけによる `<timeline-kit>` 登録、`ja`、`createTimeline`、標準 plain composer が動くこと。
 
-tarballは最新ゲートで core 69,485 B / element 77,639 B。Node 26.13.0 / 24.22.2 の両方で同一の実tarball SHA-256（core `c24d16472118a542aaec1d3534ff9900df71c95f37e9781e48a86e1568c22e8e` / element `e2ce5b9315e66c28eca5f1f709adc854f5fcbe0e252ce128250cb608721a9b12`）を確認しました。旧値（67,004 / 70,826 B）は 2026-11-30 時点の履歴です。手順と override の理由は [配布ガイド](docs/distribution-guide.md) に記録しています。
+tarballはMIT適用前の最新ゲートで core 69,485 B / element 77,639 B。Node 26.13.0 / 24.22.2 の両方で同一の実tarball SHA-256（core `c24d16472118a542aaec1d3534ff9900df71c95f37e9781e48a86e1568c22e8e` / element `e2ce5b9315e66c28eca5f1f709adc854f5fcbe0e252ce128250cb608721a9b12`）を確認しました。旧値（67,004 / 70,826 B）は 2026-11-30 時点の履歴です。手順と override の理由は [配布ガイド](docs/distribution-guide.md) に記録しています。MIT適用後の再packサイズ/SHA-256は[GitHub公開メモ](docs/github-publication.md)の別表を参照し、上記は履歴として保持します。
 
 ### bundle サイズ（P02）
 
@@ -219,7 +222,7 @@ CSS は独立 asset ではなく JavaScript 文字列として同梱されるた
 - SSR の保証は `core` / `controller` のみ。element のサーバー描画は対象外。
 - C2の年0000 / 0001付近の表示衝突とC5の長いnative cooldownは修正済みです。C6は毎ページの全Set copyを解消しましたが、cursor完全履歴はO(N)でheap上限を保証しません。C4の型変更は[C4 migration note](docs/migrations/C4-output-readonly.md)を参照してください。
 - 実機 IME・screen reader、本番認証・保持期限方式、T5 の Nobita / rich 入力等は未検証または延期です。
-- 配布物は未公開で、npm publish / namespace 確保 / push は行いません。
+- 配布物はnpm未公開で、npm publish / namespace 確保は行いません。source の公開先はユーザー承認済みの [GitHub public repository](https://github.com/TommyKammy/TimelineKit) です。
 
 ## 設計上の固定点
 
@@ -277,7 +280,7 @@ DDL は [examples/host/schema.sql](examples/host/schema.sql)、設計と限界�
 
 ## ライセンス
 
-未選定です。v0.1 候補では `UNLICENSED` とし、両パッケージを `private: true`、version `0.0.0` にしています。T4 でも npm namespace の確保・publish は行わず、配布はローカル tarball の検証だけです。GitHub への push も行いません（リモート未登録）。
+MIT です。両パッケージを `private: true`、version `0.0.0` にしています。npm namespace の確保・publish は行わず、配布はローカル tarball の検証です。source の公開先はユーザー承認済みの [GitHub public repository](https://github.com/TommyKammy/TimelineKit) です。公開方針と現状は [GitHub公開メモ](docs/github-publication.md) を参照してください。
 
 T4 の配布・互換性・リリース情報は [配布ガイド](docs/distribution-guide.md)、[互換性](docs/compatibility.md)、[v0.1 リリースノート](docs/release-notes-v0.1.md) にまとめました。
 

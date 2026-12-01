@@ -1,5 +1,7 @@
 # 受入追跡表
 
+> **Superseding note（現行）:** MIT LICENSEへ移行し、sourceの公開先をユーザー承認済みのGitHub public repositoryとしました。初回push前に採取した検証記録です。本文の `UNLICENSED` / NoPush 記録は当時の証跡であり、書き換えません。現行方針は [github-publication.md](github-publication.md) を参照してください。
+
 設計書 v0.1 第 14 章の必須ケースを、実装 Phase と契約カバレッジで追跡します。G0 は契約を固定した段階、T1 は SDK 単体、T2 は埋め込み UI、T3 は SDK の投稿状態と参照永続ホストを実装・試験しました。T3 の参照ホストは **参照実装で確認した範囲**であり、本番の認証・可用性・監査・保持を保証するものではありません。T4では実HTTP/SQLiteのITSM・購買申請縦断、配布tarball、サイズ・性能測定まで追加し、管理者が最終ゲートを単独再実行しました。下記の合格は明記した環境・方式・有限試験の範囲であり、未検証の実機・本番運用を含めて全41ケースを一律に完了したとは主張しません。
 
 - 状態: `未着手` / `契約固定`（G0 の型・schema はあるが試験は未） / `部分合格（SDK）` / `合格（SDK）` / `部分合格（browser）` / `合格（browser）` / `部分合格（SDK/browser）` / `部分合格（SDK/host）` / `部分合格（SDK/browser/host）` / `部分合格（host）` / `合格（host）` / `合格（SDK/host）`。host は参照永続ホストの実ファイル DB・別接続 worker・HTTP で確認した範囲を指し、導入先ホストや本番運用の保証ではない。browser は実 engine で確認した範囲だけを指し、screen reader 実機・WCAG 全体の適合を意味しない。

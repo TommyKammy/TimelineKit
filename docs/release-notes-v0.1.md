@@ -1,5 +1,7 @@
 # TimelineKit v0.1 リリースノート（T4 統合）
 
+> **Superseding note（現行）:** MIT LICENSEへ移行し、sourceの公開先をユーザー承認済みのGitHub public repositoryとしました。初回push前に採取した検証記録です。本文の `UNLICENSED` / NoPush 記録は当時の履歴であり、書き換えません。現行方針は [github-publication.md](github-publication.md) を参照してください。
+
 - 日付: 2026-11-30
 - 段階: **T4 v0.1 統合（初期 `d105b3d`、第1回レビュー `02d505b`、第2回時点 `0701fcd`、C2/C4/C5/C6 後、未公開）**
 - 基点: `302c293`（T3 承認済み）。第2回時点の runtime source は `0701fcd07b314ffe3554900aa930467458c23712`。その後の C2/C4/C5/C6 修正と検証は[第3回対応記録](review3-approved-followup.md)を参照してください。C4段階commitは `b29cb27a311913b0126792256c9043090a40d6f5` です。計測ごとのsource・環境はcanonical reportを正とします。

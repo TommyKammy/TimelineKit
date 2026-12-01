@@ -237,10 +237,22 @@ function inspectTarball(tarball, expected) {
   const manifestText = readFileSync(manifestPath, 'utf8');
   const manifest = JSON.parse(manifestText);
 
+  const licensePath = path.join(packageDir, 'LICENSE');
+  assert.ok(existsSync(licensePath), `${expected.name}: LICENSE missing from tarball`);
+  const licenseBuffer = readFileSync(licensePath);
+  assert.ok(licenseBuffer.length > 0, `${expected.name}: LICENSE is empty`);
+  const rootLicensePath = path.join(root, 'LICENSE');
+  assert.ok(existsSync(rootLicensePath), 'root LICENSE is missing');
+  const rootLicense = readFileSync(rootLicensePath);
+  assert.ok(
+    licenseBuffer.equals(rootLicense),
+    `${expected.name}: LICENSE must be byte-identical to root LICENSE`,
+  );
+
   assert.equal(manifest.name, expected.name, `${expected.name}: packed name`);
   assert.equal(manifest.version, expected.version, `${expected.name}: packed version`);
   assert.equal(manifest.private, true, `${expected.name}: must remain private`);
-  assert.equal(manifest.license, 'UNLICENSED', `${expected.name}: license`);
+  assert.equal(manifest.license, 'MIT', `${expected.name}: license`);
   assert.equal(manifest.type, 'module', `${expected.name}: ESM package`);
   assert.equal(
     manifestText.includes('workspace:'),
@@ -308,6 +320,7 @@ function inspectTarball(tarball, expected) {
     version: manifest.version,
     private: manifest.private,
     license: manifest.license,
+    licenseSha256: sha256(licenseBuffer),
     fileName: path.basename(tarball),
     bytes: statSync(tarball).size,
     sha256: sha,
@@ -319,7 +332,7 @@ function inspectTarball(tarball, expected) {
         ? manifest.dependencies['@timelinekit/core']
         : null,
     },
-    publish: 'not published; no registry query; private/UNLICENSED retained',
+    publish: 'not published to npm; no registry query; private/MIT retained',
     exportTargets: Object.keys(manifest.exports ?? {}),
   };
 }
