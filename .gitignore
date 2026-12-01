@@ -21,3 +21,46 @@ dsh-flash-workers/
 # Playwright run artifacts (screenshots under test/browser/screenshots are kept)
 test-results/
 playwright-report/
+
+# Local package archives (manual pnpm pack / zip)
+*.tgz
+*.tar.gz
+*.zip
+
+# Local SQLite databases and sidecars (reference host / integration --db)
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.db3
+*.db3-wal
+*.db3-shm
+*.db3-journal
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+
+# Local environment / credentials
+.envrc
+.direnv/
+.npmrc
+.netrc
+.git-credentials
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_rsa-*
+id_rsa_*
+id_ed25519
+id_ed25519-*
+id_ed25519_*
+
+# Opt-in performance screenshots (browser/integration screenshots stay tracked)
+/test/performance/screenshots/
