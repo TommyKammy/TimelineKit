@@ -164,15 +164,15 @@ pnpm measure:bundles   # build 後に docs/measurements/bundle.json と bundle.m
 pnpm verify:bundles    # 再ビルドして記録済みのサイズ・SHA-256 と一致するか検査
 ```
 
-同じ Vite / Rolldown / Oxc 条件、ESM、`target: es2022`、source map なしで、実 runtime を使う 3 fixture を測定します（C2/C4/C5/C6 後の最新ゲート）。
+同じ Vite / Rolldown / Oxc 条件、ESM、`target: es2022`、source map なしで、実 runtime を使う 3 fixture を測定します（公式 Node 26.13.0 配布ビルド、C2/C4/C5/C6 後）。
 
 | Fixture | 実際に使う API | 実測 combined gzip | 予算 | 差 |
 |---|---|---:|---:|---:|
-| A pure core | `validateTimelineEntry`、`toEntryDisplayView`、`createTextPreview` | 6,114 B | 10 KiB | 4,126 B under |
-| B core + controller | A + `createTimelineController` の list / submit / status lookup | 15,576 B | 20 KiB | 4,904 B under |
-| C element + composer | `createTimeline`、`/define`、標準 CSS、`ja`、plain composer | 35,250 B | 45 KiB | 10,830 B under |
+| A pure core | `validateTimelineEntry`、`toEntryDisplayView`、`createTextPreview` | 6,135 B | 10 KiB | 4,105 B under |
+| B core + controller | A + `createTimelineController` の list / submit / status lookup | 15,604 B | 20 KiB | 4,876 B under |
+| C element + composer | `createTimeline`、`/define`、標準 CSS、`ja`、plain composer | 35,379 B | 45 KiB | 10,701 B under |
 
-2026-11-30 時点の旧値（6,057 / 15,494 / 34,255 B）は履歴です。
+2026-11-30 時点の旧値（6,057 / 15,494 / 34,255 B）は履歴です。macOS の Homebrew Node（システム zlib 1.2.12）で測った 6,114 / 15,576 / 35,250 B も履歴で、[bundle-homebrew-node26-2026-11-30.json](measurements/bundle-homebrew-node26-2026-11-30.json) と [.md](measurements/bundle-homebrew-node26-2026-11-30.md) に保存しています。現行値は公式 Node 26.13.0 配布ビルド（zlib 1.3.2.1-motley-456ae73 / Brotli 1.2.0）の測定で、raw と Brotli は旧値と同一、gzip だけが異なります。
 
 - B / C は累積です。C には element が内部で使う core / controller / CSS も含みます。
 - 予算比較は、各 fixture の全 JS / CSS artifact を連結して 1 回 gzip した値で行います。別々の gzip 値の足し算ではありません。

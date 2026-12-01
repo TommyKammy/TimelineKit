@@ -9,7 +9,7 @@
 
 本書は T4 の配布・互換性・使用開始の記録です。統合 app は T4 final gate と外部レビュー修正後の再実行で 73 passed / 2 skipped（実 HTTP / 実 SQLite / 3 engine。skip は非 Chromium の撮影のみ）を確認しました。性能測定は clean `b29cb27` で再実行し、canonical report を正とします。
 
-**最新ゲート（C2/C4/C5/C6後）:** Node 26.13.0 / 24.22.2 の両方で verify **629 tests / 48 files**、pure core、demo scoped typecheck、actual tarball consumer、3engine UI **367 passed / 2 skipped**、integration **73 passed / 2 skipped**、unexpected / flaky **0**。実tarballは両Node同一で core **69,485 B** / element **77,639 B**、bundle gzipは **6,114 / 15,576 / 35,250 B**（予算 10/20/45 KiB、差 4,126/4,904/10,830 B）。C4の型移行は[C4 migration note](migrations/C4-output-readonly.md)を参照してください。C4段階commitは `b29cb27a311913b0126792256c9043090a40d6f5` です。段階commit前の文書同期後に Node 26 の `pnpm verify:t4` も全成功し、その後のclean `b29cb27`からの`pnpm measure:performance`は **351/351 assertions、errors 0** で成功しました。旧 `f624919` の351 assertion ID/recordと一致していますが、速度改善・SLAの主張ではありません。性能記録の保存commitは別途です。
+**当時のゲート（C2/C4/C5/C6後、履歴）:** Node 26.13.0 / 24.22.2 の両方で verify **629 tests / 48 files**、pure core、demo scoped typecheck、actual tarball consumer、3engine UI **367 passed / 2 skipped**、integration **73 passed / 2 skipped**、unexpected / flaky **0**。実tarballは両Node同一で core **69,485 B** / element **77,639 B**、bundle gzipは **6,114 / 15,576 / 35,250 B**（予算 10/20/45 KiB、差 4,126/4,904/10,830 B）。C4の型移行は[C4 migration note](migrations/C4-output-readonly.md)を参照してください。C4段階commitは `b29cb27a311913b0126792256c9043090a40d6f5` です。段階commit前の文書同期後に Node 26 の `pnpm verify:t4` も全成功し、その後のclean `b29cb27`からの`pnpm measure:performance`は **351/351 assertions、errors 0** で成功しました。旧 `f624919` の351 assertion ID/recordと一致していますが、速度改善・SLAの主張ではありません。性能記録の保存commitは別途です。
 
 ## 1. この版に含まれるもの
 
@@ -83,15 +83,17 @@ tarball は pack のたびに再生成されるため、これらの SHA-256 は
 - 3 fixture とも外部 runtime import は 0 です。
 - artifact ごとの SHA-256、gzip level 9、Brotli quality 11、除外条件、再現方法は [bundle measurements](measurements/bundle.md) を参照してください。
 
-最新（C2/C4/C5/C6後）:
+現行（公式 Node 26.13.0 配布ビルド、C2/C4/C5/C6 後）:
 
 | Fixture | combined gzip | 予算 | 差 |
 |---|---:|---:|---:|
-| A pure core | 6,114 B | 10 KiB | 4,126 B under |
-| B core + controller | 15,576 B | 20 KiB | 4,904 B under |
-| C element + plain composer | 35,250 B | 45 KiB | 10,830 B under |
+| A pure core | 6,135 B | 10 KiB | 4,105 B under |
+| B core + controller | 15,604 B | 20 KiB | 4,876 B under |
+| C element + plain composer | 35,379 B | 45 KiB | 10,701 B under |
 
-最新の条件・SHA・raw/Brotliは [bundle measurements](measurements/bundle.md) を正とします。
+2026-12-02 に計測基準を公式 Node 26.13.0 配布ビルド（zlib 1.3.2.1-motley-456ae73 / Brotli 1.2.0）へ移行しました。raw と Brotli は移行前と同一で、gzip だけが異なります。移行前の macOS Homebrew Node（システム zlib 1.2.12）の記録は [bundle-homebrew-node26-2026-11-30.json](measurements/bundle-homebrew-node26-2026-11-30.json) と [.md](measurements/bundle-homebrew-node26-2026-11-30.md) に履歴として保存しています。
+
+条件・SHA・raw/Brotliは [bundle measurements](measurements/bundle.md) を正とします。
 
 予算内であることは設計目標に対する実測であり、導入先での転送時間や実行性能を保証する SLA ではありません。
 

@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  # Superseded pull request runs are cancelled; main runs always finish.
+  # Only superseded pull request runs may be cancelled while in progress.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -122,5 +122,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Report Node and compression versions
+        run: 'node -p "JSON.stringify({ node: process.version, zlib: process.versions.zlib, brotli: process.versions.brotli })"'
       - name: Verify the committed bundle record
         run: pnpm verify:bundles

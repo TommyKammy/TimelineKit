@@ -433,6 +433,8 @@ function renderMarkdown(record) {
   lines.push('| --- | --- |');
   lines.push(`| Measured at | ${record.measuredAt} |`);
   lines.push(`| Node | ${record.toolchain.node} |`);
+  lines.push(`| zlib build | ${record.toolchain.zlib} |`);
+  lines.push(`| Brotli build | ${record.toolchain.brotli} |`);
   lines.push(`| pnpm | ${record.toolchain.pnpm} |`);
   lines.push(`| Vite (bundler) | ${record.toolchain.vite} |`);
   lines.push(`| Rolldown | ${record.toolchain.rolldown} |`);
@@ -533,12 +535,14 @@ function renderMarkdown(record) {
 function buildRecord(consumerDir) {
   return (async () => {
     const record = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       phase: 'T4-P02',
       measuredAt: new Date().toISOString(),
       command: 'pnpm measure:bundles',
       toolchain: {
         node: process.version,
+        zlib: process.versions.zlib,
+        brotli: process.versions.brotli,
         pnpm: run(pnpm, ['--version']).trim(),
         vite: versionOf('vite'),
         rolldown: versionOf('rolldown'),
@@ -740,6 +744,32 @@ try {
     const committed = JSON.parse(readFileSync(jsonPath, 'utf8'));
     const expected = comparable(committed);
     const actual = comparable(record);
+    // Fail on the toolchain before the documentation rows are checked: the documented numbers are
+    // only meaningful for the toolchain that produced them, and gzip/Brotli bytes come from the
+    // compression build inside the Node binary, so a different build of the same Node version can
+    // still produce different sizes. Reporting that first keeps the size delta from masking it.
+    const toolchainKeys = [
+      ...new Set([...Object.keys(expected.toolchain), ...Object.keys(actual.toolchain)]),
+    ].sort();
+    const toolchainDifferences = toolchainKeys.filter(
+      (key) => expected.toolchain[key] !== actual.toolchain[key],
+    );
+    assert.deepEqual(
+      toolchainDifferences,
+      [],
+      [
+        'bundle record toolchain mismatch:',
+        ...toolchainDifferences.map(
+          (key) =>
+            `  ${key}: record ${JSON.stringify(expected.toolchain[key])}, actual ${JSON.stringify(actual.toolchain[key])}`,
+        ),
+        '  gzip and Brotli bytes depend on the compression library built into or linked by the',
+        '  Node binary, so the same Node version can still produce different sizes.',
+        '  Measure with an official Node distribution build (nodejs.org), which is the build the',
+        '  record names; migrate the record and the documented rows only through an explicit',
+        '  maintainer-authorised re-measurement.',
+      ].join('\n'),
+    );
     assertDocumentedBundleNumbers(record);
     if (JSON.stringify(expected) !== JSON.stringify(actual)) {
       console.error('bundle measurement differs from the committed record');
