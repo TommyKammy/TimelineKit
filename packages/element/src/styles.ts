@@ -147,8 +147,8 @@ button {
   font: inherit;
   font-size: 0.875rem;
   color: var(--timeline-text, var(--tk-text));
-  background: var(--tk-surface);
-  border: 1px solid var(--tk-control-border);
+  background: var(--timeline-surface, var(--tk-surface));
+  border: 1px solid var(--timeline-control-border, var(--tk-control-border));
   border-radius: 6px;
   min-height: 2.25rem;
   padding: 0.375rem 0.625rem;
@@ -226,7 +226,7 @@ select:focus-visible {
   padding: 0.75rem 0.875rem;
   border: 1px solid var(--timeline-border, var(--tk-border));
   border-radius: var(--timeline-radius, var(--tk-radius));
-  background: var(--tk-surface);
+  background: var(--timeline-surface, var(--tk-surface));
 }
 
 .entry.family-comment.internal {
@@ -342,6 +342,26 @@ select:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.5rem;
+  margin: 0.5rem 0 0;
+}
+
+.entry-action {
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+@media (pointer: coarse) {
+  .entry-action {
+    min-height: 2.75rem;
+  }
+}
+
 .restricted {
   margin: 0;
   font-size: 0.9375rem;
@@ -384,7 +404,7 @@ select:focus-visible {
   padding: 0.0625rem 0.375rem;
   border: 1px solid var(--timeline-border, var(--tk-border));
   border-radius: 4px;
-  background: var(--tk-surface);
+  background: var(--timeline-surface, var(--tk-surface));
   font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
@@ -477,7 +497,7 @@ select {
   padding: 0.75rem 0.875rem;
   border: 1px solid var(--timeline-border, var(--tk-border));
   border-radius: var(--timeline-radius, var(--tk-radius));
-  background: var(--tk-surface);
+  background: var(--timeline-surface, var(--tk-surface));
 }
 
 .composer-form.is-internal {
@@ -546,9 +566,9 @@ select {
   width: 100%;
   min-height: 6.5rem;
   padding: 0.5rem 0.625rem;
-  border: 1px solid var(--tk-control-border);
+  border: 1px solid var(--timeline-control-border, var(--tk-control-border));
   border-radius: 6px;
-  background: var(--tk-surface);
+  background: var(--timeline-surface, var(--tk-surface));
   color: var(--timeline-text, var(--tk-text));
   font: inherit;
   font-size: 1rem;
@@ -575,7 +595,7 @@ select {
 }
 
 .composer-text[aria-invalid="true"] {
-  border-color: var(--tk-control-border);
+  border-color: var(--timeline-control-border, var(--tk-control-border));
 }
 
 .composer-hint,
@@ -623,7 +643,7 @@ select {
 .composer-submit {
   background: var(--timeline-accent, var(--tk-accent));
   border-color: transparent;
-  color: var(--tk-on-accent);
+  color: var(--timeline-on-accent, var(--tk-on-accent));
   font-weight: 650;
 }
 
@@ -637,7 +657,7 @@ select {
 }
 
 .composer-submit:disabled {
-  background: var(--tk-surface);
+  background: var(--timeline-surface, var(--tk-surface));
   border-color: var(--timeline-border, var(--tk-border));
   color: var(--timeline-muted, var(--tk-muted));
 }
@@ -664,14 +684,14 @@ select {
   padding: 0.5rem 0.625rem;
   border: 1px solid var(--timeline-border, var(--tk-border));
   border-radius: 6px;
-  background: var(--tk-surface);
+  background: var(--timeline-surface, var(--tk-surface));
   color: var(--timeline-text, var(--tk-text));
   font-size: 0.8125rem;
   overflow-wrap: anywhere;
 }
 
 .submission-notice.is-error {
-  border-color: var(--tk-control-border);
+  border-color: var(--timeline-control-border, var(--tk-control-border));
   font-weight: 600;
 }
 

@@ -39,6 +39,8 @@ export const ja: Readonly<Record<MessageKey, string>> & TimelineDictionary =
     'timeline.entry.recorded': '記録日時',
     'timeline.entry.occurredLabel': '発生日時',
     'timeline.entry.details': '詳細を表示',
+    'timeline.entry.actions': '項目の操作',
+    'timeline.entry.actionLabel': '{action}：{actor}（{time}）',
     'timeline.body.showMore': '全文を表示',
     'timeline.body.showLess': '折りたたむ',
     'timeline.entry.initiatedBy': '{name} 経由',

@@ -87,6 +87,8 @@ describe('element G0 constants', () => {
       'composer',
       'submit-button',
       'pagination',
+      'entry-actions',
+      'entry-action',
     ]);
     expect(TIMELINE_CSS_VARIABLES).toEqual([
       '--timeline-background',
@@ -97,6 +99,9 @@ describe('element G0 constants', () => {
       '--timeline-internal-background',
       '--timeline-font-family',
       '--timeline-radius',
+      '--timeline-surface',
+      '--timeline-on-accent',
+      '--timeline-control-border',
     ]);
     expect(TIMELINE_DOM_EVENTS).toEqual([
       'timeline-ready',

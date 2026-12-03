@@ -28,6 +28,7 @@ import type {
   EntryRendererRegistry,
   TimelineDictionary,
   TimelineElementConfig,
+  TimelineEntryActionsResolver,
   TimelineOpenEntryHandler,
   TimelineSubmissionHandle,
   TimelineTheme,
@@ -55,6 +56,7 @@ const ADOPTED_PROPERTIES = [
   'timeZone',
   'readonly',
   'onOpenEntry',
+  'entryActions',
 ] as const;
 
 function isTheme(value: unknown): value is TimelineTheme {
@@ -243,6 +245,19 @@ export function createTimelineElementClass(): CustomElementConstructor {
         delete this.#config.onOpenEntry;
       } else {
         this.#config.onOpenEntry = value;
+      }
+      this.#applyDisplay();
+    }
+
+    get entryActions(): TimelineEntryActionsResolver | undefined {
+      return this.#config.entryActions;
+    }
+
+    set entryActions(value: TimelineEntryActionsResolver | undefined) {
+      if (value === undefined) {
+        delete this.#config.entryActions;
+      } else {
+        this.#config.entryActions = value;
       }
       this.#applyDisplay();
     }

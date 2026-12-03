@@ -15,8 +15,14 @@ All jobs are independent (no `needs`) and pin their own toolchain. Each job runs
 | Job | Runner | Node | Timeout | Gates |
 | --- | --- | --- | --- | --- |
 | `verify` | ubuntu-24.04 | `24.22.2` and `26.13.0` matrix, `fail-fast: false` | 20 min | `pnpm verify` (build, typecheck, unit tests, Node smoke, package boundaries), then `pnpm verify:consumers` |
+| `node22-consumers` | ubuntu-24.04 | install on `26.13.0`, then `22.23.0` | 15 min | on Node 22 LTS: build `@timelinekit/core` and `@timelinekit/element`, `pnpm check:node22-consumers` (engines, ES2022 lib, no `node:` / third-party imports, load every Node-importable entry), `pnpm smoke`, and their unit tests |
 | `browser` | ubuntu-24.04 | `26.13.0` | 35 min | `pnpm build`, `pnpm typecheck:integration`, `pnpm test:browser --workers=2`, `pnpm test:integration --workers=2` in that order |
 | `bundles` | ubuntu-24.04 | `26.13.0` | 20 min | `pnpm verify:bundles` (rebuild, then `--check` against the committed record) |
+
+The `node22-consumers` job guards the consumer runtime boundary. The two shipped packages declare
+`engines.node >=22.0.0` for host applications on Node 22 LTS, while the workspace root (dev tooling, `node:sqlite`
+in the reference host) stays at `>=24.0.0`. Dependencies are therefore installed on the toolchain Node, and the job
+then switches the same checkout to Node 22 LTS before building and testing the two packages.
 
 The `verify` job installs Chromium (`--with-deps chromium`) because `pnpm verify:consumers` launches a real
 browser against the packed tarballs. The `browser` job installs Chromium, Firefox, and WebKit and runs both

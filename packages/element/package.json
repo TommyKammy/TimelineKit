@@ -5,6 +5,9 @@
   "type": "module",
   "description": "TimelineKit Web Component, functional API, standard renderers, ja/en locales and themes",
   "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "sideEffects": [
     "./dist/define.js"
   ],

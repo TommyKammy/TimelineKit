@@ -19,10 +19,11 @@ The host owns authentication, authorization, persistence, and paging cursors. Ti
 
 ## Requirements
 
-- Node.js **>= 24** (verified on 26.13.0 and 24.22.2; macOS arm64).
+- Workspace development, tests, and the reference host: Node.js **>= 24** (verified on 26.13.0 and 24.22.2; macOS arm64).
+- Consumer packages `@timelinekit/core` and `@timelinekit/element`: Node.js **>= 22** (`engines.node >=22.0.0`), checked in CI on Node 22 LTS by building both packages, loading every Node-importable entry, and running their unit tests.
 - pnpm **10.34.9** (pinned in `packageManager`).
 
-`core` and `core/controller` run in Node and browsers. `element` is browser-only and is not supported for Node import.
+`core` and `core/controller` run in Node and browsers. `element` renders in browsers only; Node may import its side-effect-free entries (for example while bundling or vendoring), but rendering there is not supported. The element works under a strict Content Security Policy such as `default-src 'self'` without `'unsafe-inline'`: its styles are adopted as a constructed stylesheet, never injected as a `<style>` element.
 
 ## Quickstart
 
@@ -55,7 +56,20 @@ await controller.loadMore();
 controller.destroy();
 ```
 
-`hostProvider`, `hostScope`, `hostSessionKey`, and `render` are supplied by your host. See the [provider implementation guide](docs/provider-implementation-guide.md) and the [memory provider example](examples/memory-provider/README.md) for a non-persistent demo. For the Web Component, import `@timelinekit/element/define` once to register `<timeline-kit>`.
+To show host actions such as Edit / Delete on authorized comments, pass `entryActions`. TimelineKit renders and styles the buttons inside its shadow root next to the standard comment body; it never calls the resolver for readonly timelines or deleted / redacted entries:
+
+```ts
+const timeline = document.querySelector('timeline-kit')!;
+timeline.entryActions = (entry) =>
+  entry.family === 'comment' && hostCanEdit(entry)
+    ? [
+        { id: 'edit', label: 'Edit', onSelect: ({ entryId }) => openEditDialog(entryId) },
+        { id: 'delete', label: 'Delete', onSelect: ({ entryId }) => confirmDelete(entryId) },
+      ]
+    : null;
+```
+
+`hostProvider`, `hostScope`, `hostSessionKey`, `render`, `hostCanEdit`, `openEditDialog`, and `confirmDelete` are supplied by your host. See the [provider implementation guide](docs/provider-implementation-guide.md) and the [memory provider example](examples/memory-provider/README.md) for a non-persistent demo. For the Web Component, import `@timelinekit/element/define` once to register `<timeline-kit>`.
 
 ## Development
 
@@ -78,7 +92,7 @@ Cumulative production fixture totals (combined gzip of emitted JS/CSS), not inst
 |---|---:|---:|---|
 | A pure core | 6,135 B | 10 KiB | PASS (4,105 B under) |
 | B core + controller | 15,604 B | 20 KiB | PASS (4,876 B under) |
-| C element + plain composer | 35,379 B | 45 KiB | PASS (10,701 B under) |
+| C element + plain composer | 36,534 B | 45 KiB | PASS (9,546 B under) |
 
 `pnpm verify:bundles` compares gzip and Brotli bytes, so it needs the official nodejs.org Node 26.13.0 build; the measurement files record the zlib and Brotli versions it requires.
 
