@@ -35,7 +35,14 @@ export type TimelineTheme = (typeof TIMELINE_THEMES)[number];
 export const TIMELINE_SLOTS = Object.freeze(['header-extra', 'empty-state', 'composer'] as const);
 export type TimelineSlotName = (typeof TIMELINE_SLOTS)[number];
 
-/** Public CSS custom properties. All are optional. */
+/**
+ * Public CSS custom properties. All are optional; an unset property keeps the
+ * built-in light/dark value. `--timeline-surface` is the card and control
+ * background, `--timeline-on-accent` the text on accent-filled controls (the
+ * standard submit button), and `--timeline-control-border` the border of form
+ * controls and error notices. Set `--timeline-on-accent` together with a custom
+ * `--timeline-accent` so the pair keeps WCAG AA contrast.
+ */
 export const TIMELINE_CSS_VARIABLES = Object.freeze([
   '--timeline-background',
   '--timeline-text',
@@ -45,6 +52,9 @@ export const TIMELINE_CSS_VARIABLES = Object.freeze([
   '--timeline-internal-background',
   '--timeline-font-family',
   '--timeline-radius',
+  '--timeline-surface',
+  '--timeline-on-accent',
+  '--timeline-control-border',
 ] as const);
 export type TimelineCssVariable = (typeof TIMELINE_CSS_VARIABLES)[number];
 
@@ -60,6 +70,8 @@ export const TIMELINE_PARTS = Object.freeze([
   'composer',
   'submit-button',
   'pagination',
+  'entry-actions',
+  'entry-action',
 ] as const);
 export type TimelinePart = (typeof TIMELINE_PARTS)[number];
 
@@ -96,13 +108,83 @@ export type TimelineUiOptions = {
   /** When true, no submit control is enabled even if the provider supports it. */
   readonly?: boolean;
   onOpenEntry?: TimelineOpenEntryHandler;
+  /**
+   * Host actions (for example Edit / Delete) shown under authorized visible
+   * entries. See {@link TimelineEntryActionsResolver}.
+   */
+  entryActions?: TimelineEntryActionsResolver;
 };
 
 export type EntryRendererContext = {
   readonly locale: string;
   readonly timeZone: string;
+  /**
+   * The timeline's `readonly` state when this renderer was mounted. Rows with
+   * a host renderer are re-mounted when `readonly` changes, so the value is
+   * never stale for the lifetime of one mount.
+   */
+  readonly readonly: boolean;
   readonly onOpenEntry: () => void;
 };
+
+/**
+ * One host action button on an entry row.
+ *
+ * TimelineKit creates and styles the native `<button>` itself inside its
+ * shadow root, so the control follows the timeline theme, focus ring, touch
+ * target, and forced-colors rules without host CSS, inline styles, or a
+ * `<style>` element (strict CSP safe). The label is text, never HTML.
+ */
+export type TimelineEntryAction = {
+  /** Host identifier, unique within the row (for example `edit`). Not displayed. */
+  readonly id: string;
+  /** Visible button text. */
+  readonly label: string;
+  /**
+   * Accessible name. Defaults to `timeline.entry.actionLabel`
+   * (`{action}: {actor}, {time}`) so repeated "Edit" buttons stay distinct.
+   */
+  readonly accessibleLabel?: string;
+  /** Renders the button disabled (for example while the host saves). */
+  readonly disabled?: boolean;
+  /**
+   * Activation callback. Not called after the row's scope, viewer, or access
+   * generation changed, after `readonly` was set, or after destroy. Exceptions
+   * are isolated to the callback.
+   */
+  onSelect(input: TimelineEntryActionInput): void;
+};
+
+/** Identity-only detail passed to `TimelineEntryAction.onSelect`. */
+export type TimelineEntryActionInput = {
+  readonly scope: ReadonlyScope;
+  readonly entryId: string;
+  readonly projectionVersion: number;
+  readonly actionId: string;
+};
+
+export type TimelineEntryActionContext = {
+  readonly locale: string;
+  readonly timeZone: string;
+};
+
+/**
+ * Returns the host actions for one authorized entry, or nothing.
+ *
+ * TimelineKit calls the resolver only for `contentState: 'visible'` entries
+ * and never while the timeline is `readonly`; deleted and redacted rows and
+ * readonly timelines therefore never show mutating controls. Authorization
+ * stays with the host: return an action only when the current viewer may
+ * perform it, and re-check on the server. The resolver runs when a row is
+ * created (an `id` + `projectionVersion` change re-creates the row) and again
+ * for every row when `readonly` or the resolver itself changes. It must be
+ * synchronous and must not mutate the entry. A throwing resolver or a
+ * malformed action only drops that row's actions.
+ */
+export type TimelineEntryActionsResolver = (
+  entry: ReadonlyTimelineEntry,
+  context: TimelineEntryActionContext,
+) => readonly TimelineEntryAction[] | null | undefined;
 
 export type EntryRendererHandle = {
   destroy(): void;
@@ -244,6 +326,7 @@ export type TimelineKitElement = HTMLElement & {
   renderers: EntryRendererRegistry | undefined;
   dictionary: TimelineDictionary | undefined;
   onOpenEntry: TimelineOpenEntryHandler | undefined;
+  entryActions: TimelineEntryActionsResolver | undefined;
   onSubmissionDetached:
     | ((info: SubmissionDetachedInfo) => void)
     | undefined;

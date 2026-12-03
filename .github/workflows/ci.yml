@@ -57,6 +57,45 @@ jobs:
       - name: Packed-consumer check
         run: pnpm verify:consumers
 
+  node22-consumers:
+    # @timelinekit/core and @timelinekit/element declare engines.node >=22.0.0
+    # for host applications on Node 22 LTS. The workspace toolchain (and its
+    # root engines) needs Node 24+, so dependencies are installed on the pinned
+    # toolchain Node first and the consumer packages are then built, imported
+    # and unit-tested on Node 22 LTS.
+    name: consumer packages (Node 22 LTS)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: '10.34.9'
+          run_install: false
+      - name: Set up Node.js for the workspace toolchain
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Switch to Node.js 22 LTS
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.23.0'
+      - name: Build, import and test core and element on Node 22 LTS
+        run: |
+          node --version
+          pnpm --filter @timelinekit/core --filter @timelinekit/element run build
+          pnpm check:node22-consumers
+          pnpm smoke
+          pnpm exec vitest run packages/core packages/element
+
   browser:
     name: browser and integration
     runs-on: ubuntu-24.04

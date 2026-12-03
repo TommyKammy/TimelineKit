@@ -15,6 +15,7 @@ import type {
 import type {
   EntryRendererRegistry,
   TimelineDictionary,
+  TimelineEntryActionsResolver,
   TimelineOpenEntryHandler,
   TimelineTheme,
 } from './contract.js';
@@ -39,6 +40,7 @@ export type TimelineRuntimeConfig = {
   theme?: TimelineTheme;
   readonly?: boolean;
   onOpenEntry?: TimelineOpenEntryHandler;
+  entryActions?: TimelineEntryActionsResolver;
   submissionScheduler?: TimelineSubmissionScheduler;
   submissionPollIntervalMs?: number;
 };

@@ -45,3 +45,12 @@ TimelineKit はホストアプリへ埋め込む部品であり、標準の表�
 ## 公開契約への影響
 
 `CreateTimelineOptions`、`TimelineElementConfig`、`TimelineKitElement`、`TimelineInstance`、`EntryRenderer`、`TimelineDomEventDetailMap`、`TIMELINE_*` 定数に影響する。parts / slots / CSS 変数 / DOM イベント名は互換性対象であり、削除・改名は破壊的変更である。
+
+## 追補（2026-12-03、Prood 採用準備: Issue #3 / #5 / #6）
+
+すべて追加のみで、既存の parts / CSS 変数 / renderer 契約の削除・改名はない。
+
+- **strict CSP（#3）**: 標準スタイルは `<style>` 要素ではなく、document ごとに 1 つの constructed `CSSStyleSheet` を shadow root の `adoptedStyleSheets` へ参照数管理で追加する。`default-src 'self'`（`'unsafe-inline'` なし）でも違反 0 で描画する。
+- **ホスト操作（#5）**: `entryActions` resolver を追加する。ホストは `{ id, label, accessibleLabel?, disabled?, onSelect }` の記述子だけを返し、ボタンの DOM・スタイル・アクセシビリティは TimelineKit が作る。決定 11 の「action 実行器を持たない」は維持し、TimelineKit は押下をホストの `onSelect` へ識別情報（scope / entryId / projectionVersion / actionId）だけで渡す。`readonly` と `contentState !== 'visible'` では resolver を呼ばない。parts に `entry-actions` / `entry-action` を、`EntryRendererContext` に `readonly` を追加する。
+  - 不採用: renderer に標準本文の描画 helper を渡す案（ホスト DOM が shadow root 内に入り、strict CSP 下ではスタイルを当てられない）。行全体の置換（決定 4・代替案と同じ理由）。
+- **CSS 変数（#6）**: `--timeline-surface`、`--timeline-on-accent`、`--timeline-control-border` を任意変数として追加する。未指定時は従来の内部値へ fallback し、既定表示は変わらない。

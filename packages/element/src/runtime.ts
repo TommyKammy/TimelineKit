@@ -31,7 +31,7 @@ import type {
   TimelineOpenEntryHandler,
   TimelineTheme,
 } from './contract.js';
-import { TIMELINE_CSS } from './styles.js';
+import { adoptTimelineStyles, type TimelineStyleHandle } from './stylesheet.js';
 import {
   browserTimerHost,
   clearScheduledLongTimer,
@@ -131,7 +131,7 @@ export class TimelineRuntime {
   private readonly host: HTMLElement;
   private readonly shadow: ShadowRoot;
   private readonly view: TimelineView;
-  private readonly styleElement: HTMLStyleElement;
+  private readonly styles: TimelineStyleHandle;
   private readonly dispatch: TimelineDispatch;
   private config: TimelineRuntimeConfig;
   private settings: TimelineDisplaySettings;
@@ -159,9 +159,9 @@ export class TimelineRuntime {
     this.dispatch = (name, detail) => {
       this.emit(name, detail);
     };
-    this.styleElement = document.createElement('style');
-    this.styleElement.textContent = TIMELINE_CSS;
-    this.shadow.replaceChildren(this.styleElement);
+    // Constructed stylesheet (strict-CSP safe); see stylesheet.ts.
+    this.shadow.replaceChildren();
+    this.styles = adoptTimelineStyles(this.shadow);
     this.view = new TimelineView(this.shadow, this.settings, this.dispatch);
   }
 
@@ -336,7 +336,7 @@ export class TimelineRuntime {
       }
     }
     this.view.destroy();
-    this.styleElement.remove();
+    this.styles.release();
   }
 
   private run(operation: () => Promise<unknown> | undefined): void {
@@ -482,8 +482,12 @@ export class TimelineRuntime {
     };
     const onOpenEntry: TimelineOpenEntryHandler | undefined =
       config.onOpenEntry;
-    return onOpenEntry === undefined
-      ? base
-      : { ...base, onOpenEntry };
+    const entryActions =
+      typeof config.entryActions === 'function' ? config.entryActions : undefined;
+    return {
+      ...base,
+      ...(onOpenEntry === undefined ? {} : { onOpenEntry }),
+      ...(entryActions === undefined ? {} : { entryActions }),
+    };
   }
 }

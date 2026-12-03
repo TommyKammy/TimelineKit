@@ -31,6 +31,8 @@ import type {
   TimelineDictionary,
   TimelineDomEventDetail,
   TimelineDomEventName,
+  TimelineEntryAction,
+  TimelineEntryActionsResolver,
   TimelineOpenEntryHandler,
 } from './contract.js';
 import {
@@ -78,6 +80,7 @@ export type TimelineDisplaySettings = {
   readonly canResolve: boolean;
   readonly renderers: ReadonlyMap<string, EntryRenderer>;
   readonly onOpenEntry?: TimelineOpenEntryHandler;
+  readonly entryActions?: TimelineEntryActionsResolver;
 };
 
 export type TimelineDispatch = <K extends TimelineDomEventName>(
@@ -94,8 +97,52 @@ type Row = {
   readonly li: HTMLLIElement;
   readonly dayKey: string;
   readonly handle: EntryRendererHandle | null;
+  /** Rebuilds the host action group from the current settings. */
+  syncActions(): void;
   destroy(): void;
 };
+
+/** A validated snapshot of one host action. Read once; getters never re-run on click. */
+type ActionSnapshot = {
+  readonly id: string;
+  readonly label: string;
+  readonly accessibleLabel: string | null;
+  readonly disabled: boolean;
+  readonly onSelect: TimelineEntryAction['onSelect'];
+  readonly receiver: object;
+};
+
+function readAction(value: unknown): ActionSnapshot | null {
+  if (value === null || typeof value !== 'object') {
+    return null;
+  }
+  try {
+    const { id, label, accessibleLabel, disabled, onSelect } =
+      value as Record<string, unknown>;
+    if (
+      typeof id !== 'string' ||
+      id === '' ||
+      typeof label !== 'string' ||
+      label.trim() === '' ||
+      typeof onSelect !== 'function'
+    ) {
+      return null;
+    }
+    return {
+      id,
+      label,
+      accessibleLabel:
+        typeof accessibleLabel === 'string' && accessibleLabel.trim() !== ''
+          ? accessibleLabel
+          : null,
+      disabled: disabled === true,
+      onSelect: onSelect as TimelineEntryAction['onSelect'],
+      receiver: value,
+    };
+  } catch {
+    return null;
+  }
+}
 
 function createElement<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -355,14 +402,52 @@ export class TimelineView {
     this.composer.attach(controller);
   }
 
-  /** Replaces display settings without remounting rows or refetching. */
+  /**
+   * Replaces display settings without refetching. Rows are kept; a `readonly`
+   * or `entryActions` change only rebuilds the row action groups, and a
+   * `readonly` change re-mounts host-rendered rows so their context is current.
+   */
   replaceSettings(settings: TimelineDisplaySettings): void {
     if (this.destroyed) {
       return;
     }
+    const previous = this.settings;
     this.settings = settings;
     this.translate = createTranslator(settings.dictionary);
     this.applyStaticCopy();
+    const readonlyChanged = previous.readonly !== settings.readonly;
+    if (readonlyChanged || previous.entryActions !== settings.entryActions) {
+      this.refreshRowControls(readonlyChanged);
+    }
+  }
+
+  private refreshRowControls(remountRendered: boolean): void {
+    const serial = (this.renderSerial += 1);
+    let remounted = false;
+    for (const [key, row] of [...this.rows.entries()]) {
+      // Resolvers and renderer teardown are host code and may re-enter the
+      // controller; a nested render then owns the rows.
+      if (this.destroyed || serial !== this.renderSerial) {
+        return;
+      }
+      if (this.rows.get(key) !== row) {
+        continue;
+      }
+      if (remountRendered && row.handle !== null) {
+        this.rows.delete(key);
+        row.destroy();
+        remounted = true;
+      } else {
+        row.syncActions();
+      }
+    }
+    if (this.destroyed || serial !== this.renderSerial || !remounted) {
+      return;
+    }
+    const state = this.controller?.getState();
+    if (state) {
+      this.render(state);
+    }
   }
 
   /** Shows the unconfigured shell (no provider/context yet, or invalid). */
@@ -831,6 +916,7 @@ export class TimelineView {
         const context: EntryRendererContext = Object.freeze({
           locale: this.settings.locale,
           timeZone: this.settings.timeZone,
+          readonly: this.settings.readonly,
           onOpenEntry: () => {
             this.openEntry(entry);
           },
@@ -881,6 +967,11 @@ export class TimelineView {
       }
     }
 
+    let actions = this.buildActions(entry);
+    if (actions) {
+      li.append(actions);
+    }
+
     const capturedHandle = handle;
     let destroyed = false;
     return {
@@ -892,6 +983,19 @@ export class TimelineView {
         resolveTimeZone(this.settings.timeZone),
       ),
       handle: capturedHandle,
+      syncActions: () => {
+        if (destroyed) {
+          return;
+        }
+        const next = this.buildActions(entry);
+        actions?.remove();
+        actions = null;
+        if (destroyed || !next) {
+          return;
+        }
+        actions = next;
+        li.append(next);
+      },
       destroy() {
         if (destroyed) {
           return;
@@ -977,6 +1081,94 @@ export class TimelineView {
       meta.append(details);
     }
     return meta;
+  }
+
+  /**
+   * Host actions for one row. Never for readonly timelines or non-visible
+   * entries; the resolver is host code and its failures drop only this row's
+   * actions. Labels are text, and the buttons are styled by TIMELINE_CSS.
+   */
+  private buildActions(entry: TimelineEntry): HTMLDivElement | null {
+    const resolve = this.settings.entryActions;
+    if (!resolve || this.settings.readonly || entry.contentState !== 'visible') {
+      return null;
+    }
+    let result: unknown;
+    try {
+      result = resolve(
+        entry,
+        Object.freeze({
+          locale: this.settings.locale,
+          timeZone: this.settings.timeZone,
+        }),
+      );
+    } catch {
+      return null;
+    }
+    if (this.destroyed || !Array.isArray(result) || result.length === 0) {
+      return null;
+    }
+    const contextKey = this.contextKey;
+    const time = formatExactDateTime(
+      entry.recordedAt,
+      resolveLocale(this.settings.locale),
+      resolveTimeZone(this.settings.timeZone),
+    );
+    const group = createElement('div', 'entry-actions');
+    group.setAttribute('part', 'entry-actions');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', this.translate('timeline.entry.actions'));
+    const seen = new Set<string>();
+    for (const candidate of result as readonly unknown[]) {
+      const action = readAction(candidate);
+      if (!action || seen.has(action.id)) {
+        continue;
+      }
+      seen.add(action.id);
+      const button = createElement('button', 'entry-action', action.label);
+      button.type = 'button';
+      button.setAttribute('part', 'entry-action');
+      button.setAttribute(
+        'aria-label',
+        action.accessibleLabel ??
+          this.translate('timeline.entry.actionLabel', {
+            action: action.label,
+            actor: entry.actor.label,
+            time,
+          }),
+      );
+      button.disabled = action.disabled;
+      button.addEventListener('click', () => {
+        this.selectAction(entry, action, contextKey);
+      });
+      group.append(button);
+    }
+    return seen.size > 0 ? group : null;
+  }
+
+  private selectAction(
+    entry: TimelineEntry,
+    action: ActionSnapshot,
+    contextKey: string,
+  ): void {
+    if (
+      this.destroyed ||
+      this.settings.readonly ||
+      this.contextKey !== contextKey
+    ) {
+      return;
+    }
+    const input = Object.freeze({
+      scope: scopeDetail(entry.scope),
+      entryId: entry.id,
+      projectionVersion: entry.projectionVersion,
+      actionId: action.id,
+    });
+    try {
+      action.onSelect.call(action.receiver, input);
+    } catch {
+      // Host action failures stay inside the callback.
+    }
   }
 
   private renderStandard(entry: TimelineEntry, target: HTMLElement): void {

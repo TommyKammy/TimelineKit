@@ -31,6 +31,7 @@ import type {
   EntryRenderer,
   TimelineDictionary,
   TimelineElementConfig,
+  TimelineEntryActionsResolver,
   TimelineInstance,
 } from '@timelinekit/element';
 import { createTimeline } from '@timelinekit/element';
@@ -343,6 +344,7 @@ export type FunctionalSetup = ProviderMode & {
   pageSize?: number;
   retentionLimit?: number;
   renderers?: Record<string, EntryRenderer>;
+  entryActions?: TimelineEntryActionsResolver;
   openEntry?: boolean;
   readonly?: boolean;
 };
@@ -399,6 +401,9 @@ export function setupFunctional(options: FunctionalSetup = {}): Harness {
     ...(options.renderers === undefined
       ? {}
       : { renderers: options.renderers }),
+    ...(options.entryActions === undefined
+      ? {}
+      : { entryActions: options.entryActions }),
     ...(options.submissionPollIntervalMs === undefined
       ? {}
       : { submissionPollIntervalMs: options.submissionPollIntervalMs }),
@@ -436,6 +441,7 @@ export type ElementSetup = ProviderMode & {
   pageSize?: number;
   retentionLimit?: number;
   renderers?: Record<string, EntryRenderer>;
+  entryActions?: TimelineEntryActionsResolver;
   openEntry?: boolean;
   readonly?: boolean;
   /** Default: start once configured before connecting. */
@@ -465,6 +471,9 @@ function elementConfig(
     ...(options.renderers === undefined
       ? {}
       : { renderers: options.renderers }),
+    ...(options.entryActions === undefined
+      ? {}
+      : { entryActions: options.entryActions }),
     ...(options.submissionPollIntervalMs === undefined
       ? {}
       : { submissionPollIntervalMs: options.submissionPollIntervalMs }),

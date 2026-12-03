@@ -5,6 +5,9 @@
   "type": "module",
   "description": "TimelineKit pure contracts: JSON DTO types, limits, validation result contracts, and JSON Schemas",
   "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "sideEffects": false,
   "files": [
     "dist",

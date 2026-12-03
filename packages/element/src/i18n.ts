@@ -39,6 +39,8 @@ export const en = Object.freeze({
   'timeline.entry.recorded': 'Recorded',
   'timeline.entry.occurredLabel': 'Occurred',
   'timeline.entry.details': 'View details',
+  'timeline.entry.actions': 'Entry actions',
+  'timeline.entry.actionLabel': '{action}: {actor}, {time}',
   'timeline.body.showMore': 'Show full text',
   'timeline.body.showLess': 'Show less',
   'timeline.entry.initiatedBy': 'via {name}',

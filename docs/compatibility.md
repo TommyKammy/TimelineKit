@@ -24,7 +24,8 @@ MIT適用前の最新ゲートの実tarballは両Node同一で core **69,485 B**
 
 ### 宣言しているが未検証の範囲
 
-- `engines.node` は `>=24.0.0` です。全体gateを実行したのはNode v26.13.0 / v24.22.2です。他versionの成功は推定しません。
+- 利用側パッケージ `@timelinekit/core` / `@timelinekit/element` の `engines.node` は `>=22.0.0` です。CI の `node22-consumers` job が Node 22.23.0 で両パッケージの build、Node から import 可能な全 entry の読み込み、Node smoke、unit test を実行します（`@timelinekit/element/define` と描画はブラウザ専用）。
+- workspace ルート（開発ツール・reference host）の `engines.node` は `>=24.0.0` です。全体gateを実行したのはNode v26.13.0 / v24.22.2です。他versionの成功は推定しません。
 - レビュー環境は Node 24.22.3 ですが、当方の Node 24 再実行は v24.22.2 で、24.22.3 の完全再実行ではありません。Node 25.x と 24 の全 patch も未検証です。
 - Firefox / WebKit は T2 / T3 browser suite と T4 統合 suite で確認した version です。T4 の tarball consumer は Chromium のみで再実行しました。
 - **Playwright の WebKit 27.2 は Safari 製品版と同一ではありません。** macOS / iOS の Safari 実機、Safari Technology Preview、モバイル browser は未検証です。
