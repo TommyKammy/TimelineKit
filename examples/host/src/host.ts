@@ -3086,7 +3086,8 @@ export function createReferenceTimelineHost(
     mode: HostRedactionMode;
   }): HostRedactionResult {
     assertOpen();
-    const nowIso = isoFromMs(nowMs());
+    const at = nowMs();
+    const nowIso = isoFromMs(at);
     const request = readClosedRecord(input, 'redaction', [
       'scope',
       'entryId',
@@ -3116,6 +3117,10 @@ export function createReferenceTimelineHost(
           mode,
           projectionVersion: null,
         };
+      }
+      if (mode === 'deleted' && row.family === 'comment') {
+        detachAttachmentsInTransaction(db, scopeKey, entryId, `host_delete_${randomToken(32)}`, at);
+        db.prepare('DELETE FROM timeline_attachment_projection WHERE scope_key=? AND entry_id=?').run(scopeKey,entryId);
       }
       if (row.content_state === mode) {
         return {

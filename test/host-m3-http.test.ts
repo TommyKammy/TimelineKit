@@ -51,7 +51,7 @@ describe('M3 HTTP attachment flow', () => {
       expect(host.cancelUpload(alice,input).status).toBe('cancelled');
     } finally { host.close(); removeTempDir(dir); }
   });
-  it('reserves, commits and downloads an authorized scanned file with a mention', async () => {
+  it.each(['command','trusted'] as const)('round-trips a scanned attachment and reclaims it after %s deletion', async (route) => {
     const dir=makeTempDir();
     const blobs=new Map<string,Uint8Array>();
     const storage={
@@ -63,7 +63,13 @@ describe('M3 HTTP attachment flow', () => {
       async read(key:string){const value=blobs.get(key); if(!value) throw new Error('missing'); return value;},
       async delete(key:string){blobs.delete(key);},
     };
-    const options={databasePath:databasePath(dir),attachmentStorage:storage,attachmentScanner:{async scan(){return 'clean' as const;}},attachmentValidators};
+    let failTrustedDelete=false;
+    const options={databasePath:databasePath(dir),attachmentStorage:storage,
+      attachmentScanner:{async scan(){return 'clean' as const;}},attachmentValidators,
+      faults:{beforeCommit(operation:string){
+        if (operation==='redact' && failTrustedDelete) throw Error('injected deletion failure');
+      }},
+    };
     const host=createHost(options);
     let restarted:ReturnType<typeof createHost>|undefined;
     const alice=openSession(host);
@@ -99,16 +105,37 @@ describe('M3 HTTP attachment flow', () => {
       expect((await fetch(`${server.url}/api/v2/timeline/attachments/${created.uploadId}?${scopeQuery}&entryId=${entryId}`,{headers:{cookie:headers.cookie}})).status).toBe(403);
       host.updateAccess(alice,adminAccess(scopeA.subject));
       const deletion={schemaVersion:2,scope:scopeA,operationId:'delete-with-attachment',targetId:entryId,expectedWriteRevision:'1',kind:'delete'};
-      const remove=()=>fetch(`${server.url}/api/v2/timeline/operations`,{method:'POST',headers,body:JSON.stringify(deletion)});
-      const receipt=await (await remove()).json();
-      expect(receipt).toMatchObject({status:'committed'});
-      expect(await (await remove()).json()).toEqual(receipt);
+      if (route==='command') {
+        const remove=()=>fetch(`${server.url}/api/v2/timeline/operations`,{method:'POST',headers,body:JSON.stringify(deletion)});
+        const receipt=await (await remove()).json();
+        expect(receipt).toMatchObject({status:'committed'});
+        expect(await (await remove()).json()).toEqual(receipt);
+      } else {
+        const target={scope:scopeA,entryId};
+        const db=new DatabaseSync(databasePath(dir));
+        try {
+          failTrustedDelete=true;
+          expect(()=>host.redactEntry({...target,mode:'deleted'})).toThrow('injected deletion failure');
+          expect(db.prepare('SELECT content_state FROM timeline_entry WHERE entry_id=?').get(entryId))
+            .toMatchObject({content_state:'visible'});
+          expect(db.prepare('SELECT upload_id FROM timeline_attachment_commit').all()).toEqual([{upload_id:created.uploadId}]);
+          expect(db.prepare('SELECT upload_id FROM timeline_blob_delete_job').all()).toEqual([]);
+          failTrustedDelete=false;
+          expect(host.redactEntry({...target,mode:'redacted'})).toMatchObject({updated:true,mode:'redacted'});
+          expect(db.prepare('SELECT upload_id FROM timeline_attachment_commit').all()).toEqual([{upload_id:created.uploadId}]);
+          expect(db.prepare('SELECT upload_id FROM timeline_blob_delete_job').all()).toEqual([]);
+        } finally {db.close();}
+        expect((await fetch(`${server.url}/api/v2/timeline/attachments/${created.uploadId}?${scopeQuery}&entryId=${entryId}`,{headers:{cookie:headers.cookie}})).status).toBe(403);
+        expect(host.redactEntry({...target,mode:'deleted'})).toMatchObject({updated:true,mode:'deleted'});
+        expect(host.redactEntry({...target,mode:'deleted'})).toMatchObject({updated:false,mode:'deleted'});
+      }
       expect((await fetch(`${server.url}/api/v2/timeline/attachments/${created.uploadId}?${scopeQuery}&entryId=${entryId}`,{headers:{cookie:headers.cookie}})).status).toBe(403);
       const db=new DatabaseSync(databasePath(dir));
       try {
         expect(db.prepare('SELECT upload_id FROM timeline_attachment_commit').all()).toEqual([]);
+        expect(db.prepare('SELECT entry_id FROM timeline_attachment_projection').all()).toEqual([]);
         expect(db.prepare('SELECT entry_id,upload_id,operation_id FROM timeline_attachment_detachment').all()).toEqual([
-          {entry_id:entryId,upload_id:created.uploadId,operation_id:deletion.operationId},
+          {entry_id:entryId,upload_id:created.uploadId,operation_id:route==='command' ? deletion.operationId : expect.stringMatching(/^host_delete_/u)},
         ]);
         expect(db.prepare('SELECT upload_id FROM timeline_blob_delete_job').all()).toEqual([{upload_id:created.uploadId}]);
       } finally {db.close();}
