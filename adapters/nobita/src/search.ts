@@ -1,4 +1,5 @@
 import type { RetentionBudget } from "./retention.js";
+import { adoptStyles } from "./styles.js";
 import type { ReadonlyScope } from "@timelinekit/core";
 import {
   normalizeSearchQuery,
@@ -53,6 +54,7 @@ export function mountSearchView(
         | "limit"
         | "revoked"
         | "open"
+        | "reply"
         | "results",
         string
       >
@@ -89,6 +91,9 @@ export function mountSearchView(
     status = document.createElement("div"),
     list = document.createElement("ol"),
     more = document.createElement("button");
+  wrapper.className = "tkc";
+  status.className = "tkc-st";
+  list.className = "tkc-r";
   form.method = "post";
   form.setAttribute("action", "");
   label.htmlFor = id;
@@ -107,6 +112,7 @@ export function mountSearchView(
   search.append(form);
   wrapper.append(search, status, list, more);
   container.append(wrapper);
+  adoptStyles(wrapper);
   const cancel = () => {
     generation++;
     controller?.abort();
@@ -145,6 +151,12 @@ export function mountSearchView(
     const li = document.createElement("li"),
       button = document.createElement("button");
     button.type = "button";
+    if (result.parentEntryId) {
+      const tag = document.createElement("span");
+      tag.className = "tkc-aud";
+      tag.textContent = labels.reply ?? "Reply";
+      button.append(tag, " ");
+    }
     const points = [...result.snippet.text];
     let offset = 0;
     for (const range of result.snippet.ranges) {
@@ -158,6 +170,7 @@ export function mountSearchView(
     }
     button.append(document.createTextNode(points.slice(offset).join("")));
     const open = document.createElement("span");
+    open.className = "tkc-g";
     open.textContent = ` ${labels.open ?? "Open result"}`;
     button.append(open);
     button.addEventListener("click", () => {

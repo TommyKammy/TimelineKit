@@ -39,6 +39,7 @@ import {
   type AttachmentComposerTransport,
 } from "./m3.js";
 import { renderTimelineEntry } from "./entry-renderer.js";
+import { adoptStyles, timeFormat } from "./styles.js";
 import type { SyncFrameDecision } from "./sync.js";
 
 export interface ConversationTransport {
@@ -112,7 +113,11 @@ type Labels = Partial<
     | "deleted"
     | "thumbs"
     | "heart"
-    | "celebrate",
+    | "celebrate"
+    | "unreadFrom"
+    | "unreadAbove"
+    | "participants"
+    | "internal",
     string
   >
 >;
@@ -186,8 +191,14 @@ export function mountConversationView(
     onAccessLost?(): void;
     onContentChange?(change: import("./search.js").SearchChange): void;
     onNavigate?(target: { entryId: string; parentEntryId?: string }): void;
+    locale?: string;
+    timeZone?: string;
   },
 ) {
+  const entryView = {
+    format: timeFormat(options.locale, options.timeZone),
+    labels: options.labels,
+  };
   const budget = options.budget ?? createRetentionBudget(),
     sensitive = new Map<Handle, string | undefined>();
   let alive = true;
@@ -210,7 +221,9 @@ export function mountConversationView(
       }
   };
   const app = document.createElement("div");
+  app.className = "tkc";
   container.append(app);
+  adoptStyles(app);
   let main: SurfaceHandle;
   const revoke = () => {
     if (!alive) return;
@@ -250,6 +263,10 @@ export function mountConversationView(
       status = document.createElement("div"),
       list = document.createElement("ol"),
       composer = document.createElement("div");
+    controls.className = "tkc-bar";
+    status.className = "tkc-st";
+    list.className = "tkc-list";
+    composer.className = "tkc-c";
     status.setAttribute("role", "status");
     const refresh = document.createElement("button");
     refresh.type = "button";
@@ -261,6 +278,7 @@ export function mountConversationView(
     latest.type = "button";
     latest.textContent = labels.latest ?? "Show new content";
     const unread = document.createElement("span");
+    unread.className = "tkc-n";
     const jump = document.createElement("button");
     jump.type = "button";
     jump.textContent = labels.jump ?? "Jump to unread";
@@ -705,7 +723,9 @@ export function mountConversationView(
       for (const value of aggregate.values) {
         const b = document.createElement("button");
         b.type = "button";
-        b.textContent = `${value.emoji} ${value.count}`;
+        b.textContent = value.count
+          ? `${value.emoji} ${value.count}`
+          : value.emoji;
         const name =
           value.emoji === "👍"
             ? (labels.thumbs ?? "Thumbs up")
@@ -816,6 +836,7 @@ export function mountConversationView(
           ? options.attachments(surface)
           : undefined,
         revoke,
+        entryView,
       );
       if (e.contentState !== "visible") {
         disposeEntry(e.id);
@@ -867,6 +888,7 @@ export function mountConversationView(
         readOverride = null;
       const currentRead = readValue() ?? current.read;
       unread.textContent = `${labels.unread ?? "Unread"}: ${currentRead.unread}`;
+      unread.dataset.n = String(currentRead.unread);
       jump.hidden = !currentRead.firstUnreadEntryId;
       readCheck.hidden =
         !readOp || !["pending", "unknown"].includes(readOp.status);
@@ -891,7 +913,12 @@ export function mountConversationView(
                 .filter((id) => !threadOrder.includes(id)),
             ]
           : current.entries.map((x) => x.entry.id);
-      const wanted = new Set(order);
+      const wanted = new Set(order),
+        at = order.indexOf(currentRead.firstUnreadEntryId ?? ""),
+        newestFirst =
+          order.length > 1 &&
+          byId.get(order[0]!)!.entry.recordedAt >
+            byId.get(order[order.length - 1]!)!.entry.recordedAt;
       for (const [id, row] of rows)
         if (!wanted.has(id)) {
           const focus = row.li.contains(document.activeElement);
@@ -903,7 +930,7 @@ export function mountConversationView(
           }
         }
       let previous: ChildNode | null = null;
-      for (const id of order) {
+      for (const [index, id] of order.entries()) {
         const item = byId.get(id)!;
         const companion = current.companions.find((x) => x.entryId === id);
         let row = rows.get(id);
@@ -914,6 +941,8 @@ export function mountConversationView(
             markButton = document.createElement("button");
           li.dataset.entryId = id;
           markButton.type = "button";
+          markButton.className = "tkc-k";
+          reaction.className = "tkc-rx";
           markButton.textContent = labels.mark ?? "Mark through here";
           markButton.onclick = () => void mark(id);
           li.append(body, reaction, markButton);
@@ -947,6 +976,20 @@ export function mountConversationView(
         row.readButton.hidden =
           item.entry.family !== "comment" || item.entry.contentState !== "visible";
         row.readButton.disabled = readBusy || !!readOp;
+        // The unread edge follows the surface order the reducer supplied.
+        row.li.toggleAttribute(
+          "data-unread",
+          at >= 0 && (newestFirst ? index <= at : index >= at),
+        );
+        if (index === at) {
+          row.li.dataset.edge = newestFirst ? "after" : "before";
+          row.li.dataset.edgeLabel = newestFirst
+            ? (labels.unreadAbove ?? "Unread above")
+            : (labels.unreadFrom ?? "Unread from here");
+        } else {
+          delete row.li.dataset.edge;
+          delete row.li.dataset.edgeLabel;
+        }
         if (surface.kind === "main" && item.entry.family === "comment") {
           const replySummary = current.summaries.find((x) => x.rootId === id);
           if (

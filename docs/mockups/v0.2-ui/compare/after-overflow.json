@@ -1,0 +1,662 @@
+[
+ {
+  "tag": "1024-z1",
+  "stage": "list",
+  "vw": 1024,
+  "sw": 1024,
+  "count": 0,
+  "items": []
+ },
+ {
+  "tag": "1024-z1",
+  "stage": "thread",
+  "vw": 1024,
+  "sw": 1024,
+  "count": 0,
+  "items": []
+ },
+ {
+  "tag": "1024-z1",
+  "stage": "search",
+  "vw": 1024,
+  "sw": 1024,
+  "count": 0,
+  "items": []
+ },
+ {
+  "tag": "1024-z1",
+  "stage": "hitcount",
+  "n": 1,
+  "searchText": "履歴を検索\n検索\n1 件の結果\n返信 コメントが追加されました。 rareanchorword 再現手順を共有します。ブラウザのキャッシュを削除しても同じ症状でした。 スレッドで開く"
+ },
+ {
+  "tag": "1024-z1",
+  "stage": "afterNavigate",
+  "focus": {
+   "tag": "LI",
+   "id": "evt_4a4a224ad82d6c382ad66c8b3e69b34ea42d5e1d",
+   "text": "担当者 山田\n2026/12/03 16:36:21 JST\n関係者向け\nrareanchorword 再現手順を共有します。ブラウザのキャッシュを削除しても同じ症状でした。\n👍\n❤️\n🎉\nここまで既読にする"
+  }
+ },
+ {
+  "tag": "1024-z1",
+  "stage": "composerDom",
+  "dom": {
+   "tag": "DIV.tkc-c",
+   "h": 426,
+   "w": 962,
+   "kids": [
+    {
+     "tag": "DIV",
+     "h": 426,
+     "w": 962,
+     "kids": [
+      {
+       "tag": "DIV",
+       "h": 368,
+       "w": 962,
+       "kids": []
+      },
+      {
+       "tag": "LABEL",
+       "h": 25,
+       "w": 962,
+       "kids": [
+        {
+         "tag": "INPUT",
+         "h": 24,
+         "w": 297,
+         "kids": []
+        }
+       ]
+      },
+      {
+       "tag": "UL",
+       "h": 0,
+       "w": 40,
+       "kids": []
+      },
+      {
+       "tag": "BUTTON",
+       "h": 25,
+       "w": 79,
+       "kids": []
+      },
+      {
+       "tag": "DIV",
+       "h": 0,
+       "w": 0,
+       "kids": [
+        {
+         "tag": "LABEL",
+         "h": 0,
+         "w": 0,
+         "kids": [
+          {
+           "tag": "INPUT",
+           "h": 0,
+           "w": 0,
+           "kids": []
+          }
+         ]
+        },
+        {
+         "tag": "UL",
+         "h": 0,
+         "w": 0,
+         "kids": []
+        }
+       ]
+      },
+      {
+       "tag": "BUTTON",
+       "h": 25,
+       "w": 66,
+       "kids": []
+      },
+      {
+       "tag": "DIV",
+       "h": 0,
+       "w": 0,
+       "kids": []
+      },
+      {
+       "tag": "BUTTON",
+       "h": 0,
+       "w": 0,
+       "kids": []
+      },
+      {
+       "tag": "BUTTON",
+       "h": 0,
+       "w": 0,
+       "kids": []
+      },
+      {
+       "tag": "BUTTON",
+       "h": 0,
+       "w": 0,
+       "kids": []
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "tag": "1024-z1",
+  "stage": "editorShadow",
+  "info": {
+   "host": "DIV",
+   "hostMin": "96px",
+   "var": "6em",
+   "shadow": [
+    {
+     "tag": "STYLE.",
+     "h": 0,
+     "mh": "0px",
+     "kids": []
+    },
+    {
+     "tag": "DIV.nb-root",
+     "h": 366,
+     "mh": "96px",
+     "kids": [
+      {
+       "tag": "DIV.nb-scroll",
+       "h": 366,
+       "mh": "0px",
+       "kids": [
+        {
+         "tag": "DIV.nb-page",
+         "h": 366,
+         "mh": "0px",
+         "kids": [
+          {
+           "tag": "DIV.nb-title-wrap",
+           "h": 0,
+           "mh": "0px",
+           "kids": [
+            null
+           ]
+          },
+          {
+           "tag": "DIV.nb-body",
+           "h": 26,
+           "mh": "0px",
+           "kids": [
+            null
+           ]
+          },
+          {
+           "tag": "DIV.nb-tail",
+           "h": 140,
+           "mh": "140px",
+           "kids": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "DIV.nb-overlay",
+       "h": 900,
+       "mh": "0px",
+       "kids": []
+      }
+     ]
+    },
+    {
+     "tag": "STYLE.",
+     "h": 0,
+     "mh": "0px",
+     "kids": []
+    }
+   ]
+  }
+ },
+ {
+  "tag": "1024-z1",
+  "errors": []
+ },
+ {
+  "tag": "320-z1",
+  "stage": "list",
+  "vw": 320,
+  "sw": 320,
+  "count": 0,
+  "items": []
+ },
+ {
+  "tag": "320-z1",
+  "stage": "thread",
+  "vw": 320,
+  "sw": 320,
+  "count": 0,
+  "items": []
+ },
+ {
+  "tag": "320-z1",
+  "stage": "search",
+  "vw": 320,
+  "sw": 320,
+  "count": 0,
+  "items": []
+ },
+ {
+  "tag": "320-z1",
+  "stage": "hitcount",
+  "n": 1,
+  "searchText": "履歴を検索\n検索\n1 件の結果\n返信 コメントが追加されました。 rareanchorword 再現手順を共有します。ブラウザのキャッシュを削除しても同じ症状でした。 スレッドで開く"
+ },
+ {
+  "tag": "320-z1",
+  "stage": "afterNavigate",
+  "focus": {
+   "tag": "LI",
+   "id": "evt_4a4a224ad82d6c382ad66c8b3e69b34ea42d5e1d",
+   "text": "担当者 山田\n2026/12/03 16:36:21 JST\n関係者向け\nrareanchorword 再現手順を共有します。ブラウザのキャッシュを削除しても同じ症状でした。\n👍\n❤️\n🎉\nここまで既読にする"
+  }
+ },
+ {
+  "tag": "320-z1",
+  "stage": "composerDom",
+  "dom": {
+   "tag": "DIV.tkc-c",
+   "h": 438,
+   "w": 258,
+   "kids": [
+    {
+     "tag": "DIV",
+     "h": 438,
+     "w": 258,
+     "kids": [
+      {
+       "tag": "DIV",
+       "h": 356,
+       "w": 258,
+       "kids": []
+      },
+      {
+       "tag": "LABEL",
+       "h": 49,
+       "w": 258,
+       "kids": [
+        {
+         "tag": "INPUT",
+         "h": 24,
+         "w": 258,
+         "kids": []
+        }
+       ]
+      },
+      {
+       "tag": "UL",
+       "h": 0,
+       "w": 40,
+       "kids": []
+      },
+      {
+       "tag": "BUTTON",
+       "h": 25,
+       "w": 79,
+       "kids": []
+      },
+      {
+       "tag": "DIV",
+       "h": 0,
+       "w": 0,
+       "kids": [
+        {
+         "tag": "LABEL",
+         "h": 0,
+         "w": 0,
+         "kids": [
+          {
+           "tag": "INPUT",
+           "h": 0,
+           "w": 0,
+           "kids": []
+          }
+         ]
+        },
+        {
+         "tag": "UL",
+         "h": 0,
+         "w": 0,
+         "kids": []
+        }
+       ]
+      },
+      {
+       "tag": "BUTTON",
+       "h": 25,
+       "w": 66,
+       "kids": []
+      },
+      {
+       "tag": "DIV",
+       "h": 0,
+       "w": 0,
+       "kids": []
+      },
+      {
+       "tag": "BUTTON",
+       "h": 0,
+       "w": 0,
+       "kids": []
+      },
+      {
+       "tag": "BUTTON",
+       "h": 0,
+       "w": 0,
+       "kids": []
+      },
+      {
+       "tag": "BUTTON",
+       "h": 0,
+       "w": 0,
+       "kids": []
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "tag": "320-z1",
+  "stage": "editorShadow",
+  "info": {
+   "host": "DIV",
+   "hostMin": "96px",
+   "var": "6em",
+   "shadow": [
+    {
+     "tag": "STYLE.",
+     "h": 0,
+     "mh": "0px",
+     "kids": []
+    },
+    {
+     "tag": "DIV.nb-root",
+     "h": 354,
+     "mh": "96px",
+     "kids": [
+      {
+       "tag": "DIV.nb-scroll",
+       "h": 354,
+       "mh": "0px",
+       "kids": [
+        {
+         "tag": "DIV.nb-page",
+         "h": 354,
+         "mh": "0px",
+         "kids": [
+          {
+           "tag": "DIV.nb-title-wrap",
+           "h": 0,
+           "mh": "0px",
+           "kids": [
+            null
+           ]
+          },
+          {
+           "tag": "DIV.nb-body",
+           "h": 26,
+           "mh": "0px",
+           "kids": [
+            null
+           ]
+          },
+          {
+           "tag": "DIV.nb-tail",
+           "h": 140,
+           "mh": "140px",
+           "kids": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "DIV.nb-overlay",
+       "h": 900,
+       "mh": "0px",
+       "kids": []
+      }
+     ]
+    },
+    {
+     "tag": "STYLE.",
+     "h": 0,
+     "mh": "0px",
+     "kids": []
+    }
+   ]
+  }
+ },
+ {
+  "tag": "320-z1",
+  "errors": []
+ },
+ {
+  "tag": "320-z2",
+  "stage": "list",
+  "vw": 320,
+  "sw": 320,
+  "count": 0,
+  "items": []
+ },
+ {
+  "tag": "320-z2",
+  "stage": "thread",
+  "vw": 320,
+  "sw": 320,
+  "count": 0,
+  "items": []
+ },
+ {
+  "tag": "320-z2",
+  "stage": "search",
+  "vw": 320,
+  "sw": 320,
+  "count": 0,
+  "items": []
+ },
+ {
+  "tag": "320-z2",
+  "stage": "hitcount",
+  "n": 1,
+  "searchText": "履歴を検索\n検索\n1 件の結果\n返信 コメントが追加されました。 rareanchorword 再現手順を共有します。ブラウザのキャッシュを削除しても同じ症状でした。 スレッドで開く"
+ },
+ {
+  "tag": "320-z2",
+  "stage": "afterNavigate",
+  "focus": {
+   "tag": "LI",
+   "id": "evt_4a4a224ad82d6c382ad66c8b3e69b34ea42d5e1d",
+   "text": "担当者 山田\n2026/12/03 16:36:21 JST\n関係者向け\nrareanchorword 再現手順を共有します。ブラウザのキャッシュを削除しても同じ症状でした。\n👍\n❤️\n🎉\nここまで既読にする"
+  }
+ },
+ {
+  "tag": "320-z2",
+  "stage": "composerDom",
+  "dom": {
+   "tag": "DIV.tkc-c",
+   "h": 990,
+   "w": 196,
+   "kids": [
+    {
+     "tag": "DIV",
+     "h": 990,
+     "w": 196,
+     "kids": [
+      {
+       "tag": "DIV",
+       "h": 711,
+       "w": 196,
+       "kids": []
+      },
+      {
+       "tag": "LABEL",
+       "h": 147,
+       "w": 196,
+       "kids": [
+        {
+         "tag": "INPUT",
+         "h": 48,
+         "w": 196,
+         "kids": []
+        }
+       ]
+      },
+      {
+       "tag": "UL",
+       "h": 0,
+       "w": 80,
+       "kids": []
+      },
+      {
+       "tag": "BUTTON",
+       "h": 50,
+       "w": 157,
+       "kids": []
+      },
+      {
+       "tag": "DIV",
+       "h": 0,
+       "w": 0,
+       "kids": [
+        {
+         "tag": "LABEL",
+         "h": 0,
+         "w": 0,
+         "kids": [
+          {
+           "tag": "INPUT",
+           "h": 0,
+           "w": 0,
+           "kids": []
+          }
+         ]
+        },
+        {
+         "tag": "UL",
+         "h": 0,
+         "w": 0,
+         "kids": []
+        }
+       ]
+      },
+      {
+       "tag": "BUTTON",
+       "h": 50,
+       "w": 131,
+       "kids": []
+      },
+      {
+       "tag": "DIV",
+       "h": 0,
+       "w": 0,
+       "kids": []
+      },
+      {
+       "tag": "BUTTON",
+       "h": 0,
+       "w": 0,
+       "kids": []
+      },
+      {
+       "tag": "BUTTON",
+       "h": 0,
+       "w": 0,
+       "kids": []
+      },
+      {
+       "tag": "BUTTON",
+       "h": 0,
+       "w": 0,
+       "kids": []
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "tag": "320-z2",
+  "stage": "editorShadow",
+  "info": {
+   "host": "DIV",
+   "hostMin": "96px",
+   "var": "6em",
+   "shadow": [
+    {
+     "tag": "STYLE.",
+     "h": 0,
+     "mh": "0px",
+     "kids": []
+    },
+    {
+     "tag": "DIV.nb-root",
+     "h": 707,
+     "mh": "96px",
+     "kids": [
+      {
+       "tag": "DIV.nb-scroll",
+       "h": 707,
+       "mh": "0px",
+       "kids": [
+        {
+         "tag": "DIV.nb-page",
+         "h": 707,
+         "mh": "0px",
+         "kids": [
+          {
+           "tag": "DIV.nb-title-wrap",
+           "h": 0,
+           "mh": "0px",
+           "kids": [
+            null
+           ]
+          },
+          {
+           "tag": "DIV.nb-body",
+           "h": 51,
+           "mh": "0px",
+           "kids": [
+            null
+           ]
+          },
+          {
+           "tag": "DIV.nb-tail",
+           "h": 280,
+           "mh": "140px",
+           "kids": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "DIV.nb-overlay",
+       "h": 900,
+       "mh": "0px",
+       "kids": []
+      }
+     ]
+    },
+    {
+     "tag": "STYLE.",
+     "h": 0,
+     "mh": "0px",
+     "kids": []
+    }
+   ]
+  }
+ },
+ {
+  "tag": "320-z2",
+  "errors": []
+ }
+]
