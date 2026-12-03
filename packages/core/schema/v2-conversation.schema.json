@@ -1,0 +1,1249 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:timelinekit:schema:v2:conversation:m7",
+  "description": "Negotiated M7 structural shapes; runtime checks context, parents, revision ordering, UTF-8 budgets and atomic checkpoint. Host authorizes and binds viewer/markers.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/snapshot"
+    },
+    {
+      "$ref": "#/$defs/page"
+    },
+    {
+      "$ref": "#/$defs/delta"
+    },
+    {
+      "$ref": "#/$defs/reset"
+    },
+    {
+      "$ref": "#/$defs/markerRequest"
+    },
+    {
+      "$ref": "#/$defs/markerResponse"
+    },
+    {
+      "$ref": "#/$defs/markRead"
+    },
+    {
+      "$ref": "#/$defs/reply"
+    },
+    {
+      "$ref": "#/$defs/replyLookup"
+    },
+    {
+      "$ref": "#/$defs/replyResult"
+    },
+    {
+      "$ref": "#/$defs/reactionCommand"
+    },
+    {
+      "$ref": "#/$defs/reactionLookup"
+    },
+    {
+      "$ref": "#/$defs/markReadLookup"
+    },
+    {
+      "$ref": "#/$defs/operationResult"
+    }
+  ],
+  "$defs": {
+    "token": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8192,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+    },
+    "surface": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "main"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "thread"
+            },
+            "rootId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "audience": {
+              "enum": [
+                "participants",
+                "internal"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "rootId",
+            "audience"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "parent": {
+      "type": "object",
+      "properties": {
+        "entryId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "parentId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            }
+          ]
+        }
+      },
+      "required": [
+        "entryId",
+        "parentId"
+      ],
+      "additionalProperties": false
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "rootId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "replyCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "rootId",
+        "revision",
+        "replyCount"
+      ],
+      "additionalProperties": false
+    },
+    "reactionValue": {
+      "type": "object",
+      "properties": {
+        "emoji": {
+          "enum": [
+            "👍",
+            "❤️",
+            "🎉"
+          ]
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "self": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "emoji",
+        "count",
+        "self"
+      ],
+      "additionalProperties": false
+    },
+    "reaction": {
+      "type": "object",
+      "properties": {
+        "targetId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "values": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/reactionValue"
+          }
+        }
+      },
+      "required": [
+        "targetId",
+        "revision",
+        "values"
+      ],
+      "additionalProperties": false
+    },
+    "read": {
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "marker": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/token"
+            }
+          ]
+        },
+        "unread": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "firstUnreadEntryId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            }
+          ]
+        }
+      },
+      "required": [
+        "revision",
+        "marker",
+        "unread",
+        "firstUnreadEntryId"
+      ],
+      "additionalProperties": false
+    },
+    "change": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "upsert"
+            },
+            "placement": {
+              "enum": [
+                "existing",
+                "new"
+              ]
+            },
+            "entry": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/page/properties/entries/items"
+            },
+            "parentId": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+                }
+              ]
+            },
+            "companion": {
+              "$ref": "urn:timelinekit:schema:v2:edits:m4#/$defs/projection"
+            }
+          },
+          "required": [
+            "type",
+            "placement",
+            "entry",
+            "parentId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "remove"
+            },
+            "entryId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            }
+          },
+          "required": [
+            "type",
+            "entryId"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "snapshot": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "kind": {
+          "const": "conversation_snapshot"
+        },
+        "surface": {
+          "$ref": "#/$defs/surface"
+        },
+        "sync": {
+          "$ref": "urn:timelinekit:schema:v2:sync:m5#/$defs/snapshot"
+        },
+        "parents": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/parent"
+          }
+        },
+        "summaries": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/summary"
+          }
+        },
+        "reactions": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/reaction"
+          }
+        },
+        "read": {
+          "$ref": "#/$defs/read"
+        },
+        "anchorId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            }
+          ]
+        },
+        "threadCapability": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/threadCapability"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "kind",
+        "surface",
+        "sync",
+        "parents",
+        "summaries",
+        "reactions",
+        "read",
+        "anchorId",
+        "threadCapability"
+      ],
+      "additionalProperties": false
+    },
+    "page": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "kind": {
+          "const": "conversation_page"
+        },
+        "surface": {
+          "$ref": "#/$defs/surface"
+        },
+        "page": {
+          "$ref": "urn:timelinekit:schema:v2:sync:m5#/$defs/page"
+        },
+        "parents": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/parent"
+          }
+        },
+        "summaries": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/summary"
+          }
+        },
+        "reactions": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/reaction"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "kind",
+        "surface",
+        "page",
+        "parents",
+        "summaries",
+        "reactions"
+      ],
+      "additionalProperties": false
+    },
+    "delta": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "kind": {
+          "const": "conversation_delta"
+        },
+        "surface": {
+          "$ref": "#/$defs/surface"
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "viewId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "accessVersion": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "base": {
+          "$ref": "#/$defs/token"
+        },
+        "next": {
+          "$ref": "#/$defs/token"
+        },
+        "changes": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/change"
+          }
+        },
+        "summaries": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/summary"
+          }
+        },
+        "reactions": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/reaction"
+          }
+        },
+        "read": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/read"
+            }
+          ]
+        },
+        "threadCapability": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/threadCapability"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "kind",
+        "surface",
+        "scope",
+        "viewId",
+        "accessVersion",
+        "base",
+        "next",
+        "changes",
+        "summaries",
+        "reactions",
+        "read",
+        "threadCapability"
+      ],
+      "additionalProperties": false
+    },
+    "reset": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "kind": {
+          "const": "conversation_reset"
+        },
+        "reason": {
+          "enum": [
+            "gap",
+            "expired",
+            "overflow",
+            "access_changed"
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "kind",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "markerRequest": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "surface": {
+          "$ref": "#/$defs/surface"
+        },
+        "targetId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "surface",
+        "targetId"
+      ],
+      "additionalProperties": false
+    },
+    "markerResponse": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "surface": {
+          "$ref": "#/$defs/surface"
+        },
+        "accessVersion": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "targetId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "marker": {
+          "$ref": "#/$defs/token"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "surface",
+        "accessVersion",
+        "targetId",
+        "marker"
+      ],
+      "additionalProperties": false
+    },
+    "markRead": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "surface": {
+          "$ref": "#/$defs/surface"
+        },
+        "operationId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "marker": {
+          "$ref": "#/$defs/token"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "surface",
+        "operationId",
+        "marker"
+      ],
+      "additionalProperties": false
+    },
+    "reply": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "rootId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "audience": {
+          "enum": [
+            "participants",
+            "internal"
+          ]
+        },
+        "submissionId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "body": {
+          "$ref": "urn:timelinekit:schema:v2:attachments:m3#/$defs/body"
+        },
+        "attachments": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "$ref": "urn:timelinekit:schema:v2:attachments:m3#/$defs/uploadRef"
+          }
+        },
+        "mentions": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "urn:timelinekit:schema:v2:attachments:m3#/$defs/mention"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "rootId",
+        "audience",
+        "submissionId",
+        "body",
+        "attachments",
+        "mentions"
+      ],
+      "additionalProperties": false
+    },
+    "replyLookup": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "rootId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "audience": {
+          "enum": [
+            "participants",
+            "internal"
+          ]
+        },
+        "submissionId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "rootId",
+        "audience",
+        "submissionId"
+      ],
+      "additionalProperties": false
+    },
+    "replyResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "submissionId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "status": {
+              "allOf": [
+                {
+                  "$ref": "urn:timelinekit:schema:submission-status:v1"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "unknown",
+                        "expired",
+                        "rejected"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              ]
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "submissionId",
+            "status"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "submissionId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "status": {
+              "allOf": [
+                {
+                  "$ref": "urn:timelinekit:schema:submission-status:v1"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "committed"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              ]
+            },
+            "scope": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+            },
+            "rootId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "audience": {
+              "enum": [
+                "participants",
+                "internal"
+              ]
+            },
+            "accessVersion": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "submissionId",
+            "status",
+            "scope",
+            "rootId",
+            "audience",
+            "accessVersion"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "reactionCommand": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "surface": {
+          "$ref": "#/$defs/surface"
+        },
+        "operationId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "targetId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "emoji": {
+          "enum": [
+            "👍",
+            "❤️",
+            "🎉"
+          ]
+        },
+        "active": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "surface",
+        "operationId",
+        "targetId",
+        "emoji",
+        "active"
+      ],
+      "additionalProperties": false
+    },
+    "reactionLookup": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "surface": {
+          "$ref": "#/$defs/surface"
+        },
+        "operationId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "targetId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "surface",
+        "operationId",
+        "targetId"
+      ],
+      "additionalProperties": false
+    },
+    "reactionResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "operationId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "scope": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+            },
+            "surface": {
+              "$ref": "#/$defs/surface"
+            },
+            "accessVersion": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "status": {
+              "const": "committed"
+            },
+            "targetId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "aggregate": {
+              "$ref": "#/$defs/reaction"
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "operationId",
+            "scope",
+            "surface",
+            "accessVersion",
+            "status",
+            "targetId",
+            "aggregate"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "operationId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "status": {
+              "enum": [
+                "pending",
+                "unknown",
+                "expired"
+              ]
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "operationId",
+            "status"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "operationId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "status": {
+              "const": "rejected"
+            },
+            "code": {
+              "enum": [
+                "NOT_ALLOWED",
+                "INVALID_OPERATION"
+              ]
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "operationId",
+            "status",
+            "code"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "threadCapability": {
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "reply": {
+          "type": "boolean"
+        },
+        "rootContentState": {
+          "enum": [
+            "visible",
+            "deleted"
+          ]
+        }
+      },
+      "required": [
+        "revision",
+        "reply",
+        "rootContentState"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "rootContentState": {
+                "const": "deleted"
+              }
+            },
+            "required": [
+              "rootContentState"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "reply": {
+                "const": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "markReadLookup": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "surface": {
+          "$ref": "#/$defs/surface"
+        },
+        "operationId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "surface",
+        "operationId"
+      ],
+      "additionalProperties": false
+    },
+    "markReadResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "operationId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "scope": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+            },
+            "surface": {
+              "$ref": "#/$defs/surface"
+            },
+            "accessVersion": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "status": {
+              "const": "committed"
+            },
+            "read": {
+              "$ref": "#/$defs/read"
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "operationId",
+            "scope",
+            "surface",
+            "accessVersion",
+            "status",
+            "read"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "operationId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "status": {
+              "enum": [
+                "pending",
+                "unknown",
+                "expired"
+              ]
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "operationId",
+            "status"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "operationId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "status": {
+              "const": "rejected"
+            },
+            "code": {
+              "enum": [
+                "NOT_ALLOWED",
+                "INVALID_OPERATION"
+              ]
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "operationId",
+            "status",
+            "code"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "operationResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "operationId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "scope": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+            },
+            "surface": {
+              "$ref": "#/$defs/surface"
+            },
+            "accessVersion": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "status": {
+              "const": "committed"
+            },
+            "read": {
+              "$ref": "#/$defs/read"
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "operationId",
+            "scope",
+            "surface",
+            "accessVersion",
+            "status",
+            "read"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "operationId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "scope": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+            },
+            "surface": {
+              "$ref": "#/$defs/surface"
+            },
+            "accessVersion": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "status": {
+              "const": "committed"
+            },
+            "targetId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "aggregate": {
+              "$ref": "#/$defs/reaction"
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "operationId",
+            "scope",
+            "surface",
+            "accessVersion",
+            "status",
+            "targetId",
+            "aggregate"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "operationId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "status": {
+              "enum": [
+                "pending",
+                "unknown",
+                "expired"
+              ]
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "operationId",
+            "status"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "operationId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "status": {
+              "const": "rejected"
+            },
+            "code": {
+              "enum": [
+                "NOT_ALLOWED",
+                "INVALID_OPERATION"
+              ]
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "operationId",
+            "status",
+            "code"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

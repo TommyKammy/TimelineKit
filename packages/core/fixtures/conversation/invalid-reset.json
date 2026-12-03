@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 2,
+  "kind": "conversation_reset",
+  "reason": "access_changed",
+  "entryId": "secret"
+}

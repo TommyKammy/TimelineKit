@@ -19,6 +19,41 @@
       "types": "./dist/controller/index.d.ts",
       "import": "./dist/controller/index.js"
     },
+    "./v2": {
+      "types": "./dist/v2/index.d.ts",
+      "import": "./dist/v2/index.js"
+    },
+    "./v2/rich": {
+      "types": "./dist/v2/rich/index.d.ts",
+      "import": "./dist/v2/rich/index.js"
+    },
+    "./v2/attachments": {
+      "types": "./dist/v2/attachments/index.d.ts",
+      "import": "./dist/v2/attachments/index.js"
+    },
+    "./v2/edits": {
+      "types": "./dist/v2/edits/index.d.ts",
+      "import": "./dist/v2/edits/index.js"
+    },
+    "./v2/sync": {
+      "types": "./dist/v2/sync/index.d.ts",
+      "import": "./dist/v2/sync/index.js"
+    },
+    "./v2/search": {
+      "types": "./dist/v2/search/index.d.ts",
+      "import": "./dist/v2/search/index.js"
+    },
+    "./v2/conversation": {
+      "types": "./dist/v2/conversation/index.d.ts",
+      "import": "./dist/v2/conversation/index.js"
+    },
+    "./schema/v2-conversation.schema.json": "./schema/v2-conversation.schema.json",
+    "./schema/v2-search.schema.json": "./schema/v2-search.schema.json",
+    "./schema/v2-sync.schema.json": "./schema/v2-sync.schema.json",
+    "./schema/v2-edits.schema.json": "./schema/v2-edits.schema.json",
+    "./schema/v2-attachments.schema.json": "./schema/v2-attachments.schema.json",
+    "./schema/v2-rich.schema.json": "./schema/v2-rich.schema.json",
+    "./schema/v2.schema.json": "./schema/v2.schema.json",
     "./schema/entry.schema.json": "./schema/entry.schema.json",
     "./schema/page.schema.json": "./schema/page.schema.json",
     "./schema/submission-status.schema.json": "./schema/submission-status.schema.json",

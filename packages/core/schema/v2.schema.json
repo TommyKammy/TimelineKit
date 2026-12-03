@@ -1,0 +1,488 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:timelinekit:schema:v2:m1",
+  "description": "M1 transport shapes; runtime validation adds UTF-8 byte and matching scope checks. Principal comes from host authentication.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/command"
+    },
+    {
+      "$ref": "#/$defs/lookup"
+    },
+    {
+      "$ref": "#/$defs/result"
+    },
+    {
+      "$ref": "#/$defs/error"
+    },
+    {
+      "$ref": "#/$defs/page"
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+    },
+    "scope": {
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "$ref": "#/$defs/id"
+        },
+        "subject": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "$ref": "#/$defs/id"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "tenantId",
+        "subject"
+      ],
+      "additionalProperties": false
+    },
+    "capabilities": {
+      "type": "object",
+      "properties": {
+        "edit": {
+          "type": "boolean"
+        },
+        "delete": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "edit",
+        "delete"
+      ],
+      "additionalProperties": false
+    },
+    "command": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "scope": {
+              "$ref": "#/$defs/scope"
+            },
+            "operationId": {
+              "$ref": "#/$defs/id"
+            },
+            "targetId": {
+              "$ref": "#/$defs/id"
+            },
+            "expectedWriteRevision": {
+              "$ref": "#/$defs/id"
+            },
+            "kind": {
+              "const": "edit"
+            },
+            "body": {
+              "type": "object",
+              "properties": {
+                "format": {
+                  "const": "plain"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 16384,
+                  "pattern": "\\S"
+                }
+              },
+              "required": [
+                "format",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "scope",
+            "operationId",
+            "targetId",
+            "expectedWriteRevision",
+            "kind",
+            "body"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "scope": {
+              "$ref": "#/$defs/scope"
+            },
+            "operationId": {
+              "$ref": "#/$defs/id"
+            },
+            "targetId": {
+              "$ref": "#/$defs/id"
+            },
+            "expectedWriteRevision": {
+              "$ref": "#/$defs/id"
+            },
+            "kind": {
+              "const": "delete"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000,
+              "pattern": "\\S"
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "scope",
+            "operationId",
+            "targetId",
+            "expectedWriteRevision",
+            "kind"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "lookup": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "operationId": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "operationId"
+      ],
+      "additionalProperties": false
+    },
+    "result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "operationId": {
+              "$ref": "#/$defs/id"
+            },
+            "status": {
+              "const": "committed"
+            },
+            "scope": {
+              "$ref": "#/$defs/scope"
+            },
+            "targetId": {
+              "$ref": "#/$defs/id"
+            },
+            "writeRevision": {
+              "$ref": "#/$defs/id"
+            },
+            "projectionVersion": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "operationId",
+            "status",
+            "scope",
+            "targetId",
+            "writeRevision",
+            "projectionVersion"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "operationId": {
+              "$ref": "#/$defs/id"
+            },
+            "status": {
+              "const": "pending"
+            },
+            "retryAfterMs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 86400000
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "operationId",
+            "status"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "operationId": {
+              "$ref": "#/$defs/id"
+            },
+            "status": {
+              "const": "rejected"
+            },
+            "code": {
+              "enum": [
+                "NOT_ALLOWED",
+                "REVISION_CONFLICT",
+                "INVALID_OPERATION"
+              ]
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "operationId",
+            "status",
+            "code"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "operationId": {
+              "$ref": "#/$defs/id"
+            },
+            "status": {
+              "enum": [
+                "unknown",
+                "expired"
+              ]
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "operationId",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "error": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "code": {
+          "enum": [
+            "UNAUTHENTICATED",
+            "FORBIDDEN",
+            "NOT_FOUND",
+            "IDEMPOTENCY_CONFLICT",
+            "CURSOR_EXPIRED",
+            "INVALID_REQUEST",
+            "UNAVAILABLE"
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "code"
+      ],
+      "additionalProperties": false
+    },
+    "page": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "viewId": {
+          "$ref": "#/$defs/id"
+        },
+        "accessVersion": {
+          "$ref": "#/$defs/id"
+        },
+        "entries": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "properties": {
+              "entry": {
+                "$ref": "urn:timelinekit:schema:entry:v1"
+              },
+              "writeRevision": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/id"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "capabilities": {
+                "$ref": "#/$defs/capabilities"
+              }
+            },
+            "required": [
+              "entry",
+              "writeRevision",
+              "capabilities"
+            ],
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "entry": {
+                      "properties": {
+                        "contentState": {
+                          "const": "visible"
+                        },
+                        "family": {
+                          "const": "comment"
+                        }
+                      },
+                      "required": [
+                        "contentState",
+                        "family"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "entry"
+                  ]
+                },
+                "then": {},
+                "else": {
+                  "properties": {
+                    "writeRevision": {
+                      "type": "null"
+                    },
+                    "capabilities": {
+                      "type": "object",
+                      "properties": {
+                        "edit": {
+                          "const": false
+                        },
+                        "delete": {
+                          "const": false
+                        }
+                      },
+                      "required": [
+                        "edit",
+                        "delete"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              {
+                "if": {
+                  "type": "object",
+                  "properties": {
+                    "writeRevision": {
+                      "type": "null"
+                    }
+                  },
+                  "required": [
+                    "writeRevision"
+                  ]
+                },
+                "then": {
+                  "type": "object",
+                  "properties": {
+                    "capabilities": {
+                      "type": "object",
+                      "properties": {
+                        "edit": {
+                          "const": false
+                        },
+                        "delete": {
+                          "const": false
+                        }
+                      },
+                      "required": [
+                        "edit",
+                        "delete"
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8192
+            }
+          ]
+        },
+        "capabilities": {
+          "$ref": "#/$defs/capabilities"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "viewId",
+        "accessVersion",
+        "entries",
+        "nextCursor",
+        "capabilities"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

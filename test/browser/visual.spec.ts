@@ -1,7 +1,10 @@
 import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
-const SCREENSHOT_DIR = 'test/browser/screenshots';
+const SCREENSHOT_DIR = process.env.TIMELINEKIT_CAPTURE_DIR
+  ? join(process.env.TIMELINEKIT_CAPTURE_DIR, 'browser')
+  : 'test/browser/screenshots';
 
 test.describe('T2 demo and visual evidence', () => {
   test.beforeAll(() => {

@@ -29,13 +29,15 @@
     "test:integration": "playwright test --config playwright.integration.config.ts",
     "typecheck:integration": "tsc -p apps/integration/tsconfig.json",
     "verify:integration": "pnpm typecheck:integration && pnpm test:integration",
-    "verify:t4": "pnpm verify && pnpm verify:consumers && pnpm verify:bundles && pnpm verify:integration"
+    "verify:t4": "pnpm verify && pnpm verify:consumers && pnpm verify:bundles && pnpm verify:integration",
+    "build:optional-browser": "node scripts/optimize-optional-browser.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
     "@types/node": "^26.6.11",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
+    "terser": "5.51.4",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"

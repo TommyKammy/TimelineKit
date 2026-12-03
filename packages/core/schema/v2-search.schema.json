@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:timelinekit:schema:v2:search:m6",
+  "description": "Closed M6 search shapes. Runtime enforces UTF-8 bounds, normalized query, distinct IDs and code-point range ordering. Host authorizes and binds cursor.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/response"
+    }
+  ],
+  "$defs": {
+    "cursor": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        }
+      ]
+    },
+    "range": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "additionalProperties": false
+    },
+    "snippet": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "ranges": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/range"
+          }
+        }
+      },
+      "required": [
+        "text",
+        "ranges"
+      ],
+      "additionalProperties": false
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "entryId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "parentEntryId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "snippet": {
+          "$ref": "#/$defs/snippet"
+        },
+        "projectionVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "entryId",
+        "snippet",
+        "projectionVersion"
+      ],
+      "additionalProperties": false
+    },
+    "request": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "cursor": {
+          "$ref": "#/$defs/cursor"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "query",
+        "cursor"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "status": {
+              "const": "ok"
+            },
+            "scope": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+            },
+            "accessVersion": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "results": {
+              "type": "array",
+              "maxItems": 30,
+              "items": {
+                "$ref": "#/$defs/result"
+              }
+            },
+            "nextCursor": {
+              "$ref": "#/$defs/cursor"
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "status",
+            "scope",
+            "accessVersion",
+            "results",
+            "nextCursor"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "status": {
+              "enum": [
+                "restart",
+                "unavailable"
+              ]
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

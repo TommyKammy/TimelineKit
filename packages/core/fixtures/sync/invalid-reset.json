@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 2,
+  "kind": "reset",
+  "reason": "access_changed",
+  "entryId": "private"
+}

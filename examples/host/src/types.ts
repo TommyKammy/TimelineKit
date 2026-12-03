@@ -24,6 +24,15 @@ import type {
   TimelinePage,
 } from '@timelinekit/core';
 import type { CommentingTimelineProvider } from '@timelinekit/core/controller';
+import type * as V2Validators from '../../../packages/core/src/v2/index.js';
+import type * as RichValidators from '../../../packages/core/src/v2/rich/index.js';
+import type * as Attachments from '../../../packages/core/src/v2/attachments/index.js';
+import type * as Edits from '../../../packages/core/src/v2/edits/index.js';
+import type * as Conversation from '../../../packages/core/src/v2/conversation/index.js';
+import type * as Sync from '../../../packages/core/src/v2/sync/index.js';
+import type * as Search from '../../../packages/core/src/v2/search/index.js';
+import type { PrivateBlobStorage, AttachmentScanner } from './attachment-storage.js';
+import type { startSearchWorker } from './search-worker-client.js';
 
 /** Host-side authenticated viewer. `viewerKey` is the actor identity inside one tenant. */
 export type HostViewer = {
@@ -52,6 +61,8 @@ export type HostScopeAccess = {
    * result the viewer is still allowed to see (acceptance C06).
    */
   viewResults?: boolean;
+  /** Trusted, scope-specific permission to delete another author's comment. */
+  administerComments?: boolean;
 };
 
 /** Explicit grants. There is no implicit or wildcard grant; default is deny. */
@@ -84,7 +95,7 @@ export type ReferenceHostFaults = {
   throwAfterDedupInsert?: boolean;
   throwAfterRedaction?: boolean;
   /** Runs inside the write transaction, after the entry + result rows exist. */
-  beforeCommit?: (operation: 'submit' | 'ingest' | 'redact') => void;
+  beforeCommit?: (operation: 'submit' | 'ingest' | 'redact' | 'v2') => void;
 };
 
 /** Optional host business policy. A returned value is a persisted, terminal rejection. */
@@ -116,6 +127,17 @@ export type ReferenceHostOptions = {
   entryBytesMax?: number;
   maxPageSize?: number;
   plainTextBytesMax?: number;
+  /** Optional validator injection for source-only development and tests. */
+  v2Validators?: Pick<typeof V2Validators, 'validateV2OperationCommand' | 'validateV2OperationLookup'>;
+  richValidators?: Pick<typeof RichValidators, 'validateRichSubmission' | 'richFingerprintInput' | 'validateRichBody'>;
+  attachmentValidators?: Pick<typeof Attachments, 'validateUploadCreate' | 'validateUploadRequest' | 'validateDownloadRequest' | 'validateMentionCandidateRequest' | 'validateAttachmentSubmission' | 'attachmentFingerprintInput'>;
+  conversationValidators?: Pick<typeof Conversation, 'validateReplySubmission' | 'replyFingerprintInput' | 'validateReplyLookup' | 'validateReactionCommand' | 'reactionFingerprintInput' | 'validateReactionLookup' | 'validateReadMarkerRequest' | 'validateMarkReadCommand' | 'validateMarkReadLookup' | 'readFingerprintInput' | 'validateConversationSnapshot' | 'validateConversationPage' | 'validateConversationFrame'>;
+  attachmentStorage?: PrivateBlobStorage;
+  attachmentScanner?: AttachmentScanner;
+  editValidators?: Pick<typeof Edits, 'validateEditCommand' | 'editFingerprintInput'>;
+  syncValidators?: Pick<typeof Sync, 'validateSyncSnapshot' | 'validateSyncPage' | 'validateSyncFrame'>;
+  searchValidators?: Pick<typeof Search, 'validateSearchRequest' | 'validateSearchResponse' | 'normalizeSearchQuery' | 'searchIndexTerms'>;
+  searchWorker?: typeof startSearchWorker;
   evaluateSubmission?: (
     input: SubmissionPolicyInput,
   ) => SubmissionPolicyRejection | null;
@@ -253,6 +275,42 @@ export interface ReferenceTimelineHost {
     input: HostStatusInput,
   ): SubmissionStatus;
 
+  listV2(session: HostSession | string, input: HostListInput): V2Validators.V2Page;
+  commandV2(session: HostSession | string, input: unknown): V2Validators.V2OperationResult;
+  lookupV2(session: HostSession | string, input: unknown): V2Validators.V2OperationResult;
+  richCapabilities(session: HostSession | string, scope: Scope): RichCapabilities;
+  submitRich(session: HostSession | string, input: unknown): RichSubmissionStatus;
+  richSubmissionStatus(session: HostSession | string, input: HostStatusInput): RichSubmissionStatus;
+  createUpload(session: HostSession | string, input: unknown): Attachments.UploadState;
+  uploadBytes(session: HostSession | string, input: unknown, bytes: Uint8Array): Promise<Attachments.UploadState>;
+  uploadState(session: HostSession | string, input: unknown): Attachments.UploadState;
+  cancelUpload(session: HostSession | string, input: unknown): Attachments.UploadState;
+  downloadAttachment(session: HostSession | string, input: unknown): Promise<Uint8Array>;
+  mentionCandidates(session: HostSession | string, input: unknown): Attachments.MentionCandidateResponse;
+  provisionMentionUser(input: {tenantId:string;viewerKey:string;label:string;active:boolean}): void;
+  reserveAttachments(session:HostSession|string,input:unknown): RichSubmissionStatus;
+  commitAttachments(session:HostSession|string,input:unknown): RichSubmissionStatus;
+  reserveReply(session:HostSession|string,input:unknown): Conversation.ReplyResult;
+  commitReply(session:HostSession|string,input:unknown): Conversation.ReplyResult;
+  lookupReply(session:HostSession|string,input:unknown): Conversation.ReplyResult;
+  setReaction(session:HostSession|string,input:unknown): Conversation.ReactionResult;
+  lookupReaction(session:HostSession|string,input:unknown): Conversation.ReactionResult;
+  issueReadMarker(session:HostSession|string,input:unknown): Conversation.ReadMarkerResponse;
+  markRead(session:HostSession|string,input:unknown): Conversation.MarkReadResult;
+  lookupRead(session:HostSession|string,input:unknown): Conversation.MarkReadResult;
+  conversationSnapshot(session:HostSession|string,input:{scope:Scope;surface:Conversation.ConversationSurface;limit:number;anchorId?:string}): Conversation.ConversationSnapshot;
+  conversationPage(session:HostSession|string,input:{scope:Scope;surface:Conversation.ConversationSurface;limit:number;cursor:string}): Conversation.ConversationPage;
+  publishConversation(session:HostSession|string,scope:Scope,surface:Conversation.ConversationSurface,checkpoint:string,publish:(frame:Conversation.ConversationFrame)=>void):Conversation.ConversationFrame|null;
+  attachmentProjection(session:HostSession|string,scope:Scope,entryId:string): Attachments.AttachmentProjection;
+  attachmentCapabilities(session:HostSession|string,scope:Scope): {schemaVersion:2;scope:Scope;accessVersion:string;available:boolean};
+  editProjection(session:HostSession|string,scope:Scope,entryId:string): Edits.EditProjection;
+  reserveEdit(session:HostSession|string,input:unknown): V2Validators.V2OperationResult;
+  commitEdit(session:HostSession|string,input:unknown): V2Validators.V2OperationResult;
+  syncSnapshot(session:HostSession|string,input:HostListInput):Sync.SyncSnapshot;
+  syncPage(session:HostSession|string,input:HostListInput):Sync.SyncPage;
+  publishSync(session:HostSession|string,scope:Scope,checkpoint:string,publish:(frame:Sync.SyncFrame)=>void):Sync.SyncFrame|null;
+  search(session:HostSession|string,input:unknown,signal:AbortSignal,publish:(result:Search.SearchResponse|{schemaVersion:2;status:'timeout'})=>void):Promise<void>;
+
   /** Trusted internal source-event ingestion with durable dedup. */
   ingestSourceEvent(input: HostSourceEventInput): HostIngestResult;
 
@@ -270,6 +328,19 @@ export interface ReferenceTimelineHost {
 
   close(): void;
 }
+
+export type RichCapabilities = {
+  schemaVersion: 2;
+  scope: Scope;
+  accessVersion: string;
+  audiences: Array<{
+    audience: Audience;
+    readable: Array<{codec: 'timelinekit.richtext'; formatVersion: 1}>;
+    writable: Array<{codec: 'timelinekit.richtext'; formatVersion: 1}>;
+  }>;
+};
+
+export type RichSubmissionStatus = {schemaVersion: 2; status: SubmissionStatus};
 
 export type ReferenceHostServerFaults = {
   /** Test-only: drop the HTTP response once, after the commit succeeded. */

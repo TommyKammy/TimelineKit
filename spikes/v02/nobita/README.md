@@ -1,0 +1,20 @@
+# V02-SPIKE-01: Nobita API probe
+
+Run `node spikes/v02/nobita/probe.mjs` from TimelineKit with a sibling `Nobita` checkout or an absolute checkout path in `NOBITA_DIR`, its dependencies, and Playwright Chromium installed. The probe builds from Nobita source into a temporary directory, serves it only on loopback, and removes the temporary output. Checkout HEAD observed: `a493770bad21c2478a94d874bef4ad65d9a7bf45`. Nobita core and element are 0.1.0, MIT. This is a prototype, not an adapter or production security boundary.
+
+Observed 2026-12-02 with Node v26.13.0 and Chromium 159.0.8154.6:
+
+- A fixture with Japanese and English, paragraph newline, bold, italic, HTTPS link and a bulleted block survived `getJSON()` / `createEditor({doc})` exactly; the text and link were rendered. This tests a fixture, not interactive creation of every format or complete accessibility.
+- A capture listener supplied only `text/plain` to `editor.paste` despite hostile HTML and a private clipboard format. The test uses a synthetic clipboard event and a fixed paragraph ID, and proves this narrow case only. Real adapters must handle selection, all blocks, drop, composition and unsupported features; Nobita itself accepts rich clipboard formats.
+- Destroying the first editor and creating a fresh editor in a fresh host resulted in no old data and `undo() === false` on the fresh editor. **The retained old editor reference could still undo and retained old data after destroy**. `destroy()` is not secure erasure or a revocation mechanism; the adapter must hide and discard old references and must not expose stale editor handles. This observation does not prove memory erasure.
+- A fresh source bundle with esbuild minification and default Node gzip measured 124,851 bytes. It is the entire standalone editor entry, not a packed consumer measurement or a delta against fixture C; it is not comparable to the canonical CI size methodology or budget. Existing TimelineKit core/element package manifests do not depend on Nobita, see the separate synthetic packed-consumer experiment below.
+
+Not established: OS Japanese IME (synthetic input is not IME), screen readers, Firefox/WebKit, production paste/drop handling, schema allowlist and safe AST rendering, dangerous URL validation, editor UI feature restriction, unknown format fallback, immutable retry snapshot, end-to-end access changes, a real built/packed TimelineKit adapter consumer, peer dependency strategy, and canonical bundle deltas. These remain M0/M2 decisions and release checks. Do not treat this probe as meeting V02-RICH or the full spike gate.
+
+## Temporary distribution experiment
+
+Run `rtk node spikes/v02/nobita/distribution.mjs`. The script runs `pnpm pack --pack-destination <temporary-directory>` in each Nobita package, then `pnpm install --offline --ignore-scripts` in a temporary consumer. The consumer uses a pnpm override pointing `@nobita/core` to its local tarball: packed element declares `@nobita/core: 0.1.0`, so without the override an unpublished registry version cannot be resolved offline. It imported `createEditor` and instantiated the packed editor in Chromium successfully. The tarballs include existing local dist artifacts; they were not rebuilt from the pinned source for this distribution experiment.
+
+The same script bundles the real local TimelineKit element dist entry as a plain consumer and a synthetic optional consumer that additionally imports packed `@nobita/element`. esbuild minification plus Node gzip yielded 29,012 bytes plain with zero Nobita module inputs, and 153,595 bytes optional with 48 Nobita module inputs (delta 124,583 bytes). This establishes the simulated import boundary only; it is neither a packed TimelineKit adapter nor the canonical CI fixture C measurement.
+
+The browser probe additionally retains a frozen wrapper whose private editor reference is set to null before destruction. After `dispose()`, its `snapshot()` returned null and `undo()` returned false. This is a narrow handle-revocation test, not secure erasure: any separately leaked underlying Nobita editor or earlier snapshot remains accessible. Actual OS IME remains untested.

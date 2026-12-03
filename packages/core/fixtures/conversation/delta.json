@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 2,
+  "kind": "conversation_delta",
+  "surface": {
+    "kind": "main"
+  },
+  "scope": {
+    "tenantId": "tenant_example",
+    "subject": {
+      "type": "incident",
+      "id": "INC-EXAMPLE-001"
+    }
+  },
+  "viewId": "view",
+  "accessVersion": "access1",
+  "base": "c0",
+  "next": "c1",
+  "changes": [],
+  "summaries": [
+    {
+      "rootId": "evt_example_comment_01",
+      "revision": 2,
+      "replyCount": 1
+    }
+  ],
+  "reactions": [],
+  "read": null,
+  "threadCapability": null
+}

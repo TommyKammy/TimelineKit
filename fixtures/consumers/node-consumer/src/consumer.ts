@@ -24,6 +24,10 @@ import type {
   TimelineEntry,
   TimelinePage,
 } from '@timelinekit/core';
+import { validateV2Error } from '@timelinekit/core/v2';
+import type { V2Error } from '@timelinekit/core/v2';
+import { normalizeSearchQuery, matchSearchText } from '@timelinekit/core/v2/search';
+import { validateMarkReadCommand } from '@timelinekit/core/v2/conversation';
 import {
   TERMINAL_SUBMISSION_PHASES,
   createTimelineController,
@@ -105,6 +109,18 @@ const scope: Scope = {
   tenantId: 'tenant_consumer',
   subject: { type: 'incident', id: 'INC-CONSUMER-001' },
 };
+
+const cursorExpired: V2Error = { schemaVersion: 2, code: 'CURSOR_EXPIRED' };
+const validatedV2Error = validateV2Error(cursorExpired);
+assert(validatedV2Error.ok, 'packed v2 cursor-expired error validates');
+assert(validatedV2Error.value.code === 'CURSOR_EXPIRED', 'v2 error code is preserved');
+const searchQuery = normalizeSearchQuery('承認 APPROVAL');
+assert(searchQuery.ok && searchQuery.value.normalized === '承認 approval', 'packed search query normalizes');
+const searchMatch = matchSearchText('承認', '😀承認済');
+assert(searchMatch.ok && searchMatch.value.matched && searchMatch.value.snippet?.ranges[0]?.start === 1, 'packed search highlights code-point offsets');
+
+const conversationCommand = validateMarkReadCommand({ schemaVersion: 2, scope, surface: { kind: 'main' }, operationId: 'operation_consumer', marker: 'marker_consumer' });
+assert(conversationCommand.ok, 'packed conversation read command validates');
 
 const comment: TimelineEntry = {
   schemaVersion: 1,
@@ -240,6 +256,9 @@ console.log(
   JSON.stringify({
     ok: true,
     validated: validatedEntry.ok,
+    validatedV2: validatedV2Error.ok,
+    validatedSearch: searchMatch.ok && searchMatch.value.matched,
+    validatedConversation: conversationCommand.ok,
     displayId: display.id,
     preview: preview.text,
     submitCalls,

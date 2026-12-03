@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 2,
+  "status": "rejected",
+  "operationId": "op1",
+  "code": "REVISION_CONFLICT"
+}

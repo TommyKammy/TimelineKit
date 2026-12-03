@@ -87,6 +87,7 @@ Cumulative production fixture totals (combined gzip of emitted JS/CSS), not inst
 - [Public contracts](docs/contracts.md), [integration guide](docs/integration-guide.md), [reference host](docs/reference-host.md)
 - [Distribution](docs/distribution-guide.md), [compatibility](docs/compatibility.md), [release notes](docs/release-notes-v0.1.md)
 - [Acceptance tracking](docs/acceptance-tracking.md), [implementation progress](docs/progress.md)
+- [v0.2 integration guide](docs/v0.2-integration.md), [milestone acceptance](docs/v0.2-acceptance-tracking.md), [M0 contract review](docs/v0.2-m0-contract-review.md)
 
 ## License
 

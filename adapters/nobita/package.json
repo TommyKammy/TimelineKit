@@ -1,0 +1,49 @@
+{
+  "name": "@timelinekit/nobita-adapter",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Optional Nobita rich composer and safe renderer for TimelineKit",
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json",
+    "./attachments": {
+      "types": "./dist/m3.d.ts",
+      "import": "./dist/m3.js"
+    },
+    "./edits": {
+      "types": "./dist/edits.d.ts",
+      "import": "./dist/edits.js"
+    },
+    "./sync": {
+      "types": "./dist/sync.d.ts",
+      "import": "./dist/sync.js"
+    },
+    "./search": {
+      "types": "./dist/search.d.ts",
+      "import": "./dist/search.js"
+    },
+    "./conversation": {
+      "types": "./dist/conversation.d.ts",
+      "import": "./dist/conversation.js"
+    }
+  },
+  "peerDependencies": {
+    "@nobita/core": "0.1.0",
+    "@nobita/element": "0.1.0",
+    "@timelinekit/core": "0.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "rm -rf dist"
+  }
+}

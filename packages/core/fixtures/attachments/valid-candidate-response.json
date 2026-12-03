@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 2,
+  "scope": {
+    "tenantId": "t",
+    "subject": {
+      "type": "case",
+      "id": "1"
+    }
+  },
+  "audience": "internal",
+  "accessVersion": "access-1",
+  "candidates": [
+    {
+      "userId": "u1",
+      "label": "田中"
+    },
+    {
+      "userId": "u2",
+      "label": "田中"
+    }
+  ]
+}

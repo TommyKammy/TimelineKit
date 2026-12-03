@@ -723,6 +723,9 @@ try {
   const nodeStdout = run(process.execPath, ['dist-node/consumer.js'], { cwd: consumerDir });
   const nodeResult = JSON.parse(nodeStdout.trim());
   assert.equal(nodeResult.ok, true);
+  assert.equal(nodeResult.validatedV2, true, 'packed v2 error must validate');
+  assert.equal(nodeResult.validatedSearch, true, 'packed search query must match');
+  assert.equal(nodeResult.validatedConversation, true, 'packed conversation command must validate');
   assert.equal(nodeResult.submitCalls, 1);
   assert.equal(nodeResult.statusCalls, 1);
   assert.equal(nodeResult.terminal, 'committed');

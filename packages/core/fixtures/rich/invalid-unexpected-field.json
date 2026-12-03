@@ -1,0 +1,56 @@
+{
+  "format": "structured",
+  "codec": "timelinekit.richtext",
+  "formatVersion": 1,
+  "data": {
+    "blocks": [
+      {
+        "type": "paragraph",
+        "children": [
+          {
+            "type": "text",
+            "text": "Hello",
+            "marks": [
+              {
+                "type": "bold"
+              },
+              {
+                "type": "link",
+                "href": "https://example.com/"
+              }
+            ]
+          },
+          {
+            "type": "break"
+          },
+          {
+            "type": "text",
+            "text": "世界",
+            "marks": []
+          }
+        ]
+      },
+      {
+        "type": "bulletList",
+        "items": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "Item",
+                "marks": [
+                  {
+                    "type": "italic"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "plainText": "Hello\n世界\nItem",
+  "unknown": true
+}

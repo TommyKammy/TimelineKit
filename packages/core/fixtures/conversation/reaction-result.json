@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "scope": {
+    "tenantId": "tenant_example",
+    "subject": {
+      "type": "incident",
+      "id": "INC-EXAMPLE-001"
+    }
+  },
+  "surface": {
+    "kind": "main"
+  },
+  "operationId": "op1",
+  "targetId": "evt_example_comment_01",
+  "status": "committed",
+  "aggregate": {
+    "targetId": "evt_example_comment_01",
+    "revision": 1,
+    "values": [
+      {
+        "emoji": "👍",
+        "count": 0,
+        "self": false
+      },
+      {
+        "emoji": "❤️",
+        "count": 0,
+        "self": false
+      },
+      {
+        "emoji": "🎉",
+        "count": 0,
+        "self": false
+      }
+    ]
+  },
+  "accessVersion": "access-1"
+}

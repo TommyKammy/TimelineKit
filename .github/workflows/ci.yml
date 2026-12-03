@@ -60,6 +60,8 @@ jobs:
   browser:
     name: browser and integration
     runs-on: ubuntu-24.04
+    env:
+      TIMELINEKIT_CAPTURE_DIR: ${{ runner.temp }}/timelinekit-captures
     timeout-minutes: 35
     steps:
       - name: Checkout
@@ -99,6 +101,80 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  v02:
+    name: v0.2 adapter and integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      NOBITA_DIR: ${{ github.workspace }}/.ci/nobita
+    steps:
+      - name: Checkout TimelineKit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Checkout pinned Nobita
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: TommyKammy/Nobita
+          ref: 7aca4da51ad578fd1a13db036bd8a58f11aa34f1
+          path: .ci/nobita
+          persist-credentials: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: '10.34.9'
+          run_install: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.13.0'
+      - name: Install both locked workspaces
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm -C "$NOBITA_DIR" install --frozen-lockfile
+      - name: Build core, optional dependencies, and adapter
+        run: |
+          pnpm build
+          pnpm -C "$NOBITA_DIR" --filter @nobita/core build
+          pnpm -C "$NOBITA_DIR" --filter @nobita/element build
+          mkdir -p adapters/nobita/node_modules/@nobita adapters/nobita/node_modules/@timelinekit
+          ln -s "$NOBITA_DIR/packages/core" adapters/nobita/node_modules/@nobita/core
+          ln -s "$NOBITA_DIR/packages/element" adapters/nobita/node_modules/@nobita/element
+          ln -s "$GITHUB_WORKSPACE/packages/core" adapters/nobita/node_modules/@timelinekit/core
+          pnpm exec tsc -p adapters/nobita/tsconfig.json
+      - name: Install Playwright engines
+        run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: Offline packed core and adapter consumers
+        run: |
+          node scripts/verify-consumers.mjs
+          node adapters/nobita/test/packed.mjs
+      - name: Conversation transport and reference HTTP tests
+        run: pnpm exec vitest run test/conversation-http-client.test.ts test/conversation-http-client.integration.test.ts test/host-conversation-isolation-http.test.ts test/sync-http-client.test.ts test/host-m8-scan-revoke.test.ts test/host-m8-rich-mention.test.ts test/host-m8-checkpoint-rollover.test.ts
+      - name: Compound conversation deletion and replay
+        run: node test/m8-delete-replay.mjs
+      - name: Rich and search browser contracts
+        run: |
+          node adapters/nobita/test/http-browser.mjs
+          node adapters/nobita/test/m6-sync-browser.mjs
+          node adapters/nobita/test/m6-transport.mjs
+      - name: Attachment, edit, sync and search HTTP integration
+        run: |
+          for engine in chromium firefox webkit; do
+            for suite in m3-http-browser m4-http-browser m4-rich-http-browser m5-http-browser m6-http-browser m7-http-browser; do
+              TIMELINE_BROWSER="$engine" node "adapters/nobita/test/$suite.mjs"
+            done
+          done
+
+      - name: Keyboard-only integration
+        run: |
+          for engine in chromium firefox webkit; do
+            TIMELINE_BROWSER="$engine" node adapters/nobita/test/m8-editor-tab-browser.mjs
+            TIMELINE_BROWSER="$engine" node test/m8-keyboard-browser.mjs
+          done
+
+      - name: Enforced CSP and Trusted Types browser acceptance
+        run: node adapters/nobita/test/m8-csp-browser.mjs
 
   bundles:
     name: bundle record check

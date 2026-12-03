@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "scope": {
+    "tenantId": "tenant_example",
+    "subject": {
+      "type": "incident",
+      "id": "INC-EXAMPLE-001"
+    }
+  },
+  "operationId": "op1"
+}

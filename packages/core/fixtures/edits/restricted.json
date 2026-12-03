@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 2,
+  "scope": {
+    "tenantId": "t",
+    "subject": {
+      "type": "case",
+      "id": "1"
+    }
+  },
+  "entryId": "e1",
+  "accessVersion": "access-1",
+  "contentState": "deleted",
+  "writeRevision": null,
+  "capabilities": {
+    "edit": false,
+    "delete": false,
+    "editableFormats": [],
+    "requiresDeleteReason": false
+  }
+}
