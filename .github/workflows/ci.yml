@@ -117,7 +117,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: TommyKammy/Nobita
-          ref: 7aca4da51ad578fd1a13db036bd8a58f11aa34f1
+          ref: 82ad8396e298c78b8672a14721df2e9a30cd5b04
           path: .ci/nobita
           persist-credentials: false
       - name: Set up pnpm
