@@ -986,7 +986,9 @@ export function mountConversationView(
         row.readButton.disabled = readBusy || !!readOp;
         row.li.toggleAttribute(
           "data-unread",
-          past || (at >= 0 && (range ? index >= at : index === at)),
+          // Only visible comments count as unread, as in the host's unread count.
+          !row.readButton.hidden &&
+            (past || (at >= 0 && (range ? index >= at : index === at))),
         );
         if (index === at)
           row.li.dataset.edge = range

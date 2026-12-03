@@ -451,8 +451,18 @@ try {
           transport: {
             snapshot: async (surface, anchor) => {
               if (surface.kind === "thread") {
-                const value = make(["r1", "r2", "r3"], threadRead, null, thread);
+                const value = make(["r1", "r2", "r3", "r4"], threadRead, null, thread);
                 value.surface.rootId = "c3";
+                // A deleted reply is never unread, even inside the unread range.
+                const rows = value.sync.page.entries;
+                const { content, ...entry } = rows[2].entry;
+                rows[2] = {
+                  ...rows[2],
+                  writeRevision: null,
+                  capabilities: { edit: false, delete: false },
+                  entry: { ...entry, projectionVersion: 2, contentState: "deleted" },
+                };
+                value.reactions = value.reactions.filter((x) => x.targetId !== "r3");
                 return value;
               }
               return anchor
@@ -484,7 +494,7 @@ try {
         if (threadRead) {
           inner = "details ";
           view.openThread("c3", "participants");
-          await settle(3, inner);
+          await settle(4, inner);
         }
         const marked = [...host.querySelectorAll(inner + "[data-unread]")]
           .map((x) => x.dataset.entryId)
@@ -503,10 +513,10 @@ try {
     throw Error("main guessed rows for an off-page boundary: " + offPage);
   const none = { unread: 0, firstUnreadEntryId: null };
   const threadRange = await unreadRows(none, null, { unread: 2, firstUnreadEntryId: "r2" });
-  if (threadRange !== "r2,r3")
+  if (threadRange !== "r2,r4")
     throw Error("thread unread range is wrong: " + threadRange);
   const threadOff = await unreadRows(none, null, { unread: 9, firstUnreadEntryId: "off" });
-  if (threadOff !== "r1,r2,r3")
+  if (threadOff !== "r1,r2,r4")
     throw Error("off-page thread boundary dropped loaded unread rows: " + threadOff);
   // After a jump the boundary moved past the anchored window; its side is unknown.
   const anchored = await unreadRows(
