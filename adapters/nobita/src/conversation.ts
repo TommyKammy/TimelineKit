@@ -115,7 +115,7 @@ type Labels = Partial<
     | "heart"
     | "celebrate"
     | "unreadFrom"
-    | "unreadAbove"
+    | "firstUnread"
     | "participants"
     | "internal",
     string
@@ -913,13 +913,16 @@ export function mountConversationView(
                 .filter((id) => !threadOrder.includes(id)),
             ]
           : current.entries.map((x) => x.entry.id);
-      // Main pages are newest first; thread pages are oldest first. An unloaded
-      // first-unread entry is older than every row of an unanchored window.
+      // A thread has one read position and lists oldest first, so its unread
+      // rows run from the first unread entry on; an unloaded one is older than
+      // every row of an unanchored window. Main read positions differ per
+      // audience, so only the first unread entry itself is known to be unread.
       const wanted = new Set(order),
         first = currentRead.firstUnreadEntryId,
         at = first ? order.indexOf(first) : -1,
-        newestFirst = surface.kind === "main",
+        range = surface.kind === "thread",
         past =
+          range &&
           !!first &&
           at < 0 &&
           !current.anchorId &&
@@ -983,17 +986,13 @@ export function mountConversationView(
         row.readButton.disabled = readBusy || !!readOp;
         row.li.toggleAttribute(
           "data-unread",
-          past || (at >= 0 && (newestFirst ? index <= at : index >= at)),
+          past || (at >= 0 && (range ? index >= at : index === at)),
         );
-        if (index === at) {
-          row.li.dataset.edge = newestFirst ? "after" : "before";
-          row.li.dataset.edgeLabel = newestFirst
-            ? (labels.unreadAbove ?? "Unread above")
-            : (labels.unreadFrom ?? "Unread from here");
-        } else {
-          delete row.li.dataset.edge;
-          delete row.li.dataset.edgeLabel;
-        }
+        if (index === at)
+          row.li.dataset.edge = range
+            ? (labels.unreadFrom ?? "Unread from here")
+            : (labels.firstUnread ?? "First unread");
+        else delete row.li.dataset.edge;
         if (surface.kind === "main" && item.entry.family === "comment") {
           const replySummary = current.summaries.find((x) => x.rootId === id);
           if (

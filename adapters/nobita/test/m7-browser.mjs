@@ -416,22 +416,23 @@ try {
   await mark.waitFor();
   if (await page.evaluate(() => readCalls !== 1)) throw Error("aborted marker committed");
   await page.evaluate(() => readReviewView.destroy());
-  // Unread rows follow the surface order, not timestamps, and survive an off-page boundary.
-  const unreadRows = (read, jumpRead) =>
+  // Main marks only the first unread entry: its read positions differ per audience.
+  // A thread has one position, so its unread rows run from that entry onward.
+  const unreadRows = (read, jumpRead, threadRead) =>
     page.evaluate(
-      async ({ fixture, read, jumpRead }) => {
-        const make = (ids, read, anchorId) => {
-          const snapshot = structuredClone(fixture);
+      async ({ fixture, thread, read, jumpRead, threadRead }) => {
+        const make = (ids, read, anchorId, source = fixture) => {
+          const snapshot = structuredClone(source);
           const base = snapshot.sync.page.entries[0];
           snapshot.sync.page.entries = ids.map((id) => ({
             ...base,
             entry: { ...base.entry, id },
           }));
-          snapshot.parents = ids.map((entryId) => ({ entryId, parentId: null }));
-          snapshot.summaries = ids.map((rootId) => ({
-            ...snapshot.summaries[0],
-            rootId,
-          }));
+          const parentId = source === thread ? "c3" : null;
+          snapshot.parents = ids.map((entryId) => ({ entryId, parentId }));
+          snapshot.summaries = parentId
+            ? [{ ...snapshot.summaries[0], rootId: "c3", replyCount: 3 }]
+            : ids.map((rootId) => ({ ...snapshot.summaries[0], rootId }));
           snapshot.reactions = ids.map((targetId) => ({
             ...snapshot.reactions[0],
             targetId,
@@ -448,10 +449,16 @@ try {
           newOperationId: () => "unused",
           attachments: () => ({}),
           transport: {
-            snapshot: async (_surface, anchor) =>
-              anchor
+            snapshot: async (surface, anchor) => {
+              if (surface.kind === "thread") {
+                const value = make(["r1", "r2", "r3"], threadRead, null, thread);
+                value.surface.rootId = "c3";
+                return value;
+              }
+              return anchor
                 ? make([anchor, "c0"], jumpRead, anchor)
-                : make(["c3", "c2", "c1"], read, null),
+                : make(["c3", "c2", "c1"], read, null);
+            },
             stream: (_s, _c, { signal, onOpen }) => {
               onOpen?.();
               return new Promise((resolve) =>
@@ -460,8 +467,8 @@ try {
             },
           },
         });
-        const settle = async (n) => {
-          for (let i = 0; host.querySelectorAll("[data-entry-id]").length !== n; i++) {
+        const settle = async (n, inner = "") => {
+          for (let i = 0; host.querySelectorAll(inner + "[data-entry-id]").length !== n; i++) {
             if (i > 300) throw Error("rows did not render: " + host.textContent);
             await new Promise((resolve) => setTimeout(resolve, 10));
           }
@@ -473,21 +480,34 @@ try {
             .click();
           await settle(2);
         }
-        const marked = [...host.querySelectorAll("[data-unread]")]
+        let inner = "";
+        if (threadRead) {
+          inner = "details ";
+          view.openThread("c3", "participants");
+          await settle(3, inner);
+        }
+        const marked = [...host.querySelectorAll(inner + "[data-unread]")]
           .map((x) => x.dataset.entryId)
           .join(",");
         view.destroy();
         host.remove();
         return marked;
       },
-      { fixture, read, jumpRead },
+      { fixture, thread, read, jumpRead, threadRead },
     );
   const sameTime = await unreadRows({ unread: 2, firstUnreadEntryId: "c2" });
-  if (sameTime !== "c3,c2")
-    throw Error("equal timestamps reversed the unread side: " + sameTime);
+  if (sameTime !== "c2")
+    throw Error("main marked rows beyond the first unread entry: " + sameTime);
   const offPage = await unreadRows({ unread: 9, firstUnreadEntryId: "off" });
-  if (offPage !== "c3,c2,c1")
-    throw Error("off-page unread boundary dropped loaded unread rows: " + offPage);
+  if (offPage !== "")
+    throw Error("main guessed rows for an off-page boundary: " + offPage);
+  const none = { unread: 0, firstUnreadEntryId: null };
+  const threadRange = await unreadRows(none, null, { unread: 2, firstUnreadEntryId: "r2" });
+  if (threadRange !== "r2,r3")
+    throw Error("thread unread range is wrong: " + threadRange);
+  const threadOff = await unreadRows(none, null, { unread: 9, firstUnreadEntryId: "off" });
+  if (threadOff !== "r1,r2,r3")
+    throw Error("off-page thread boundary dropped loaded unread rows: " + threadOff);
   // After a jump the boundary moved past the anchored window; its side is unknown.
   const anchored = await unreadRows(
     { unread: 9, firstUnreadEntryId: "off" },

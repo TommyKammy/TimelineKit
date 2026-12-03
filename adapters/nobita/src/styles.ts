@@ -18,8 +18,7 @@ const CSS =
   ".tkc-st,.tkc-t,.tkc-act,.tkc-aud,.tkc .tkc-k{font-size:.8125em;opacity:.8}" +
   ".tkc-list>[data-audience=internal]{background:var(--timeline-internal-background,#88f2)}" +
   ".tkc-list>:not([data-content-state=visible]){border-style:dashed}.tkc-list>[data-unread]{border-left:3px solid var(--a)}" +
-  ".tkc-list>[data-edge]:before{content:attr(data-edge-label);flex:1 0 100%;font-size:.8125em;border-bottom:2px solid}" +
-  ".tkc-list>[data-edge=after]:before{order:9;border-width:2px 0 0}" +
+  ".tkc-list>[data-edge]:before{content:attr(data-edge);flex:1 0 100%;font-size:.8125em;border-bottom:2px solid}" +
   ".tkc-who{font-weight:700}.tkc-aud{border:1px solid;border-radius:9em;padding:0 6px}.tkc-aud[data-a=internal]{color:var(--a);opacity:1}" +
   ".tkc-b[data-plain]{white-space:pre-wrap}.tkc [aria-pressed=true]{border-color:var(--a)}.tkc .tkc-k{flex:auto;text-align:end;border:0}" +
   ".tkc details>div{padding-left:8px;border-left:2px solid var(--b)}" +
