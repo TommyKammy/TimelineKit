@@ -135,17 +135,7 @@ export function applyEditInTransaction(ctx:EditContext,command:EditCommand):V2Op
     catch (error) { if (error instanceof HostError && error.code === 'VIEW_CHANGED') return reject(ctx,command,'INVALID_OPERATION'); throw error; }
   }
   const time=new Date(ctx.now).toISOString();
-  const previous=ctx.db.prepare('SELECT upload_id FROM timeline_attachment_commit WHERE scope_key=? AND entry_id=?').all(ctx.scopeKey,command.targetId) as Array<{upload_id:string}>;
-  const retained=new Set(ids);
-  for (const {upload_id:id} of previous) {
-    if (retained.has(id)) continue;
-    const upload=ctx.db.prepare('SELECT blob_key FROM timeline_upload WHERE upload_id=?').get(id) as {blob_key:string}|undefined;
-    if (!upload) throw new HostError('UNAVAILABLE');
-    ctx.db.prepare('DELETE FROM timeline_attachment_commit WHERE upload_id=? AND scope_key=? AND entry_id=?').run(id,ctx.scopeKey,command.targetId);
-    ctx.db.prepare('INSERT INTO timeline_attachment_detachment VALUES (?, ?, ?, ?, ?)').run(ctx.scopeKey,command.targetId,id,command.operationId,time);
-    ctx.db.prepare("UPDATE timeline_upload SET status='expired',generation=generation+1,updated_at=? WHERE upload_id=?").run(ctx.now,id);
-    ctx.db.prepare('INSERT OR IGNORE INTO timeline_blob_delete_job (upload_id,blob_key,created_at,next_attempt_at) VALUES (?, ?, ?, ?)').run(id,upload.blob_key,ctx.now,ctx.now);
-  }
+  detachAttachmentsInTransaction(ctx.db,ctx.scopeKey,command.targetId,command.operationId,ctx.now,ids);
   const revision=Number(row.write_revision)+1;
   const projection=Number(row.projection_version)+1;
   if (command.action === 'edit') {
@@ -167,6 +157,24 @@ export function applyEditInTransaction(ctx:EditContext,command:EditCommand):V2Op
   ctx.db.prepare('INSERT INTO timeline_operation_outbox (tenant_id,scope_key,target_entry_id,operation_type,revision,created_at) VALUES (?, ?, ?, ?, ?, ?)').run(ctx.tenantId,ctx.scopeKey,command.targetId,command.action,revision,time);
   release(ctx,command.operationId);
   return {schemaVersion:2,status:'committed',scope:command.scope,operationId:command.operationId,targetId:command.targetId,writeRevision:String(revision),projectionVersion:projection};
+}
+
+/** Unlink removed attachments and queue blob cleanup in the same transaction. */
+export function detachAttachmentsInTransaction(
+  db:DatabaseSync,scopeKey:string,entryId:string,operationId:string,now:number,retainedIds:readonly string[]=[],
+):void {
+  const previous=db.prepare(`SELECT c.upload_id,u.blob_key FROM timeline_attachment_commit c
+    LEFT JOIN timeline_upload u ON u.upload_id=c.upload_id WHERE c.scope_key=? AND c.entry_id=?`)
+    .all(scopeKey,entryId) as Array<{upload_id:string;blob_key:string|null}>;
+  const time=new Date(now).toISOString();
+  for (const {upload_id:id,blob_key:key} of previous) {
+    if (retainedIds.includes(id)) continue;
+    if (key === null) throw new HostError('UNAVAILABLE');
+    db.prepare('DELETE FROM timeline_attachment_commit WHERE upload_id=? AND scope_key=? AND entry_id=?').run(id,scopeKey,entryId);
+    db.prepare('INSERT INTO timeline_attachment_detachment VALUES (?, ?, ?, ?, ?)').run(scopeKey,entryId,id,operationId,time);
+    db.prepare("UPDATE timeline_upload SET status='expired',generation=generation+1,updated_at=? WHERE upload_id=?").run(now,id);
+    db.prepare('INSERT OR IGNORE INTO timeline_blob_delete_job (upload_id,blob_key,created_at,next_attempt_at) VALUES (?, ?, ?, ?)').run(id,key,now,now);
+  }
 }
 
 /** Expire a bounded batch, terminalizing each operation before releasing holds. */

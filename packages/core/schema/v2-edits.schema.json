@@ -331,6 +331,11 @@
             "entryId": {
               "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
             },
+            "projectionVersion": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
             "contentState": {
               "const": "visible"
             },
@@ -411,6 +416,11 @@
             },
             "entryId": {
               "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "projectionVersion": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
             },
             "contentState": {
               "enum": [

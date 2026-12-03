@@ -352,9 +352,75 @@ try {
   )
     throw Error("detached disclosure toggle opened a new thread");
   await page.evaluate(() => identityView.destroy());
+  await page.evaluate((snapshot) => {
+    const { scope, accessVersion } = snapshot.sync.page;
+    const comment = snapshot.sync.page.entries[0].entry;
+    snapshot.sync.page.entries.push({
+      entry: {
+        ...comment,
+        id: "activity",
+        family: "activity",
+        eventType: "approval.decided",
+        content: { kind: "activity" },
+      },
+      writeRevision: null,
+      capabilities: { edit: false, delete: false },
+    });
+    snapshot.parents.push({ entryId: "activity", parentId: null });
+    globalThis.markerCalls = 0;
+    globalThis.readCalls = 0;
+    globalThis.readReviewView = api.mountConversationView(document.querySelector("#app"), {
+      scope,
+      accessVersion,
+      newOperationId: () => "read-after-reset",
+      attachments: () => ({}),
+      transport: {
+        snapshot: async () => snapshot,
+        stream: (_surface, _checkpoint, { signal, onOpen, onFrame }) => {
+          globalThis.resetReadView = () => onFrame({
+            schemaVersion: 2, kind: "conversation_reset", reason: "gap",
+          });
+          onOpen?.();
+          return new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
+        },
+        marker: (request, signal) => {
+          const response = { ...request, accessVersion, marker: "read-marker" };
+          if (++markerCalls > 1) return Promise.resolve(response);
+          globalThis.abortedReadMarker = signal;
+          return new Promise(resolve => { globalThis.finishReadMarker = () => resolve(response); });
+        },
+        markRead: async (command) => {
+          readCalls++;
+          return { schemaVersion: 2, status: "committed", scope, accessVersion,
+            surface: snapshot.surface, operationId: command.operationId,
+            read: { revision: 2, marker: "read-marker", unread: 0, firstUnreadEntryId: null } };
+        },
+      },
+    });
+  }, fixture);
+  const mark = page.getByRole("button", { name: "Mark through here" });
+  const activity = page.locator('[data-entry-id="activity"]');
+  await activity.waitFor();
+  if (await activity.getByRole("button", { name: "Mark through here" }).count())
+    throw Error("activity exposed a read marker control");
+  await activity.locator("button").evaluateAll(buttons => buttons.forEach(button => button.click()));
+  if (await page.evaluate(() => markerCalls !== 0)) throw Error("activity issued a read marker");
+  await mark.click();
+  await page.waitForFunction(() => markerCalls === 1);
+  await page.evaluate(() => resetReadView());
+  await page.waitForFunction(() => abortedReadMarker.aborted && !document.querySelector("[data-entry-id]"));
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await mark.click({ timeout: 4000 });
+  await page.waitForFunction(() => readCalls === 1);
+  await page.evaluate(() => finishReadMarker());
+  await mark.waitFor();
+  if (await page.evaluate(() => readCalls !== 1)) throw Error("aborted marker committed");
+  await page.evaluate(() => readReviewView.destroy());
   console.log(
     JSON.stringify({
       explicitRead: true,
+      activityHasNoReadMarker: true,
+      readAvailableAfterReset: true,
       reactionRecoverySameId: true,
       reactionDesiredState: true,
       distinctOperationIds: true,

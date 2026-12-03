@@ -66,6 +66,8 @@ export type EditProjection = Readonly<
     scope: ReadonlyScope;
     accessVersion: string;
     entryId: string;
+    /** Monotonic display revision, when provided by the host. */
+    projectionVersion?: number;
   } & (
     | {
         contentState: 'visible';
@@ -335,11 +337,16 @@ export function validateEditProjection(
         visible
           ? [...base, 'audience', 'editedAt', 'body', 'attachments', 'mentions']
           : base,
+        ['projectionVersion'],
       ) ||
       v.schemaVersion !== 2 ||
       !scope(v.scope) ||
       !id(v.accessVersion) ||
       !id(v.entryId) ||
+      (Object.hasOwn(v, 'projectionVersion') &&
+        (typeof v.projectionVersion !== 'number' ||
+          !Number.isSafeInteger(v.projectionVersion) ||
+          v.projectionVersion < 1)) ||
       !fields(v.capabilities, [
         'edit',
         'delete',

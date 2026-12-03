@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+import { describe, expect, it, vi } from 'vitest';
 import * as attachmentValidators from '../packages/core/src/v2/attachments/index.js';
 import { createServer } from '../examples/host/src/index.js';
-import { cookieHeader, createHost, databasePath, makeTempDir, openSession, removeTempDir, scopeA, viewerB } from './fixtures/host-test-helpers.js';
+import { adminAccess, cookieHeader, createHost, databasePath, makeTempDir, openSession, removeTempDir, scopeA, viewerB } from './fixtures/host-test-helpers.js';
 
 describe('M3 HTTP attachment flow', () => {
   it('reports invalid file bytes, rejected scans, cancellation and expiry', async () => {
@@ -62,7 +63,9 @@ describe('M3 HTTP attachment flow', () => {
       async read(key:string){const value=blobs.get(key); if(!value) throw new Error('missing'); return value;},
       async delete(key:string){blobs.delete(key);},
     };
-    const host=createHost({databasePath:databasePath(dir),attachmentStorage:storage,attachmentScanner:{async scan(){return 'clean';}},attachmentValidators});
+    const options={databasePath:databasePath(dir),attachmentStorage:storage,attachmentScanner:{async scan(){return 'clean' as const;}},attachmentValidators};
+    const host=createHost(options);
+    let restarted:ReturnType<typeof createHost>|undefined;
     const alice=openSession(host);
     openSession(host,viewerB);
     host.provisionMentionUser({tenantId:'tenant_a',viewerKey:'viewer_b',label:'Bob',active:true});
@@ -94,6 +97,25 @@ describe('M3 HTTP attachment flow', () => {
       expect(await downloaded.text()).toBe('file');
       host.updateAccess(alice,{scopes:[{subject:scopeA.subject,read:['internal'],comment:['internal'],viewResults:true}]});
       expect((await fetch(`${server.url}/api/v2/timeline/attachments/${created.uploadId}?${scopeQuery}&entryId=${entryId}`,{headers:{cookie:headers.cookie}})).status).toBe(403);
-    } finally { await server.close(); host.close(); removeTempDir(dir); }
+      host.updateAccess(alice,adminAccess(scopeA.subject));
+      const deletion={schemaVersion:2,scope:scopeA,operationId:'delete-with-attachment',targetId:entryId,expectedWriteRevision:'1',kind:'delete'};
+      const remove=()=>fetch(`${server.url}/api/v2/timeline/operations`,{method:'POST',headers,body:JSON.stringify(deletion)});
+      const receipt=await (await remove()).json();
+      expect(receipt).toMatchObject({status:'committed'});
+      expect(await (await remove()).json()).toEqual(receipt);
+      expect((await fetch(`${server.url}/api/v2/timeline/attachments/${created.uploadId}?${scopeQuery}&entryId=${entryId}`,{headers:{cookie:headers.cookie}})).status).toBe(403);
+      const db=new DatabaseSync(databasePath(dir));
+      try {
+        expect(db.prepare('SELECT upload_id FROM timeline_attachment_commit').all()).toEqual([]);
+        expect(db.prepare('SELECT entry_id,upload_id,operation_id FROM timeline_attachment_detachment').all()).toEqual([
+          {entry_id:entryId,upload_id:created.uploadId,operation_id:deletion.operationId},
+        ]);
+        expect(db.prepare('SELECT upload_id FROM timeline_blob_delete_job').all()).toEqual([{upload_id:created.uploadId}]);
+      } finally {db.close();}
+      expect(blobs.size).toBe(1);
+      host.close();
+      restarted=createHost(options);
+      await vi.waitFor(()=>expect(blobs.size).toBe(0));
+    } finally { await server.close(); host.close(); restarted?.close(); removeTempDir(dir); }
   });
 });

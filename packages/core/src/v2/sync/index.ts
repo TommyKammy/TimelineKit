@@ -198,6 +198,7 @@ function companionFor(
     !sameScope(item.scope, scope) ||
     item.accessVersion !== accessVersion ||
     item.writeRevision !== entry.writeRevision ||
+    (item.projectionVersion !== undefined && item.projectionVersion !== row.projectionVersion) ||
     item.audience !== row.audience
   )
     throw invalid;

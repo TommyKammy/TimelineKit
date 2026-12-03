@@ -37,7 +37,7 @@ import { createAttachmentStorage, AttachmentUnavailableError, AttachmentQuotaErr
 // @ts-ignore Node type stripping requires an explicit .ts specifier.
 import { provisionMentionUser as provisionMentionUserRecord, searchMentionCandidates, validateMentionTargets, enqueueMentionNotifications } from './mention-directory.ts';
 // @ts-ignore Node type stripping requires an explicit .ts specifier.
-import { reserveEditInTransaction, applyEditInTransaction, expireEditReservationsInTransaction } from './edit-storage.ts';
+import { reserveEditInTransaction, applyEditInTransaction, detachAttachmentsInTransaction, expireEditReservationsInTransaction } from './edit-storage.ts';
 // @ts-ignore Node type stripping requires an explicit .ts specifier.
 import { createSyncCheckpointInTransaction, syncCheckpointContextInTransaction, readSyncFrameInTransaction, pruneSyncInTransaction } from './sync-journal.ts';
 // @ts-ignore Node type stripping requires an explicit .ts specifier.
@@ -2517,7 +2517,7 @@ export function createReferenceTimelineHost(
       const ctx=v2Context(session,scope);
       const row=v2Target(ctx.key,entryId,ctx.clause);
       if (!row || row.family !== 'comment') throw new HostError('ACCESS_DENIED');
-      const base={schemaVersion:2 as const,scope,accessVersion:ctx.accessVersion,entryId};
+      const base={schemaVersion:2 as const,scope,accessVersion:ctx.accessVersion,entryId,projectionVersion:Number(row.projection_version)};
       if (row.content_state !== 'visible') {
         return {...base,contentState:row.content_state as 'deleted'|'redacted',writeRevision:null,capabilities:{edit:false,delete:false,requiresDeleteReason:false,editableFormats:[]}};
       }
@@ -2888,10 +2888,13 @@ export function createReferenceTimelineHost(
       }
       const revision = Number(target.write_revision) + 1;
       const projection = Number(target.projection_version) + 1;
-      const now = isoFromMs(nowMs());
+      const at = nowMs();
+      const now = isoFromMs(at);
       if (command.kind === 'edit') {
         db.prepare('UPDATE timeline_entry SET content_json=?, projection_version=?, updated_at=? WHERE scope_key=? AND entry_id=?').run(JSON.stringify({kind:'comment',body:{format:'plain',text:normalized}}),projection,now,ctx.key,command.targetId);
       } else {
+        detachAttachmentsInTransaction(db, ctx.key, command.targetId, command.operationId, at);
+        db.prepare('DELETE FROM timeline_attachment_projection WHERE scope_key=? AND entry_id=?').run(ctx.key,command.targetId);
         db.prepare(`UPDATE timeline_entry SET content_state='deleted', content_json=NULL, summary='この活動は削除されました。', actor_json='{"kind":"system","label":"非公開"}', initiated_by_json=NULL, source_json='{"name":"redacted"}', occurred_at=NULL, projection_version=?, updated_at=? WHERE scope_key=? AND entry_id=?`).run(projection,now,ctx.key,command.targetId);
       }
       readEntryRow(db.prepare('SELECT * FROM timeline_entry WHERE scope_key=? AND entry_id=?').get(ctx.key,command.targetId) as Record<string, unknown>, command.scope, entryBytesMax);

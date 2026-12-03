@@ -35,6 +35,15 @@ describe('M4 edit command and projection', () => {
       ).ok,
     ).toBe(true);
   });
+  it('checks an optional projection version on visible and restricted readbacks', () => {
+    for (const value of [visible, restricted]) {
+      for (const [projectionVersion, valid] of [[3, true], [0, false], [1.5, false], ["2", false]] as const) {
+        const projection = { ...value, projectionVersion };
+        expect(schema(projection)).toBe(valid);
+        expect(validateEditProjection(projection).ok).toBe(valid);
+      }
+    }
+  });
   it('rejects extra principal, unsupported formats, forged fallback and restricted content', () => {
     const bad = read('invalid-extra');
     expect(schema(bad)).toBe(false);

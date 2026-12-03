@@ -350,6 +350,7 @@ export function mountConversationView(
       replyEditor = null;
       clearRows();
       reactionOverrides.clear();
+      readBusy = false;
       readOverride = null;
       readOp = null;
       state = null;
@@ -639,7 +640,9 @@ export function mountConversationView(
       }
     };
     const mark = async (targetId: string) => {
-      if (!active || readBusy || readOp) return;
+      if (!active || readBusy || readOp ||
+          rows.get(targetId)?.readButton.hidden !== false)
+        return;
       readBusy = true;
       render();
       const c = ctrl();
@@ -660,11 +663,7 @@ export function mountConversationView(
           throw Object.assign(Error("Invalid marker"), {
             code: "VIEW_CHANGED",
           });
-        if (
-          !rows.has(targetId) ||
-          rows.get(targetId)?.li.dataset.contentState !== "visible"
-        )
-          return;
+        if (rows.get(targetId)?.readButton.hidden !== false) return;
         const command = validateMarkReadCommand({
           schemaVersion: 2,
           scope: options.scope,
@@ -945,7 +944,8 @@ export function mountConversationView(
           buildReaction(row, id);
           row.aggregate = aggregate;
         }
-        row.readButton.hidden = item.entry.contentState !== "visible";
+        row.readButton.hidden =
+          item.entry.family !== "comment" || item.entry.contentState !== "visible";
         row.readButton.disabled = readBusy || !!readOp;
         if (surface.kind === "main" && item.entry.family === "comment") {
           const replySummary = current.summaries.find((x) => x.rootId === id);

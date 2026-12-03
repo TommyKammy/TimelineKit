@@ -109,6 +109,7 @@ export function mountEditView(
     selected: EditAttachment[] = [],
     conflictCurrent: EditProjection | null = null,
     committedRevision: string | null = null,
+    committedProjectionVersion = 0,
     committedDelete = false;
   const tasks = new Set<AbortController>(),
     labels = options.labels ?? {};
@@ -192,6 +193,7 @@ export function mountEditView(
     pending = null;
     request = null;
     committedRevision = null;
+    committedProjectionVersion = 0;
     selected = [];
     conflictCurrent = null;
     options.transport.clear?.();
@@ -415,10 +417,13 @@ export function mountEditView(
   const verifyProjection = async () => {
     const next = await refresh();
     if (!alive) return;
+    const version = next?.projectionVersion;
+    const newer = version !== undefined && version > committedProjectionVersion;
     if (
       !next ||
+      (version !== undefined && version < committedProjectionVersion) ||
       (next.contentState === "visible" &&
-        (committedDelete || next.writeRevision !== committedRevision))
+        (committedDelete || (!newer && next.writeRevision !== committedRevision)))
     ) {
       state = "verifying";
       status.textContent =
@@ -429,7 +434,9 @@ export function mountEditView(
       document.activeElement !== null && root.contains(document.activeElement);
     current = next;
     committedRevision = null;
+    committedProjectionVersion = 0;
     state = "idle";
+    status.textContent = labels.committed ?? "Saved";
     render();
     if (current.contentState !== "visible") {
       if (options.onRemoved) options.onRemoved();
@@ -478,8 +485,10 @@ export function mountEditView(
         state = result.value.status;
         if (result.value.status === "rejected")
           rejectionCode = result.value.code;
-        if (result.value.status === "committed")
+        if (result.value.status === "committed") {
           committedRevision = result.value.writeRevision;
+          committedProjectionVersion = result.value.projectionVersion;
+        }
       }
     } catch (e) {
       if (!alive) return;

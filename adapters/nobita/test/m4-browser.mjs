@@ -444,7 +444,7 @@ try {
   await page.evaluate(() => {
     handle.destroy();
     const scope = base.scope;
-    globalThis.projectionReady = false;
+    globalThis.readbackVersion = 1;
     globalThis.verifyCalls = 0;
     const transport = {
       submit: async (cmd) => ({
@@ -461,10 +461,11 @@ try {
       },
       projection: async () => {
         verifyCalls++;
-        return projectionReady
+        return readbackVersion > 1
           ? {
               ...base,
-              writeRevision: "r2",
+              writeRevision: "peer-revision",
+              projectionVersion: readbackVersion,
               body: {
                 ...base.body,
                 data: {
@@ -479,7 +480,7 @@ try {
               },
               mentions: [],
             }
-          : base;
+          : { ...base, projectionVersion: 1 };
       },
     };
     const attachments = {
@@ -511,17 +512,26 @@ try {
     throw Error("old content reappeared during verification");
   if (await page.getByRole("button", { name: "Retry", exact: true }).count())
     throw Error("committed edit offered resubmit");
-  await page.evaluate(() => (projectionReady = true));
+  await page.evaluate(() => (readbackVersion = 2));
+  const verifyButton = page.getByRole("button", { name: "Verify saved result", exact: true });
+  await verifyButton.click();
+  await verifyButton.waitFor();
+  if (await page.getByText("verified", { exact: true }).count())
+    throw Error("equal projection version accepted a mismatched write revision");
+  await page.evaluate(() => (readbackVersion = 3));
   await page
     .getByRole("button", { name: "Verify saved result", exact: true })
     .click();
   await page.getByText("verified", { exact: true }).waitFor();
-  if ((await page.evaluate(() => verifyCalls)) !== 2)
+  await page.getByRole("button", { name: "Edit", exact: true }).waitFor();
+  if (await page.getByText("Saved, but current content could not be verified.", { exact: true }).count())
+    throw Error("verification warning remained after successful readback");
+  if ((await page.evaluate(() => verifyCalls)) !== 3)
     throw Error("verification not read-only");
   console.log(
     JSON.stringify({
       committedStaleReadbackBlocked: true,
-      verifiedMatchingRevision: true,
+      verifiedNewerProjection: true,
     }),
   );
 } finally {
