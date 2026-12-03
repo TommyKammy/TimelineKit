@@ -25,21 +25,66 @@ const CSS =
   ".tkc-c>div>:first-child{--nb-min-height:0;--nb-page-padding-y:8px;--nb-page-padding-x:8px;--nb-page-padding-bottom:0;--nb-tail-min-height:3em;border:1px solid var(--b)}" +
   ".tkc .tkc-r button{width:100%;text-align:start;padding:8px}";
 
-const sheets = new WeakMap<Document, CSSStyleSheet>();
+const sheets = new WeakMap<Document, Map<string, CSSStyleSheet>>();
+const owners = new WeakMap<object, Map<CSSStyleSheet, number>>();
+
+/** One constructed sheet per document and rule text. Throws where constructable stylesheets are missing. */
+const sheetFor = (doc: Document, css: string) => {
+  let byText = sheets.get(doc);
+  if (!byText) sheets.set(doc, (byText = new Map()));
+  let sheet = byText.get(css);
+  if (!sheet) {
+    sheet = new (doc.defaultView ?? globalThis).CSSStyleSheet();
+    sheet.replaceSync(css);
+    byText.set(css, sheet);
+  }
+  return sheet;
+};
 
 /** Adopt the shared sheet once per document; failures leave the views unstyled but usable. */
 export function adoptStyles(node: HTMLElement): void {
   try {
-    const doc = node.ownerDocument;
-    let sheet = sheets.get(doc);
-    if (!sheet) {
-      sheet = new (doc.defaultView ?? globalThis).CSSStyleSheet();
-      sheet.replaceSync(CSS);
-      sheets.set(doc, sheet);
-    }
+    const doc = node.ownerDocument,
+      sheet = sheetFor(doc, CSS);
     if (!doc.adoptedStyleSheets.includes(sheet))
       doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
   } catch {}
+}
+
+/**
+ * Adopt `css` into the document or shadow root that holds `node` (the
+ * document when `node` is detached), without a `<style>` element, so strict
+ * `style-src` policies need no `'unsafe-inline'` for it. Sheets already
+ * adopted there are kept. Owners are counted per root; the returned release
+ * is idempotent and removes only this sheet, after its last owner releases.
+ */
+export function adoptRootStyles(node: Node, css: string): () => void {
+  try {
+    const doc = node.ownerDocument ?? (node as Document),
+      found = node.getRootNode() as Document | ShadowRoot,
+      root = "adoptedStyleSheets" in found ? found : doc,
+      sheet = sheetFor(doc, css);
+    let counts = owners.get(root);
+    if (!counts) owners.set(root, (counts = new Map()));
+    counts.set(sheet, (counts.get(sheet) ?? 0) + 1);
+    if (!root.adoptedStyleSheets.includes(sheet))
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+    let live = true;
+    return () => {
+      if (!live) return;
+      live = false;
+      const left = counts.get(sheet)! - 1;
+      if (left) return void counts.set(sheet, left);
+      counts.delete(sheet);
+      try {
+        root.adoptedStyleSheets = root.adoptedStyleSheets.filter(
+          (x) => x !== sheet,
+        );
+      } catch {}
+    };
+  } catch {
+    return () => {};
+  }
 }
 
 /** Create a formatter for exact recorded times; the zone name keeps the value unambiguous. */
