@@ -22,7 +22,7 @@ const CSS =
   ".tkc-who{font-weight:700}.tkc-aud{border:1px solid;border-radius:9em;padding:0 6px}.tkc-aud[data-a=internal]{color:var(--a);opacity:1}" +
   ".tkc-b[data-plain]{white-space:pre-wrap}.tkc [aria-pressed=true]{border-color:var(--a)}.tkc .tkc-k{flex:auto;text-align:end;border:0}" +
   ".tkc details>div{padding-left:8px;border-left:2px solid var(--b)}" +
-  ".tkc-c>div>:first-child{--nb-min-height:6em;--nb-page-padding-y:8px;--nb-page-padding-x:8px;border:1px solid var(--b)}" +
+  ".tkc-c>div>:first-child{--nb-min-height:0;--nb-page-padding-y:8px;--nb-page-padding-x:8px;--nb-page-padding-bottom:0;--nb-tail-min-height:3em;border:1px solid var(--b)}" +
   ".tkc .tkc-r button{width:100%;text-align:start;padding:8px}";
 
 const sheets = new WeakMap<Document, CSSStyleSheet>();

@@ -16,7 +16,7 @@ const run=(cmd,args,cwd)=>execFileSync(cmd,args,{cwd,encoding:'utf8',stdio:['ign
 let browser, browserServer;
 try {
  const sha=run('git',['rev-parse','HEAD'],nobita);
- if(sha!=='7aca4da51ad578fd1a13db036bd8a58f11aa34f1') throw Error('Unexpected Nobita checkout');
+ if(sha!=='82ad8396e298c78b8672a14721df2e9a30cd5b04') throw Error('Unexpected Nobita checkout');
  if(run('git',['status','--porcelain','--untracked-files=all','--','packages/core','packages/element'],nobita)) throw Error('Nobita core/element source must be clean');
  for(const p of ['core','element']) run('pnpm',['--filter',`@nobita/${p}`,'build'],nobita);
  const nc=run('pnpm',['pack','--pack-destination',temp],nobita+'/packages/core');

@@ -1,6 +1,6 @@
 # Optional Nobita adapter
 
-Install matching @timelinekit/core, @nobita/core@0.1.0, @nobita/element@0.1.0, and this package explicitly. Nobita is pinned for this integration to source commit 7aca4da51ad578fd1a13db036bd8a58f11aa34f1. For unpublished local packages, build and pack both Nobita packages from that checkout, then install those tarballs with the adapter and core tarballs. pnpm consumers need an override for @nobita/core pointing at its tarball because the element tarball declares version 0.1.0. Plain TimelineKit does not depend on Nobita.
+Install matching @timelinekit/core, @nobita/core@0.1.0, @nobita/element@0.1.0, and this package explicitly. Nobita is pinned for this integration to source commit 82ad8396e298c78b8672a14721df2e9a30cd5b04. For unpublished local packages, build and pack both Nobita packages from that checkout, then install those tarballs with the adapter and core tarballs. pnpm consumers need an override for @nobita/core pointing at its tarball because the element tarball declares version 0.1.0. Plain TimelineKit does not depend on Nobita.
 
 Mount into a host-owned composer slot with mountNobitaComposer(element, {onSend}). Negotiate readable/writable codecs per audience before offering rich composition. Connect onSend to a createRichSubmissionCoordinator instance whose transport binds the authenticated scope. The coordinator fixes the submission ID, audience, and immutable body across unknown/pending retries and lookups. An expired result requires manual reconciliation; it cannot be reset to start another submission. The host shows result and retry controls.
 
@@ -57,7 +57,7 @@ For live integration, pass `onContentChange: change => search.invalidate(change)
 
 ## Shared layout and display options
 
-The sync, search and conversation views adopt one shared constructed stylesheet into their document; no `<style>` element, style attribute or Trusted Types sink is used. The views inherit the host's text colour and font and read the public `--timeline-*` variables first, so the embedding page's theme stays in effect. Long URLs, file names and Japanese text wrap within the view, and controls wrap at narrow widths and high zoom. The reply editor's page padding is reduced; the pinned Nobita editor keeps a fixed blank area below the text.
+The sync, search and conversation views adopt one shared constructed stylesheet into their document; no `<style>` element, style attribute or Trusted Types sink is used. The views inherit the host's text colour and font and read the public `--timeline-*` variables first, so the embedding page's theme stays in effect. Long URLs, file names and Japanese text wrap within the view, and controls wrap at narrow widths and high zoom. The reply editor uses 8 px page padding, no bottom padding and a 3em end-click area, so a one-line reply leaves no blank area below the text and a click anywhere below it places the caret at the end.
 
 `mountConversationView` accepts optional `locale` and `timeZone` for recorded times. Times show the date, seconds and zone name and keep the ISO value in `<time datetime>`; omitting both uses the browser locale and zone. Each row header shows the actor, time and an audience label (`labels.participants`, `labels.internal`). A visible comment no longer repeats its summary line; activity, change and restricted rows keep it.
 
