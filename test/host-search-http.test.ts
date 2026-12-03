@@ -49,6 +49,52 @@ describe('M6 search HTTP',()=>{
       expect(restricted.results).toEqual([]);
     } finally {await server.close();host.close();removeTempDir(dir);}
   });
+  it('opens activity and change search hits at authorized main-timeline anchors', async()=>{
+    const dir=makeTempDir();
+    const path=databasePath(dir);
+    const host=createHost({databasePath:path,searchValidators,searchWorker:sourceWorker});
+    const reader=openSession(host,{...viewerB,viewerKey:'anchor-reader'},{scopes:[{subject:scopeA.subject,read:['participants'],viewResults:true}]});
+    const server=await createServer({host,port:0});
+    const cookie=cookieHeader(reader);
+    try {
+      const event={scope:scopeA,sourceName:'trusted-source',audience:'participants' as const,
+        actor:{kind:'service' as const,label:'Automation'},summary:'approval test'};
+      const activity=host.ingestSourceEvent({...event,sourceEventId:'activity',family:'activity',
+        eventType:'approval.decided',content:{kind:'activity'}});
+      const change=host.ingestSourceEvent({...event,sourceEventId:'change',family:'change',
+        eventType:'record.fieldsChanged',content:{kind:'change',changes:[
+          {fieldId:'status',label:'Status',before:{state:'value',value:'new'},after:{state:'value',value:'approved'}},
+        ]}});
+      const internal=host.ingestSourceEvent({...event,sourceEventId:'internal',audience:'internal',
+        family:'activity',eventType:'approval.decided',content:{kind:'activity'}});
+      const db=new DatabaseSync(path);
+      try {
+        const key='tenant_a\u001fincident\u001fINC-1';
+        db.exec('BEGIN IMMEDIATE');
+        ensureSearchPartitionInTransaction(db,key,'participants');
+        while(!backfillSearchBatchInTransaction(db,key,'participants',searchValidators.searchIndexTerms,128).ready) { /* batch */ }
+        db.exec('COMMIT');
+      } finally {db.close();}
+      const response=await fetch(`${server.url}/api/v2/timeline/search`,{
+        method:'POST',headers:{cookie,origin:server.url,'x-timeline-csrf':reader.csrfToken,'content-type':'application/json'},
+        body:JSON.stringify({schemaVersion:2,scope:scopeA,query:'approval',cursor:null}),
+      });
+      const found=searchValidators.validateSearchResponse(await response.json());
+      if(!found.ok || found.value.status!=='ok') throw Error('search unavailable');
+      expect(found.value.results.map(hit=>hit.entryId)).toEqual([change.entryId,activity.entryId]);
+      const snapshot=(anchorId:string)=>fetch(`${server.url}/api/v2/timeline/conversation-snapshot?tenantId=tenant_a&subjectType=incident&subjectId=INC-1&surface=main&limit=1&anchorId=${encodeURIComponent(anchorId)}`,{headers:{cookie}});
+      for (const [anchorId,family] of [[activity.entryId,'activity'],[change.entryId,'change']]) {
+        const anchored=await snapshot(anchorId!);
+        expect(anchored.status).toBe(200);
+        expect(await anchored.json()).toMatchObject({anchorId,sync:{page:{entries:[{entry:{id:anchorId,family}}]}}});
+        expect(()=>host.issueReadMarker(reader,{schemaVersion:2,scope:scopeA,surface:{kind:'main'},targetId:anchorId}))
+          .toThrow(expect.objectContaining({code:'ACCESS_DENIED'}));
+      }
+      expect((await snapshot(internal.entryId)).status).toBe(403);
+      host.redactEntry({scope:scopeA,entryId:change.entryId,mode:'redacted'});
+      expect((await snapshot(change.entryId)).status).toBe(403);
+    } finally {await server.close();host.close();removeTempDir(dir);}
+  });
   it('reconciles authorized pages across appends and rejects in-range raw writes',async()=>{
     const dir=makeTempDir();
     const host=createHost({databasePath:databasePath(dir),searchValidators,searchWorker:sourceWorker});

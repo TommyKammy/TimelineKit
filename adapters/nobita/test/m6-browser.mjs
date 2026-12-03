@@ -214,18 +214,40 @@ try {
     !(await page.getByRole("button", { name: /safe/ }).count())
   )
     throw Error("stale page partially rendered");
-  await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.waitForFunction(() => calls.length === 6);
-  await page.evaluate(() =>
-    calls[5].resolve({
-      schemaVersion: 2,
-      status: "ok",
-      scope,
-      accessVersion: "changed",
-      results: [],
-      nextCursor: null,
-    }),
-  );
+  const rootResult = { entryId: "root", projectionVersion: 1, snippet: { text: "root hit", ranges: [] } };
+  const child = { entryId: "reply", parentEntryId: "root", projectionVersion: 1, snippet: { text: "reply hit", ranges: [] } };
+  const submitResults = async (results, accessVersion = "a") => {
+    const count = await page.evaluate(() => calls.length);
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    await page.waitForFunction((before) => calls.length > before, count);
+    await page.evaluate(({ results, accessVersion }) => calls.at(-1).resolve({
+      schemaVersion: 2, status: "ok", scope, accessVersion, results, nextCursor: null,
+    }), { results, accessVersion });
+  };
+  const rootHit = page.getByRole("button", { name: "root hit Open result", exact: true });
+  const replyHit = page.getByRole("button", { name: "reply hit Open result", exact: true });
+  const changed = page.getByRole("status").filter({ hasText: "Results changed. Search again." });
+
+  await submitResults([rootResult, child]);
+  await rootHit.waitFor();
+  await replyHit.focus();
+  await page.evaluate(() => view.invalidate({ entryId: "root", projectionVersion: 2, contentState: "deleted" }));
+  if (await rootHit.count() || !(await replyHit.evaluate(node => document.activeElement === node)))
+    throw Error("deletion purged a readable reply or retained the root hit");
+  await submitResults([rootResult]);
+  await changed.waitFor();
+  if (await rootHit.count()) throw Error("deleted root was restored by a stale search result");
+  await submitResults([child]);
+  await replyHit.waitFor();
+  await page.evaluate(() => {
+    view.invalidate({ entryId: "root", projectionVersion: 3, contentState: "redacted" });
+    view.invalidate({ entryId: "root", projectionVersion: 2, contentState: "deleted" });
+  });
+  if (await replyHit.count()) throw Error("restricted root retained a reply hit");
+  await submitResults([child]);
+  await changed.waitFor();
+  if (await replyHit.count()) throw Error("restricted root's reply was restored");
+  await submitResults([], "changed");
   await page.waitForFunction(() => revoked === true);
   if (
     (await input.inputValue()) !== "" ||
@@ -238,6 +260,8 @@ try {
       syntheticIme: true,
       safeCodepointHighlight: true,
       replyNavigation: true,
+      deletedRootKeepsReplyHits: true,
+      restrictedRootBlocksReplyHits: true,
       independentPaging: true,
       selectiveStalePurge: true,
       latePageDiscarded: true,

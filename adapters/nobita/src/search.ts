@@ -76,7 +76,7 @@ export function mountSearchView(
         bytes: number;
       }
     >(),
-    versions = new Map<string, number | null>();
+    fences = new Map<string, number | "deleted" | "hidden">();
   const lease = options.budget?.lease();
   const labels = options.labels ?? {},
     id = `timeline-search-${++nextSearchId}`;
@@ -131,7 +131,7 @@ export function mountSearchView(
     alive = false;
     cancel();
     clearRows();
-    versions.clear();
+    fences.clear();
     lease?.release();
     query = "";
     input.value = "";
@@ -226,13 +226,12 @@ export function mountSearchView(
       }
       if (
         value.results.some((item) => {
-          const known = versions.get(item.entryId);
+          const known = fences.get(item.entryId);
           return (
-            (item.parentEntryId !== undefined &&
-              versions.has(item.parentEntryId) &&
-              versions.get(item.parentEntryId) === null) ||
-            (versions.has(item.entryId) &&
-              (known === null || item.projectionVersion < (known ?? 0)))
+            (item.parentEntryId !== undefined && fences.get(item.parentEntryId) === "hidden") ||
+            known === "hidden" ||
+            known === "deleted" ||
+            (typeof known === "number" && item.projectionVersion < known)
           );
         })
       ) {
@@ -372,21 +371,21 @@ export function mountSearchView(
         return;
       const focusMore = document.activeElement === more;
       if (change) {
-        const previous = versions.get(change.entryId);
-        if (
-          change.projectionVersion === null ||
-          change.contentState !== "visible"
-        )
-          versions.set(change.entryId, null);
-        else if (previous !== null)
-          versions.set(
-            change.entryId,
-            Math.max(previous ?? 0, change.projectionVersion),
-          );
-        if (versions.size > 500) {
+        const previous = fences.get(change.entryId);
+        // A deleted entry cannot match search, but its authorized replies can.
+        // Once hidden, a later tombstone cannot loosen this view's fence.
+        if (previous !== "hidden") {
+          if (change.contentState === "deleted")
+            fences.set(change.entryId, "deleted");
+          else if (change.contentState !== "visible" || change.projectionVersion === null)
+            fences.set(change.entryId, "hidden");
+          else if (previous !== "deleted")
+            fences.set(change.entryId, Math.max(previous ?? 0, change.projectionVersion));
+        }
+        if (fences.size > 500) {
           cancel();
           clearRows();
-          versions.clear();
+          fences.clear();
           query = "";
           started = false;
           status.textContent =
@@ -409,7 +408,7 @@ export function mountSearchView(
             else input.focus();
           }
         }
-        if (change.contentState !== "visible") {
+        if (fences.get(change.entryId) === "hidden") {
           for (const [id, row] of rows)
             if (row.parentEntryId === change.entryId) {
               const focused = row.element.contains(document.activeElement);
@@ -442,7 +441,7 @@ export function mountSearchView(
       alive = false;
       cancel();
       clearRows();
-      versions.clear();
+      fences.clear();
       lease?.release();
       query = "";
       input.value = "";

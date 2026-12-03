@@ -1984,17 +1984,22 @@ export function createReferenceTimelineHost(
       return replyResult(session,value,{status:'committed',receipt:{submissionId:value.submissionId,scope:value.scope as Scope,entryId:result.entryId,committedAt:result.committedAt,projection:'ready'}});
     } catch(error) {throw attachmentError(error);}
   }
-  function reactionTarget(session:InternalSession,scope:Scope,surface:Conversation.ConversationSurface,targetId:string) {
-    const ctx=v2Context(session,scope);
+  function visibleConversationTarget(
+    ctx: {key:string;clause:string},
+    surface: Conversation.ConversationSurface,
+    targetId: string,
+  ) {
     const row=v2Target(ctx.key,targetId,ctx.clause);
-    if (!row || row.family!=='comment' || row.content_state!=='visible') throw new HostError('ACCESS_DENIED');
-    const binding=db.prepare('SELECT root_id,audience FROM timeline_reply WHERE scope_key=? AND entry_id=?').get(ctx.key,targetId) as {root_id:string;audience:Audience}|undefined;
-    if (surface.kind==='main') {if (binding) throw new HostError('ACCESS_DENIED');}
-    else {
-      const thread=replyRoot(session,scope,surface.rootId,surface.audience,false);
-      if (!binding || binding.root_id!==surface.rootId || binding.audience!==surface.audience) throw new HostError('ACCESS_DENIED');
-      return thread;
-    }
+    if (!row || row.content_state!=='visible') throw new HostError('ACCESS_DENIED');
+    const binding=db.prepare('SELECT root_id,audience FROM timeline_reply WHERE scope_key=? AND entry_id=?')
+      .get(ctx.key,targetId) as {root_id:string;audience:Audience}|undefined;
+    if (surface.kind==='main' ? binding : !binding || binding.root_id!==surface.rootId || binding.audience!==surface.audience)
+      throw new HostError('ACCESS_DENIED');
+    return row;
+  }
+  function reactionTarget(session:InternalSession,scope:Scope,surface:Conversation.ConversationSurface,targetId:string) {
+    const ctx=readContext(session,scope,surface);
+    if (visibleConversationTarget(ctx,surface,targetId).family!=='comment') throw new HostError('ACCESS_DENIED');
     return ctx;
   }
   type InteractionRow={scope_key:string;surface_kind:'main'|'thread';root_id:string;audience:Audience|'';operation_type:'reaction'|'read';target_id:string;fingerprint:string;receipt_json:string};
@@ -2189,8 +2194,7 @@ export function createReferenceTimelineHost(
       if (!c || c.tenant_id!==session.tenantId || c.viewer_key!==session.viewerKey || c.scope_key!==ctx.key || c.surface_kind!==surface.kind || c.root_id!==parts.root || c.audience!==parts.audience || c.access_version!==ctx.accessVersion || Number(c.expires_at_ms)<=nowMs()) throw new HostError('CURSOR_EXPIRED');
       upper=Number(c.upper_position);before=Number(c.before_position);viewId=c.view_id;expires=Number(c.expires_at_ms);
     } else if (anchorId) {
-      reactionTarget(session,scope,surface,anchorId);
-      const target=db.prepare('SELECT position FROM timeline_entry WHERE scope_key=? AND entry_id=?').get(ctx.key,anchorId) as {position:number};
+      const target=visibleConversationTarget(ctx,surface,anchorId);
       before=Number(target.position)+1;
     }
     const audienceClauseSql=ctx.clause.replace(/\baudience\b/g,'e.audience');

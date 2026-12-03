@@ -69,6 +69,10 @@ describe('reply reservation',()=>{
       const anchored=host.conversationSnapshot(alice,{scope:scopeA,surface,limit:2,anchorId:ids[0]!});
       expect(anchored.anchorId).toBe(ids[0]);
       expect(anchored.sync.page.entries.map(row=>row.entry.id)).toContain(ids[0]);
+      expect(()=>host.conversationSnapshot(alice,{scope:scopeA,surface:{kind:'main'},limit:2,anchorId:ids[0]!}))
+        .toThrow(expect.objectContaining({code:'ACCESS_DENIED'}));
+      expect(()=>host.conversationSnapshot(alice,{scope:scopeA,surface,limit:2,anchorId:root.receipt.entryId}))
+        .toThrow(expect.objectContaining({code:'ACCESS_DENIED'}));
     } finally {host.close();removeTempDir(dir);}
   });
   it('replays conversation pages with a stable next cursor and checks current access',()=>{
