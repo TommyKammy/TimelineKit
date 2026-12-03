@@ -14,6 +14,7 @@ import type { ReadonlyScope } from "@timelinekit/core";
 import type { RetentionBudget } from "./retention.js";
 import type { EditProjection } from "@timelinekit/core/v2/edits";
 import { renderTimelineEntry } from "./entry-renderer.js";
+import { adoptStyles } from "./styles.js";
 import { type AttachmentComposerTransport } from "./m3.js";
 
 export type SyncFrameDecision =
@@ -107,6 +108,10 @@ export function mountSyncView(
     controls = document.createElement("div"),
     list = document.createElement("ol"),
     status = document.createElement("div");
+  wrapper.className = "tkc";
+  controls.className = "tkc-bar";
+  status.className = "tkc-st";
+  list.className = "tkc-list";
   status.setAttribute("role", "status");
   const refresh = document.createElement("button");
   refresh.type = "button";
@@ -121,6 +126,7 @@ export function mountSyncView(
   controls.append(refresh, latest, older);
   wrapper.append(controls, status, list);
   container.append(wrapper);
+  adoptStyles(wrapper);
   const cancelStream = () => {
     streamAbort?.abort();
     streamAbort = null;
@@ -218,6 +224,8 @@ export function mountSyncView(
   ) => {
     row.disposable?.destroy();
     row.element.replaceChildren();
+    row.element.dataset.family = item.entry.family;
+    row.element.dataset.audience = item.entry.audience;
     row.disposable = renderTimelineEntry(
       row.element,
       item,

@@ -225,7 +225,7 @@ try {
     }), { results, accessVersion });
   };
   const rootHit = page.getByRole("button", { name: "root hit Open result", exact: true });
-  const replyHit = page.getByRole("button", { name: "reply hit Open result", exact: true });
+  const replyHit = page.getByRole("button", { name: "Reply reply hit Open result", exact: true });
   const changed = page.getByRole("status").filter({ hasText: "Results changed. Search again." });
 
   await submitResults([rootResult, child]);

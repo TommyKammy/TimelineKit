@@ -55,6 +55,14 @@ For live integration, pass `onContentChange: change => search.invalidate(change)
 `node adapters/nobita/test/m6-browser.mjs`, `node adapters/nobita/test/m6-sync-browser.mjs`, and `node adapters/nobita/test/m6-transport.mjs` cover UI, live invalidation and transport behavior. `TIMELINE_BROWSER=chromium|firefox|webkit node adapters/nobita/test/m6-http-browser.mjs` uses a temporary file-backed reference host and real worker. This fixture simulates IME events. The [v0.2 acceptance record](../../docs/v0.2-acceptance-tracking.md) includes the separate native Chrome IME result and VoiceOver follow-up.
 
 
+## Shared layout and display options
+
+The sync, search and conversation views adopt one shared constructed stylesheet into their document; no `<style>` element, style attribute or Trusted Types sink is used. The views inherit the host's text colour and font and read the public `--timeline-*` variables first, so the embedding page's theme stays in effect. Long URLs, file names and Japanese text wrap within the view, and controls wrap at narrow widths and high zoom. The reply editor's page padding is reduced; the pinned Nobita editor keeps a fixed blank area below the text.
+
+`mountConversationView` accepts optional `locale` and `timeZone` for recorded times. Times show the date, seconds and zone name and keep the ISO value in `<time datetime>`; omitting both uses the browser locale and zone. Each row header shows the actor, time and an audience label (`labels.participants`, `labels.internal`). A visible comment no longer repeats its summary line; activity, change and restricted rows keep it.
+
+The conversation view labels the first unread entry. A thread has one read position, so it also marks every later reply as unread (`labels.unreadFrom`). The main surface marks only that entry (`labels.firstUnread`), because the host keeps separate read positions for participant comments and internal notes, so newer rows may already be read. Only visible comments are marked; deleted, redacted and activity rows never are, matching the unread count. Read state still advances only when the user selects Mark through here, now shown as a quiet control. Reaction buttons with no reactions show only the emoji; their accessible names still include the count. Search results for replies start with `labels.reply`.
+
 ## Conversations (optional M7 entry)
 
 Import `mountConversationView` and `createRetentionBudget` from `@timelinekit/nobita-adapter/conversation`. Supply a scope-bound `ConversationTransport`, current access version, unique operation IDs, and an attachment transport factory for each thread. Main and open threads have independent negotiated streams, access generations, and checkpoints. At most three threads may be open at once. A thread uses the attachment composer for replies; reaction and read controls use immutable operation IDs, explicit status lookup and continuation. Read state advances only when the user selects Mark through here.

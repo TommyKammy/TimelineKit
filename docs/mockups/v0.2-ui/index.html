@@ -1,0 +1,301 @@
+<title>TimelineKit UI改善案</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* VOICE work: 設計レビュー資料。観察値と改善案を並べ、実装判断に使う
+   IDEA 実際のタイムライン部品そのもの。同じデータを2つの幅で並べる
+   PICTURE 改善後の会話UIのライブモック（720px と 320px×200%）
+   COLOUR TimelineKit 既定トークン（中立面＋indigo accent、内部メモの淡色面）、注意は amber
+   TYPE system-ui（標準要素と同じ）
+   LAYOUT 上: 結論と優先順位表／中: モック2枠（狭い画面では縦積み）／下: 変更前画像・影響範囲 */
+:root{color-scheme:light dark;
+--bg:light-dark(oklch(0.985 0.003 279),oklch(0.16 0.01 279));
+--ink:light-dark(oklch(0.24 0.012 279),oklch(0.94 0.006 279));
+--sub:light-dark(oklch(0.46 0.014 279),oklch(0.78 0.012 279));
+--line:light-dark(oklch(0.88 0.01 279),oklch(0.36 0.015 279));
+--paper:light-dark(#fff,oklch(0.21 0.012 279));
+--tk-bg:light-dark(oklch(0.995 0 0),oklch(0.18 0.01 279));
+--tk-surface:light-dark(oklch(1 0 0),oklch(0.22 0.012 279));
+--tk-text:light-dark(oklch(0.24 0.012 279),oklch(0.94 0.006 279));
+--tk-muted:light-dark(oklch(0.46 0.014 279),oklch(0.78 0.012 279));
+--tk-border:light-dark(oklch(0.88 0.01 279),oklch(0.36 0.015 279));
+--tk-control:light-dark(oklch(0.62 0.02 279),oklch(0.58 0.02 279));
+--tk-accent:light-dark(oklch(0.445 0.206 279.1),oklch(0.76 0.15 279));
+--tk-on-accent:light-dark(oklch(0.99 0 0),oklch(0.18 0.01 279));
+--tk-accent-soft:light-dark(oklch(0.95 0.03 279),oklch(0.28 0.05 279));
+--tk-internal-bg:light-dark(oklch(0.965 0.012 279),oklch(0.26 0.022 279));
+--tk-internal-border:light-dark(oklch(0.85 0.035 279),oklch(0.44 0.045 279));
+--tk-warn-bg:light-dark(oklch(0.96 0.05 85),oklch(0.3 0.05 75));
+--tk-warn-border:light-dark(oklch(0.72 0.12 75),oklch(0.6 0.1 75));
+--bad:light-dark(oklch(0.52 0.19 25),oklch(0.75 0.14 25))}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.15;letter-spacing:-.02em;margin:0 0 12px}
+h2{font-size:22px;line-height:1.3;margin:0 0 12px}
+h3{font-size:17px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:72ch}
+.lead{font-size:17px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:12px;margin:20px 0 0}
+.kpi{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.kpi b{display:block;font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums}
+.kpi span{color:var(--sub);font-size:14px}
+.kpi.bad b{color:var(--bad)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;background:var(--paper)}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font-size:14px;color:var(--sub);font-weight:600}
+td:first-child{white-space:nowrap;font-weight:700}
+code{font-size:.9em;overflow-wrap:anywhere}
+.stage{background:var(--paper);border-block:1px solid var(--line)}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--tk-control);border-radius:8px;overflow:hidden}
+.seg button{font:inherit;font-size:15px;border:0;background:transparent;color:var(--ink);padding:8px 14px;cursor:pointer;min-height:40px}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--tk-accent);color:var(--tk-on-accent)}
+.seg button:focus-visible{outline:3px solid var(--tk-accent);outline-offset:-3px}
+.frames{display:grid;grid-template-columns:minmax(0,720px) 320px;gap:24px;align-items:start}
+.frame{border:1px solid var(--line);border-radius:10px;background:var(--tk-bg);overflow:hidden}
+.frame>header{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--sub);padding:6px 10px;border-bottom:1px solid var(--line);background:var(--bg)}
+.vp{padding:16px}
+.narrow .vp{zoom:2;width:160px;padding:6px;overflow-x:hidden}
+.note{font-size:14px;color:var(--sub)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22em),1fr));gap:24px}
+.shots{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+figure{margin:0}
+figure img{display:block;width:100%;border:1px solid var(--line);border-radius:6px;background:#fff}
+figcaption{font-size:14px;color:var(--sub);margin-top:6px}
+ul.tight{margin:0;padding-left:1.2em}
+ul.tight li{margin-bottom:6px}
+@media(max-width:1000px){.frames{grid-template-columns:minmax(0,1fr)}.frame.narrow{max-width:322px}.shots{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.shots figure:first-child{grid-column:1/-1}}
+@media(max-width:600px){table{font-size:14px}th,td{padding:8px 6px}td:first-child{white-space:normal}}
+
+/* ===== mock timeline (proposed shared styles for standard + optional UI) ===== */
+.tk{color:var(--tk-text);font-size:15px;line-height:1.55}
+.tk button{font:inherit;color:inherit}
+.tk :focus-visible{outline:2px solid var(--tk-accent);outline-offset:2px}
+.tk-bar{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px 10px;border:1px solid var(--tk-border);border-radius:8px;background:var(--tk-surface);margin-bottom:12px}
+.tk-bar .live{font-size:13px;color:var(--tk-muted);margin-inline-start:auto}
+.tk-unread{display:inline-flex;align-items:center;gap:6px;font-weight:700;color:var(--tk-accent)}
+.tk-unread::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.btn{border:1px solid var(--tk-control);background:var(--tk-surface);border-radius:6px;padding:3px 10px;font-size:14px;cursor:pointer;min-height:30px}
+.btn.primary{background:var(--tk-accent);border-color:var(--tk-accent);color:var(--tk-on-accent)!important;font-weight:600}
+.btn.quiet{border-color:transparent;background:transparent;color:var(--tk-muted)}
+.btn.quiet:hover{background:var(--tk-accent-soft);color:var(--tk-text)}
+.tk-day{font-size:14px;font-weight:700;margin:14px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--tk-border)}
+.tk-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.tk-row{border:1px solid var(--tk-border);border-radius:8px;background:var(--tk-surface);padding:10px 12px}
+.tk-row.internal{background:var(--tk-internal-bg);border-color:var(--tk-internal-border)}
+.tk-row.act{border:0;background:transparent;padding:2px 12px;border-left:3px solid var(--tk-border);border-radius:0}
+.tk-row.gone{border-style:dashed;background:transparent;color:var(--tk-muted)}
+.tk-row.target{box-shadow:0 0 0 2px var(--tk-accent)}
+.tk-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
+.tk-who{font-weight:700;overflow-wrap:anywhere}
+.tk-time{font-size:13px;color:var(--tk-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tk-badge{font-size:12px;line-height:1.4;border:1px solid var(--tk-control);border-radius:999px;padding:0 7px;white-space:nowrap;color:var(--tk-muted)}
+.tk-badge.int{border-color:var(--tk-accent);color:var(--tk-accent);font-weight:700}
+.tk-badge.hit{background:var(--tk-accent);border-color:var(--tk-accent);color:var(--tk-on-accent);font-weight:700}
+.tk-body{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.tk-sum{margin:0;overflow-wrap:anywhere}
+.tk-kind{font-size:12px;font-weight:700;color:var(--tk-muted);margin-inline-end:6px}
+.tk-chg{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 10px;font-size:14px;margin-top:2px}
+.tk-chg dt{color:var(--tk-muted)}
+.tk-chg dd{margin:0;overflow-wrap:anywhere}
+.tk-file{display:flex;flex-wrap:wrap;gap:0 8px;align-items:center;margin-top:6px;border:1px solid var(--tk-border);border-radius:6px;padding:4px 8px;font-size:14px}
+.tk-file span{overflow-wrap:anywhere}
+.tk-file small{flex:none;color:var(--tk-muted);white-space:nowrap}
+.tk-actor{font-size:13px;color:var(--tk-muted);overflow-wrap:anywhere}
+.tk-foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.tk-react{border:1px solid var(--tk-border);border-radius:999px;background:var(--tk-surface);padding:0 8px;font-size:13px;min-height:26px;cursor:pointer}
+.tk-react[aria-pressed=true]{border-color:var(--tk-accent);background:var(--tk-accent-soft);font-weight:700}
+.tk-thread-toggle{font-weight:600;color:var(--tk-accent)!important}
+.tk-more{margin-inline-start:auto}
+.tk-divider{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--tk-accent);list-style:none}
+.tk-divider::before,.tk-divider::after{content:"";flex:1;border-top:2px solid var(--tk-accent)}
+.tk-thread{margin-top:10px;padding-left:10px;border-left:2px solid var(--tk-border)}
+.tk-thread .tk-row{padding:8px 10px}
+.tk-thread-head{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14px;margin-bottom:8px}
+.tk-thread-head b{margin-inline-end:auto}
+.tk-banner{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;font-size:14px;padding:8px 10px;border-radius:6px;background:var(--tk-accent-soft);margin-bottom:8px}
+.tk-banner p{margin:0;flex:1 1 12em}
+.tk-composer{margin-top:10px;border:1px solid var(--tk-control);border-radius:8px;background:var(--tk-surface)}
+.tk-editor{min-height:64px;padding:8px 10px;color:var(--tk-muted);overflow-wrap:anywhere}
+.tk-editor.filled{color:var(--tk-text)}
+.tk-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px;border-top:1px solid var(--tk-border)}
+.tk-tools .btn.primary{margin-inline-start:auto}
+.tk-warn{border:1px solid var(--tk-warn-border);background:var(--tk-warn-bg);border-radius:6px;padding:8px 10px;margin:8px;font-size:14px}
+.tk-warn p{margin:0 0 6px}
+.tk-warn .row{display:flex;flex-wrap:wrap;gap:6px}
+.tk-search{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.tk-search label{flex:1 0 100%;font-size:13px;font-weight:700}
+.tk-search .field{flex:1 1 8em;border:1px solid var(--tk-control);border-radius:6px;padding:4px 8px;background:var(--tk-surface)}
+.tk-hit{display:block;width:100%;text-align:left;border:1px solid var(--tk-border);border-radius:8px;background:var(--tk-surface);padding:8px 10px;cursor:pointer;margin-bottom:12px}
+.tk-hit .ctx{display:block;font-size:13px;color:var(--tk-muted);overflow-wrap:anywhere}
+.tk-hit .go{display:block;font-size:13px;font-weight:700;color:var(--tk-accent);margin-top:4px}
+.tk mark{background:light-dark(oklch(0.93 0.12 95),oklch(0.45 0.1 95));color:inherit;border-radius:2px}
+.menu{position:relative}
+.menu-list{position:absolute;right:0;top:calc(100% + 4px);z-index:2;min-width:11em;list-style:none;margin:0;padding:4px;background:var(--tk-surface);border:1px solid var(--tk-control);border-radius:8px;box-shadow:0 4px 12px oklch(0 0 0 / .12)}
+.menu-list button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:6px 8px;border-radius:4px;cursor:pointer;font-size:14px}
+.menu-list button:hover{background:var(--tk-accent-soft)}
+.menu-list .danger{color:var(--bad)}
+@media (forced-colors:active){.tk-divider::before,.tk-divider::after{border-color:CanvasText}.tk-row.target{outline:2px solid Highlight}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<section class="band">
+<div class="wrap">
+<h1>TimelineKit v0.2 UI改善モックアップ</h1>
+<p class="lead">標準の <code>&lt;timeline-kit&gt;</code> は320px・200%でも崩れません。崩れの原因は任意の会話・検索UIです。このUIにはCSSがなく、時刻はISO文字列、操作は英語の既定ラベルのまま全行に並びます。改善案では、標準UIと同じ色・文字・余白の決まりを任意UIにも当て、未読の境界と次の操作が一目で分かるようにします。</p>
+<div class="kpis">
+<div class="kpi bad"><b>791 px</b><span>会話・検索UIのページ幅（幅320px・200%。表示幅の2.47倍）</span></div>
+<div class="kpi bad"><b>396 px</b><span>同じUIの等倍320px（長いURLだけで超過）</span></div>
+<div class="kpi"><b>0 px</b><span>標準UIの超過（320／640px、等倍・200%）</span></div>
+<div class="kpi bad"><b>32 個</b><span>返信32件のスレッドで並ぶ「Mark through here」</span></div>
+</div>
+</div>
+</section>
+
+<section class="band stage">
+<div class="wrap">
+<h2>実装結果（優先1〜3）: 変更前後を同じデータ・同じ幅で比較</h2>
+<p class="note">比較条件は変更前後で同じです。参照SQLiteホストに実HTTPで接続し、Chromiumで撮影しました。日本語ラベル、<code>ja-JP</code>／<code>Asia/Tokyo</code> を指定し、32件の返信、長いURL、長いファイル名を含むデータを使っています。変更前は <code>db29bac</code> のアダプターで、<code>locale</code>／<code>timeZone</code> は無視されます。</p>
+<div class="kpis">
+<div class="kpi"><b>791 → 320 px</b><span>幅320px・200%のページ幅（一覧・スレッド・検索）</span></div>
+<div class="kpi"><b>396 → 320 px</b><span>幅320px・等倍のページ幅</span></div>
+<div class="kpi"><b>34 / 34</b><span>任意UI試験が通過（3ブラウザの実HTTP、厳格CSP、キーボード）</span></div>
+<div class="kpi"><b>+1,421 B</b><span>gzipの増分（公式Node 26.13.0）。上限までの余裕は1,623 B→202 B。A／B／Cは変化なし</span></div>
+</div>
+<div class="shots" style="margin-top:20px">
+<figure><img src="compare/before-1024.png" alt="変更前、幅1024px。検索から古い返信へ移動した直後"><figcaption>変更前（1024px）</figcaption></figure>
+<figure><img src="compare/before-320z200-url.png" alt="変更前、幅320px・200%。URLが右端で切れる"><figcaption>変更前（320px・200%）</figcaption></figure>
+<figure><img src="compare/before-320z200-search.png" alt="変更前、幅320px・200%の検索"><figcaption>変更前（検索）</figcaption></figure>
+<figure><img src="compare/after-1024.png" alt="変更後、幅1024px。名前・時刻・公開範囲が1行にまとまり、最初の未読に「ここから未読」が付く"><figcaption>変更後（1024px）。名前・正確な日時・公開範囲を1行にまとめ、「ここから未読」を表示</figcaption></figure>
+<figure><img src="compare/after-320z200-url.png" alt="変更後、幅320px・200%。URLが枠内で折り返す"><figcaption>変更後（320px・200%）。URLを枠内で折り返す</figcaption></figure>
+<figure><img src="compare/after-320z200-search.png" alt="変更後、幅320px・200%の検索。入力欄と結果が幅に収まる"><figcaption>変更後（検索）。結果に「返信」ラベルを表示</figcaption></figure>
+</div>
+<p class="note" style="margin-top:12px">配布サイズの上限に収めるため、モックにあった任意UIのテーマ切替と「すべて既読にする」は今回入れていません。既読化は、各行の「ここまで既読にする」で行います。</p>
+</div>
+</section>
+
+<section class="band" style="padding-top:0">
+<div class="wrap">
+<h2>観察した問題と優先順位</h2>
+<p class="note">2026-12-03、<code>db29bac</code> と Nobita <code>7aca4da</code> で確認。参照SQLiteホストに実HTTPで接続し、Chromiumで計測しました。長い日本語、URL、長いファイル名、32件の返信を使っています。pageerror は全条件で0件でした。</p>
+<div class="scroll"><table>
+<thead><tr><th>優先</th><th>問題（観察値）</th><th>改善案</th></tr></thead>
+<tbody>
+<tr><td>1 狭幅・拡大</td><td>はみ出しの原因は4つです。①URLとファイル名に改行位置がない。②<code>&lt;time&gt;</code> の本文が <code>2026-12-03T07:10:52.327Z</code> のままで折り返せない。③入れ子の <code>&lt;ol&gt;</code> が既定の40px字下げを2段重ねる。④検索欄と結果ボタンが既定幅のまま。結果として、本文は1行4文字前後まで細ります。</td><td>任意UIの共通CSSに <code>overflow-wrap:anywhere</code> を入れます。時刻はロケール整形し、スレッドの字下げは左罫線10pxに置き換えます。検索欄は幅100%、操作行は折り返し可能にします。</td></tr>
+<tr><td>2 未読と既読</td><td>未読は「Unread: 4」という数だけで、一覧上に境界がありません。既読操作は全行に並ぶため、どこで押すべきか迷います。</td><td>一覧に「ここより上が未読」の区切り線を引きます。上部のバーには「未読へ移動」「すべて既読にする」を置きます。行ごとの「ここまで既読にする」は「…」メニューへ移します。既読化は、引き続き本人の明示操作だけで行います。</td></tr>
+<tr><td>3 行の情報階層</td><td>コメント行の先頭が毎回「コメントが追加されました。」です。名前と時刻は区切りなく連結されます（<code>担当者 山田2026-12-03T…</code>）。0件のリアクションも3つ常に表示されます。</td><td>1行目に「名前・時刻・公開範囲ラベル」、2行目に本文を置きます。要約文は活動行と項目変更行だけに出します。リアクションは件数がある分だけ表示し、追加は「＋」ボタンから行います。</td></tr>
+<tr><td>4 検索から移動</td><td>検索結果は、1つのボタンに要約、本文、「Open result」が詰まっています。誰の返信か、どのスレッドか分かりません。移動後はフォーカスが移るだけで、目印も「一部表示中」の説明もありません。</td><td>検索結果には、投稿者、時刻、返信先の親コメントを表示します。移動先の行は枠と「検索結果」ラベルで示します。スレッド上部には「前後を読み込む」「最新の返信へ」を出します。</td></tr>
+<tr><td>5 返信欄と送信状態</td><td>入力領域に枠がなく、狭い幅では空白に見えます。ラベル（Attach files／Mention／Reply）は、ホストが <code>labels</code> を渡さない限り英語です。</td><td>入力欄に枠を付け、操作行を下に置きます。送信ボタンは右端の主ボタンにします。結果不明のときは、「状態を確認」「同じ返信を再送」と、二重投稿にならない理由を並べて表示します。</td></tr>
+<tr><td>6 標準UIの調整</td><td>はみ出しはありません。ただし320px・200%では、名前、ラベル、時刻、「詳細を表示」がそれぞれ1行を使い、1件が縦に長くなります。</td><td>見出し行を折り返し可能な1行にまとめます。活動・項目変更には種類ラベル（例: 項目変更）を付けます。並び順、正確な日時の常時表示、公開範囲ラベルは契約どおりにします。</td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section class="band stage">
+<div class="wrap">
+<h2>改善後のモック（同じデータ、2つの幅）</h2>
+<p class="note">右の枠は、幅320pxの画面をCSSズーム200%で表示した状態です（実効幅160px）。ボタンはキーボードで操作できます。「…」を開いてEscで閉じると、フォーカスは「…」に戻ります。テーマはこのページのライト／ダークに追従します。</p>
+<div class="controls">
+<div class="seg" role="group" aria-label="表示する場面">
+<button type="button" data-s="list" aria-pressed="true">一覧と未読</button>
+<button type="button" data-s="thread" aria-pressed="false">スレッド展開</button>
+<button type="button" data-s="search" aria-pressed="false">検索から古い返信へ</button>
+<button type="button" data-s="unknown" aria-pressed="false">送信結果が不明</button>
+</div>
+</div>
+<div class="frames">
+<div class="frame"><header><span>幅720px</span><span>light／dark 追従</span></header><div class="vp"><div class="tk" id="wide"></div></div></div>
+<div class="frame narrow"><header><span>幅320px・200%</span><span>実効160px</span></header><div class="vp"><div class="tk" id="narrow"></div></div></div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>変更前（同じデータで撮影）</h2>
+<div class="shots">
+<figure><img src="before/conv-1024.png" alt="変更前の会話UI。CSSがなく、各行の先頭に「コメントが追加されました。」、ISO形式の時刻、0件のリアクション3つ、Mark through hereボタンが並ぶ"><figcaption>幅1024px。検索結果から古い返信へ移動した直後。目印はなく、上部に「Unread: 32」が出るだけ。</figcaption></figure>
+<figure><img src="before/conv-320-z200-url.png" alt="幅320px・200%。URLとISO時刻が右端で切れ、本文は1行4文字前後"><figcaption>幅320px・200%。URLとISO時刻が右端で切れます。</figcaption></figure>
+<figure><img src="before/conv-320-z200-search.png" alt="幅320px・200%の検索。入力欄が右端を超え、結果ボタンが縦長になる"><figcaption>同じ条件の検索。入力欄がはみ出し、結果ボタンは縦に長くなります。</figcaption></figure>
+</div>
+</div>
+</section>
+
+<section class="band" style="padding-top:0">
+<div class="wrap cols">
+<div>
+<h2>そろえる決まり</h2>
+<ul class="tight">
+<li>色は既存の <code>--timeline-*</code> 変数を <code>var(--timeline-*, 既定値)</code> で読みます。任意UIにも同じ既定トークンを持たせ、ホスト側の指定は上書きしません。</li>
+<li>テーマは標準と同じ <code>light／dark／auto</code> です。forced colors ではシステム色を使い、reduced motion では動きを止めます。</li>
+<li>文字の階層は、名前（太字15px）、時刻・ラベル（13px、淡色）、本文（15px）、日付見出し（14px、太字）の4段です。</li>
+<li>公開範囲は、色に加えて「関係者向け」「内部メモ」の文字ラベルで示します。削除・非開示の行は点線枠と固定文言だけにし、投稿者と本文は出しません。</li>
+<li>操作ラベルは標準UIの辞書と同じ語にそろえます（例: 状態を確認、同じ返信を再送）。</li>
+</ul>
+</div>
+<div>
+<h2>実装前に決めたいこと</h2>
+<ul class="tight">
+<li><b>配布サイズ</b>: 上限までの余裕は1,623 Bです。任意UIの共通CSSを圧縮後1 KB前後に抑える必要があります。超えそうな場合は、リアクションメニューなどの装飾を削ります。</li>
+<li><b>追加の任意オプション</b>: 時刻整形のため、会話・検索ビューに <code>locale</code>／<code>timeZone</code> を足します（既定は現状どおり）。日本語ラベル一式は、<code>labels</code> に渡せる定数として個別exportを追加します。既存APIとデータモデルの変更はありません。</li>
+<li><b>試験</b>: リアクションを件数ありのものだけ表示すると、アクセシブル名 <code>Thumbs up 0</code> に依存するm7試験の更新が必要です。既読ボタンの移動も同様です。</li>
+<li><b>Nobita</b>: 入力欄の枠と操作行はアダプター側のCSSで付けます。固定pin <code>7aca4da</code> と厳格CSPはそのまま維持します。</li>
+</ul>
+</div>
+</div>
+</section>
+
+<script>
+{
+const rx=(e,n,p)=>n?`<button type="button" class="tk-react" aria-pressed="${p?'true':'false'}" aria-label="${e[1]} ${n}件">${e[0]} ${n}</button>`:'';
+const add=`<button type="button" class="btn quiet" aria-label="リアクションを追加">＋</button>`;
+const more=(id)=>`<span class="menu tk-more"><button type="button" class="btn quiet" aria-haspopup="true" aria-expanded="false" data-menu="${id}" aria-label="その他の操作">…</button><ul class="menu-list" hidden><li><button type="button">ここまで既読にする</button></li><li><button type="button">編集</button></li><li><button type="button" class="danger">削除…</button></li></ul></span>`;
+const head=(who,t,iso,aud,extra='')=>`<div class="tk-head"><span class="tk-who">${who}</span><time class="tk-time" datetime="${iso}">${t}</time>${aud==='int'?'<span class="tk-badge int">内部メモ</span>':'<span class="tk-badge">関係者向け</span>'}${extra}</div>`;
+const thumbs=['👍','いいね'],heart=['❤️','ハート'],party=['🎉','お祝い'];
+const reply=(who,t,body,opt={})=>`<li class="tk-row${opt.target?' target':''}" tabindex="-1">${head(who,t,'2026-12-03T'+t+':00+09:00','p',opt.target?'<span class="tk-badge hit">検索結果</span>':'')}<p class="tk-body">${body}</p>${opt.foot===false?'':`<div class="tk-foot">${opt.r||''}${add}${more('r')}</div>`}</li>`;
+const composer=(state)=>state==='unknown'
+?`<div class="tk-composer"><div class="tk-editor filled">キャッシュ削除後に再ログインしたところ、正常に申請できました。ありがとうございました。</div><div class="tk-warn" role="status"><p><b>送信結果を確認できませんでした。</b>通信が途切れた可能性があります。返信は保存済みかもしれません。</p><p class="note" style="margin:0 0 6px">再送しても同じ操作IDで照合するため、二重に投稿されません。確認が終わるまで下書きは編集できません。</p><div class="row"><button type="button" class="btn primary">状態を確認</button><button type="button" class="btn">同じ返信を再送</button></div></div><div class="tk-tools"><button type="button" class="btn" disabled>添付</button><button type="button" class="btn" disabled>メンション</button><button type="button" class="btn primary" disabled>返信する</button></div></div>`
+:`<div class="tk-composer"><div class="tk-editor" aria-label="返信を入力">返信を入力（Enterで改行、送信はボタン）</div><div class="tk-tools"><button type="button" class="btn">添付</button><button type="button" class="btn">メンション</button><button type="button" class="btn primary">返信する</button></div></div>`;
+const thread=(state)=>{
+ if(state==='search') return `<div class="tk-thread"><div class="tk-thread-head"><b>返信 32件</b><span class="tk-unread">未読 4</span><button type="button" class="btn quiet">閉じる</button></div><div class="tk-banner" role="status"><p>検索結果の返信（12月3日 09:48）の位置を表示しています。新しい返信は読み込んでいません。</p><button type="button" class="btn">前後の返信を読み込む</button><button type="button" class="btn">最新の返信へ</button></div><ol class="tk-list">${reply('担当者 山田','09:48','<mark>再現手順</mark>を共有します。ブラウザのキャッシュを削除しても同じ症状でした。',{target:true})}${reply('依頼者 佐藤','09:52','経過報告 1: 引き続き確認中です。')}</ol><p style="margin:8px 0 0"><button type="button" class="btn">続きの返信を読み込む（30件）</button></p></div>`;
+ return `<div class="tk-thread"><div class="tk-thread-head"><b>返信 32件</b><span class="tk-unread">未読 4</span><button type="button" class="btn">最初の未読へ</button><button type="button" class="btn quiet">閉じる</button></div><p style="margin:0 0 8px"><button type="button" class="btn">古い返信を読み込む（28件）</button></p><ol class="tk-list">${reply('担当者 山田','11:30','経過報告 28: 認証基盤チームが証明書を再配布しました。')}<li class="tk-divider">ここから未読 4件</li>${reply('依頼者 佐藤','11:41','経過報告 29: 再ログインを試します。',{r:rx(thumbs,1,false)})}${reply('担当者 山田','11:52','経過報告 30: 反映まで最大10分かかります。')}${reply('依頼者 佐藤','12:03','経過報告 31: ログインできるか確認しています。')}</ol><p style="margin:8px 0 0"><button type="button" class="btn">ここまで既読にする</button></p>${composer(state)}</div>`;
+};
+const render=(state)=>{
+ const open=state!=='list';
+ const search=state==='search'?`<form class="tk-search" onsubmit="return false"><label>履歴を検索</label><span class="field">再現手順</span><button type="button" class="btn primary">検索</button></form><p class="note" style="margin:0 0 6px">1件の結果</p><button type="button" class="tk-hit"><span class="tk-head"><span class="tk-who">担当者 山田</span><span class="tk-time">12月3日 09:48</span><span class="tk-badge">返信</span></span><span class="ctx">返信先: ログを確認しました。認証サーバー側の証明書更新に伴う…</span><mark>再現手順</mark>を共有します。ブラウザのキャッシュを削除しても同じ症状でした。<span class="go">スレッドで開く →</span></button>`:'';
+ return `${search}<div class="tk-bar"><span class="tk-unread">未読 2件</span><button type="button" class="btn">未読へ移動</button><button type="button" class="btn">すべて既読にする</button><span class="live">最新の状態</span></div>
+<h3 class="tk-day">2026年12月3日（木）</h3>
+<ol class="tk-list">
+<li class="tk-row gone"><div class="tk-head"><span class="tk-who">削除されたコメント</span><time class="tk-time" datetime="2026-12-03T11:20:00+09:00">11:20</time></div><p class="tk-sum">このコメントは削除されました。</p></li>
+<li class="tk-row">${head('担当者 山田','11:02','2026-12-03T11:02:00+09:00','p')}<p class="tk-body">暫定対応として、キャッシュクリア後に https://expense.example.internal/login?force=1 から再ログインしてください。</p><div class="tk-foot">${rx(thumbs,2,true)}${add}<button type="button" class="btn quiet tk-thread-toggle" aria-expanded="false">返信する</button>${more('a')}</div></li>
+<li class="tk-row">${head('依頼者 佐藤','10:30','2026-12-03T10:30:00+09:00','p')}<p class="tk-body">画面キャプチャを添付します。</p><div class="tk-file"><span>経費精算_ログインエラー_スクリーンショット_2026年12月03日_午前9時42分_Chrome最新版_社内VPN接続時.png</span><small>842 KB</small></div><div class="tk-foot">${add}<button type="button" class="btn quiet tk-thread-toggle" aria-expanded="false">返信する</button>${more('b')}</div></li>
+<li class="tk-divider">ここより上が未読</li>
+<li class="tk-row act"><p class="tk-sum"><span class="tk-kind">項目変更</span>優先度 中 → 高、担当グループ 未割当 → 認証基盤</p><div class="tk-head"><span class="tk-actor">システム</span><time class="tk-time" datetime="2026-12-03T10:12:00+09:00">10:12</time></div></li>
+<li class="tk-row">${head('担当者 山田','10:05','2026-12-03T10:05:00+09:00','p')}<p class="tk-body">ログを確認しました。認証サーバー側の証明書更新に伴う不具合の可能性があります。参考: https://status.example.internal/incidents/2026-12-03/authentication-gateway-certificate-rotation?ref=itsm-ticket-000123&amp;tab=timeline</p><div class="tk-foot">${rx(heart,1,false)}${add}<button type="button" class="btn quiet tk-thread-toggle" aria-expanded="${open}">返信 32件${open?' ▲':' · 未読 4'}</button>${more('c')}</div>${open?thread(state):''}</li>
+<li class="tk-row internal">${head('担当者 山田','09:40','2026-12-03T09:40:00+09:00','int')}<p class="tk-body">認証基盤チームに確認依頼済み。依頼者には未共有。</p><div class="tk-foot">${add}${more('d')}</div></li>
+<li class="tk-row act"><p class="tk-sum"><span class="tk-kind">自動処理</span>SLA計時を開始しました（目標 4時間）</p><div class="tk-head"><span class="tk-actor">連携サービス</span><time class="tk-time" datetime="2026-12-03T09:13:00+09:00">09:13</time></div></li>
+<li class="tk-row">${head('依頼者 佐藤','09:12','2026-12-03T09:12:00+09:00','p')}<p class="tk-body">経費精算システムにログインすると「セッションの有効期限が切れました」と表示され、何度やり直しても先に進めません。月末締めの申請が今日までなので至急対応をお願いします。</p><div class="tk-foot">${add}<button type="button" class="btn quiet tk-thread-toggle" aria-expanded="false">返信する</button>${more('e')}</div></li>
+</ol>`;
+};
+const show=(s)=>{
+ document.getElementById('wide').innerHTML=render(s);
+ document.getElementById('narrow').innerHTML=render(s);
+ for(const b of document.querySelectorAll('.seg button')) b.setAttribute('aria-pressed',String(b.dataset.s===s));
+};
+document.querySelector('.seg').addEventListener('click',e=>{const b=e.target.closest('button[data-s]');if(b)show(b.dataset.s);});
+const closeMenus=(except)=>{for(const t of document.querySelectorAll('[data-menu][aria-expanded=true]')) if(t!==except){t.setAttribute('aria-expanded','false');t.nextElementSibling.hidden=true;}};
+document.addEventListener('click',e=>{
+ const t=e.target.closest('[data-menu]');
+ if(t){const open=t.getAttribute('aria-expanded')!=='true';closeMenus(t);t.setAttribute('aria-expanded',String(open));t.nextElementSibling.hidden=!open;if(open)t.nextElementSibling.querySelector('button').focus();return;}
+ if(!e.target.closest('.menu-list'))closeMenus();
+ else{const m=e.target.closest('.menu');closeMenus();m.querySelector('[data-menu]').focus();}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const m=document.activeElement?.closest?.('.menu');closeMenus();if(m)m.querySelector('[data-menu]').focus();}});
+show('list');
+}
+</script>

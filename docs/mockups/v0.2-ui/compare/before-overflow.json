@@ -1,0 +1,437 @@
+[
+ {
+  "tag": "1024-z1",
+  "stage": "list",
+  "vw": 1024,
+  "sw": 1024,
+  "count": 0,
+  "items": []
+ },
+ {
+  "tag": "1024-z1",
+  "stage": "thread",
+  "vw": 1024,
+  "sw": 1024,
+  "count": 0,
+  "items": []
+ },
+ {
+  "tag": "1024-z1",
+  "stage": "search",
+  "vw": 1024,
+  "sw": 1024,
+  "count": 0,
+  "items": []
+ },
+ {
+  "tag": "1024-z1",
+  "stage": "hitcount",
+  "n": 1,
+  "searchText": "履歴を検索検索\n1 件の結果\nコメントが追加されました。 rareanchorword 再現手順を共有します。ブラウザのキャッシュを削除しても同じ症状でした。 スレッドで開く"
+ },
+ {
+  "tag": "1024-z1",
+  "stage": "afterNavigate",
+  "focus": {
+   "tag": "LI",
+   "id": "evt_4a4a224ad82d6c382ad66c8b3e69b34ea42d5e1d",
+   "text": "コメントが追加されました。\n担当者 山田2026-12-03T07:35:55.202Z\nrareanchorword 再現手順を共有します。ブラウザのキャッシュを削除しても同じ症状でした。\n👍 0❤️ 0🎉 0\nここまで既読にする"
+  }
+ },
+ {
+  "tag": "1024-z1",
+  "stage": "composerDom",
+  "dom": null
+ },
+ {
+  "tag": "1024-z1",
+  "stage": "editorShadow",
+  "info": null
+ },
+ {
+  "tag": "1024-z1",
+  "errors": []
+ },
+ {
+  "tag": "320-z1",
+  "stage": "list",
+  "vw": 320,
+  "sw": 396,
+  "count": 2,
+  "items": [
+   {
+    "kind": "text",
+    "parent": "div",
+    "right": 339,
+    "text": "暫定対応として、キャッシュクリア後に https://expense.example.interna"
+   },
+   {
+    "kind": "text",
+    "parent": "div",
+    "right": 396,
+    "text": "ログを確認しました。認証サーバー側の証明書更新に伴う不具合の可能性があります。参考: https:/"
+   }
+  ]
+ },
+ {
+  "tag": "320-z1",
+  "stage": "thread",
+  "vw": 320,
+  "sw": 396,
+  "count": 2,
+  "items": [
+   {
+    "kind": "text",
+    "parent": "div",
+    "right": 339,
+    "text": "暫定対応として、キャッシュクリア後に https://expense.example.interna"
+   },
+   {
+    "kind": "text",
+    "parent": "div",
+    "right": 396,
+    "text": "ログを確認しました。認証サーバー側の証明書更新に伴う不具合の可能性があります。参考: https:/"
+   }
+  ]
+ },
+ {
+  "tag": "320-z1",
+  "stage": "search",
+  "vw": 320,
+  "sw": 396,
+  "count": 2,
+  "items": [
+   {
+    "kind": "text",
+    "parent": "div",
+    "right": 339,
+    "text": "暫定対応として、キャッシュクリア後に https://expense.example.interna"
+   },
+   {
+    "kind": "text",
+    "parent": "div",
+    "right": 396,
+    "text": "ログを確認しました。認証サーバー側の証明書更新に伴う不具合の可能性があります。参考: https:/"
+   }
+  ]
+ },
+ {
+  "tag": "320-z1",
+  "stage": "hitcount",
+  "n": 1,
+  "searchText": "履歴を検索検索\n1 件の結果\nコメントが追加されました。 rareanchorword 再現手順を共有します。ブラウザのキャッシュを削除しても同じ症状でした。 スレッドで開く"
+ },
+ {
+  "tag": "320-z1",
+  "stage": "afterNavigate",
+  "focus": {
+   "tag": "LI",
+   "id": "evt_4a4a224ad82d6c382ad66c8b3e69b34ea42d5e1d",
+   "text": "コメントが追加されました。\n担当者 山田2026-12-03T07:35:55.202Z\nrareanchorword 再現手順を共有します。ブラウザのキャッシュを削除しても同じ症状でした。\n👍 0❤️ 0🎉 0\nここまで既読にする"
+  }
+ },
+ {
+  "tag": "320-z1",
+  "stage": "composerDom",
+  "dom": null
+ },
+ {
+  "tag": "320-z1",
+  "stage": "editorShadow",
+  "info": null
+ },
+ {
+  "tag": "320-z1",
+  "errors": []
+ },
+ {
+  "tag": "320-z2",
+  "stage": "list",
+  "vw": 320,
+  "sw": 791,
+  "count": 11,
+  "items": [
+   {
+    "kind": "input",
+    "parent": "input",
+    "right": 326,
+    "text": ""
+   },
+   {
+    "kind": "time",
+    "parent": "time",
+    "right": 384,
+    "text": "2026-12-03T07:35:55.327Z"
+   },
+   {
+    "kind": "text",
+    "parent": "time",
+    "right": 384,
+    "text": "2026-12-03T07:35:55.327Z"
+   },
+   {
+    "kind": "text",
+    "parent": "div",
+    "right": 678,
+    "text": "暫定対応として、キャッシュクリア後に https://expense.example.interna"
+   },
+   {
+    "kind": "time",
+    "parent": "time",
+    "right": 386,
+    "text": "2026-12-03T07:35:55.323Z"
+   },
+   {
+    "kind": "text",
+    "parent": "time",
+    "right": 386,
+    "text": "2026-12-03T07:35:55.323Z"
+   },
+   {
+    "kind": "time",
+    "parent": "time",
+    "right": 382,
+    "text": "2026-12-03T07:35:55.193Z"
+   },
+   {
+    "kind": "text",
+    "parent": "time",
+    "right": 382,
+    "text": "2026-12-03T07:35:55.193Z"
+   },
+   {
+    "kind": "text",
+    "parent": "div",
+    "right": 791,
+    "text": "ログを確認しました。認証サーバー側の証明書更新に伴う不具合の可能性があります。参考: https:/"
+   },
+   {
+    "kind": "time",
+    "parent": "time",
+    "right": 380,
+    "text": "2026-12-03T07:35:55.187Z"
+   },
+   {
+    "kind": "text",
+    "parent": "time",
+    "right": 380,
+    "text": "2026-12-03T07:35:55.187Z"
+   }
+  ]
+ },
+ {
+  "tag": "320-z2",
+  "stage": "thread",
+  "vw": 320,
+  "sw": 791,
+  "count": 73,
+  "items": [
+   {
+    "kind": "input",
+    "parent": "input",
+    "right": 326,
+    "text": ""
+   },
+   {
+    "kind": "time",
+    "parent": "time",
+    "right": 384,
+    "text": "2026-12-03T07:35:55.327Z"
+   },
+   {
+    "kind": "text",
+    "parent": "time",
+    "right": 384,
+    "text": "2026-12-03T07:35:55.327Z"
+   },
+   {
+    "kind": "text",
+    "parent": "div",
+    "right": 678,
+    "text": "暫定対応として、キャッシュクリア後に https://expense.example.interna"
+   },
+   {
+    "kind": "time",
+    "parent": "time",
+    "right": 386,
+    "text": "2026-12-03T07:35:55.323Z"
+   },
+   {
+    "kind": "text",
+    "parent": "time",
+    "right": 386,
+    "text": "2026-12-03T07:35:55.323Z"
+   },
+   {
+    "kind": "time",
+    "parent": "time",
+    "right": 382,
+    "text": "2026-12-03T07:35:55.193Z"
+   },
+   {
+    "kind": "text",
+    "parent": "time",
+    "right": 382,
+    "text": "2026-12-03T07:35:55.193Z"
+   },
+   {
+    "kind": "text",
+    "parent": "div",
+    "right": 791,
+    "text": "ログを確認しました。認証サーバー側の証明書更新に伴う不具合の可能性があります。参考: https:/"
+   },
+   {
+    "kind": "time",
+    "parent": "time",
+    "right": 456,
+    "text": "2026-12-03T07:35:55.211Z"
+   },
+   {
+    "kind": "text",
+    "parent": "time",
+    "right": 456,
+    "text": "2026-12-03T07:35:55.211Z"
+   },
+   {
+    "kind": "time",
+    "parent": "time",
+    "right": 461,
+    "text": "2026-12-03T07:35:55.216Z"
+   },
+   {
+    "kind": "text",
+    "parent": "time",
+    "right": 461,
+    "text": "2026-12-03T07:35:55.216Z"
+   },
+   {
+    "kind": "time",
+    "parent": "time",
+    "right": 465,
+    "text": "2026-12-03T07:35:55.220Z"
+   }
+  ]
+ },
+ {
+  "tag": "320-z2",
+  "stage": "search",
+  "vw": 320,
+  "sw": 791,
+  "count": 74,
+  "items": [
+   {
+    "kind": "input",
+    "parent": "input",
+    "right": 326,
+    "text": ""
+   },
+   {
+    "kind": "button",
+    "parent": "button",
+    "right": 331,
+    "text": "コメントが追加されました。\nrareanchorword 再現手順を共有します。ブラウザのキャッシュ"
+   },
+   {
+    "kind": "time",
+    "parent": "time",
+    "right": 384,
+    "text": "2026-12-03T07:35:55.327Z"
+   },
+   {
+    "kind": "text",
+    "parent": "time",
+    "right": 384,
+    "text": "2026-12-03T07:35:55.327Z"
+   },
+   {
+    "kind": "text",
+    "parent": "div",
+    "right": 678,
+    "text": "暫定対応として、キャッシュクリア後に https://expense.example.interna"
+   },
+   {
+    "kind": "time",
+    "parent": "time",
+    "right": 386,
+    "text": "2026-12-03T07:35:55.323Z"
+   },
+   {
+    "kind": "text",
+    "parent": "time",
+    "right": 386,
+    "text": "2026-12-03T07:35:55.323Z"
+   },
+   {
+    "kind": "time",
+    "parent": "time",
+    "right": 382,
+    "text": "2026-12-03T07:35:55.193Z"
+   },
+   {
+    "kind": "text",
+    "parent": "time",
+    "right": 382,
+    "text": "2026-12-03T07:35:55.193Z"
+   },
+   {
+    "kind": "text",
+    "parent": "div",
+    "right": 791,
+    "text": "ログを確認しました。認証サーバー側の証明書更新に伴う不具合の可能性があります。参考: https:/"
+   },
+   {
+    "kind": "time",
+    "parent": "time",
+    "right": 456,
+    "text": "2026-12-03T07:35:55.211Z"
+   },
+   {
+    "kind": "text",
+    "parent": "time",
+    "right": 456,
+    "text": "2026-12-03T07:35:55.211Z"
+   },
+   {
+    "kind": "time",
+    "parent": "time",
+    "right": 461,
+    "text": "2026-12-03T07:35:55.216Z"
+   },
+   {
+    "kind": "text",
+    "parent": "time",
+    "right": 461,
+    "text": "2026-12-03T07:35:55.216Z"
+   }
+  ]
+ },
+ {
+  "tag": "320-z2",
+  "stage": "hitcount",
+  "n": 1,
+  "searchText": "履歴を検索検索\n1 件の結果\nコメントが追加されました。 rareanchorword 再現手順を共有します。ブラウザのキャッシュを削除しても同じ症状でした。 スレッドで開く"
+ },
+ {
+  "tag": "320-z2",
+  "stage": "afterNavigate",
+  "focus": {
+   "tag": "LI",
+   "id": "evt_4a4a224ad82d6c382ad66c8b3e69b34ea42d5e1d",
+   "text": "コメントが追加されました。\n担当者 山田2026-12-03T07:35:55.202Z\nrareanchorword 再現手順を共有します。ブラウザのキャッシュを削除しても同じ症状でした。\n👍 0❤️ 0🎉 0\nここまで既読にする"
+  }
+ },
+ {
+  "tag": "320-z2",
+  "stage": "composerDom",
+  "dom": null
+ },
+ {
+  "tag": "320-z2",
+  "stage": "editorShadow",
+  "info": null
+ },
+ {
+  "tag": "320-z2",
+  "errors": []
+ }
+]
