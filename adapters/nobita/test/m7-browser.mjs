@@ -416,11 +416,91 @@ try {
   await mark.waitFor();
   if (await page.evaluate(() => readCalls !== 1)) throw Error("aborted marker committed");
   await page.evaluate(() => readReviewView.destroy());
+  // Unread rows follow the surface order, not timestamps, and survive an off-page boundary.
+  const unreadRows = (read, jumpRead) =>
+    page.evaluate(
+      async ({ fixture, read, jumpRead }) => {
+        const make = (ids, read, anchorId) => {
+          const snapshot = structuredClone(fixture);
+          const base = snapshot.sync.page.entries[0];
+          snapshot.sync.page.entries = ids.map((id) => ({
+            ...base,
+            entry: { ...base.entry, id },
+          }));
+          snapshot.parents = ids.map((entryId) => ({ entryId, parentId: null }));
+          snapshot.summaries = ids.map((rootId) => ({
+            ...snapshot.summaries[0],
+            rootId,
+          }));
+          snapshot.reactions = ids.map((targetId) => ({
+            ...snapshot.reactions[0],
+            targetId,
+          }));
+          snapshot.read = { revision: 1, marker: null, ...read };
+          snapshot.anchorId = anchorId;
+          return snapshot;
+        };
+        const host = document.createElement("div");
+        document.body.append(host);
+        const view = api.mountConversationView(host, {
+          scope: fixture.sync.page.scope,
+          accessVersion: fixture.sync.page.accessVersion,
+          newOperationId: () => "unused",
+          attachments: () => ({}),
+          transport: {
+            snapshot: async (_surface, anchor) =>
+              anchor
+                ? make([anchor, "c0"], jumpRead, anchor)
+                : make(["c3", "c2", "c1"], read, null),
+            stream: (_s, _c, { signal, onOpen }) => {
+              onOpen?.();
+              return new Promise((resolve) =>
+                signal.addEventListener("abort", resolve, { once: true }),
+              );
+            },
+          },
+        });
+        const settle = async (n) => {
+          for (let i = 0; host.querySelectorAll("[data-entry-id]").length !== n; i++) {
+            if (i > 300) throw Error("rows did not render: " + host.textContent);
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+        };
+        await settle(3);
+        if (jumpRead) {
+          [...host.querySelectorAll("button")]
+            .find((x) => x.textContent === "Jump to unread")
+            .click();
+          await settle(2);
+        }
+        const marked = [...host.querySelectorAll("[data-unread]")]
+          .map((x) => x.dataset.entryId)
+          .join(",");
+        view.destroy();
+        host.remove();
+        return marked;
+      },
+      { fixture, read, jumpRead },
+    );
+  const sameTime = await unreadRows({ unread: 2, firstUnreadEntryId: "c2" });
+  if (sameTime !== "c3,c2")
+    throw Error("equal timestamps reversed the unread side: " + sameTime);
+  const offPage = await unreadRows({ unread: 9, firstUnreadEntryId: "off" });
+  if (offPage !== "c3,c2,c1")
+    throw Error("off-page unread boundary dropped loaded unread rows: " + offPage);
+  // After a jump the boundary moved past the anchored window; its side is unknown.
+  const anchored = await unreadRows(
+    { unread: 9, firstUnreadEntryId: "off" },
+    { unread: 1, firstUnreadEntryId: "newer" },
+  );
+  if (anchored !== "")
+    throw Error("anchored window guessed an off-page unread side: " + anchored);
   console.log(
     JSON.stringify({
       explicitRead: true,
       activityHasNoReadMarker: true,
       readAvailableAfterReset: true,
+      unreadFollowsSurfaceOrder: true,
       reactionRecoverySameId: true,
       reactionDesiredState: true,
       distinctOperationIds: true,

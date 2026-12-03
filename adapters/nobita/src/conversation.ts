@@ -913,12 +913,17 @@ export function mountConversationView(
                 .filter((id) => !threadOrder.includes(id)),
             ]
           : current.entries.map((x) => x.entry.id);
+      // Main pages are newest first; thread pages are oldest first. An unloaded
+      // first-unread entry is older than every row of an unanchored window.
       const wanted = new Set(order),
-        at = order.indexOf(currentRead.firstUnreadEntryId ?? ""),
-        newestFirst =
-          order.length > 1 &&
-          byId.get(order[0]!)!.entry.recordedAt >
-            byId.get(order[order.length - 1]!)!.entry.recordedAt;
+        first = currentRead.firstUnreadEntryId,
+        at = first ? order.indexOf(first) : -1,
+        newestFirst = surface.kind === "main",
+        past =
+          !!first &&
+          at < 0 &&
+          !current.anchorId &&
+          !current.newEntries.some((x) => x.entry.id === first);
       for (const [id, row] of rows)
         if (!wanted.has(id)) {
           const focus = row.li.contains(document.activeElement);
@@ -976,10 +981,9 @@ export function mountConversationView(
         row.readButton.hidden =
           item.entry.family !== "comment" || item.entry.contentState !== "visible";
         row.readButton.disabled = readBusy || !!readOp;
-        // The unread edge follows the surface order the reducer supplied.
         row.li.toggleAttribute(
           "data-unread",
-          at >= 0 && (newestFirst ? index <= at : index >= at),
+          past || (at >= 0 && (newestFirst ? index <= at : index >= at)),
         );
         if (index === at) {
           row.li.dataset.edge = newestFirst ? "after" : "before";
