@@ -422,28 +422,41 @@ export class TimelineView {
   }
 
   private refreshRowControls(remountRendered: boolean): void {
-    const serial = (this.renderSerial += 1);
-    let remounted = false;
-    for (const [key, row] of [...this.rows.entries()]) {
-      // Resolvers and renderer teardown are host code and may re-enter the
-      // controller; a nested render then owns the rows.
-      if (this.destroyed || serial !== this.renderSerial) {
+    // Invalidate every affected row before any host code runs. Renderer
+    // teardown and action resolvers may re-enter the controller; a nested
+    // render then re-creates each invalidated row with the current settings
+    // instead of reusing it under its unchanged projection key.
+    const remount: Row[] = [];
+    if (remountRendered) {
+      for (const [key, row] of [...this.rows.entries()]) {
+        if (row.handle !== null) {
+          this.rows.delete(key);
+          remount.push(row);
+        }
+      }
+    }
+    const kept = [...this.rows.entries()];
+    // Any render already in progress belongs to the previous settings.
+    this.renderSerial += 1;
+    for (const row of remount) {
+      if (this.destroyed) {
         return;
       }
-      if (this.rows.get(key) !== row) {
-        continue;
+      row.destroy();
+    }
+    for (const [key, row] of kept) {
+      if (this.destroyed) {
+        return;
       }
-      if (remountRendered && row.handle !== null) {
-        this.rows.delete(key);
-        row.destroy();
-        remounted = true;
-      } else {
+      // A nested context/access change may have discarded the row.
+      if (this.rows.get(key) === row) {
         row.syncActions();
       }
     }
-    if (this.destroyed || serial !== this.renderSerial || !remounted) {
+    if (this.destroyed || remount.length === 0) {
       return;
     }
+    // Re-create invalidated rows that no nested render already replaced.
     const state = this.controller?.getState();
     if (state) {
       this.render(state);
@@ -1165,7 +1178,16 @@ export class TimelineView {
       actionId: action.id,
     });
     try {
-      action.onSelect.call(action.receiver, input);
+      const result: unknown = action.onSelect.call(action.receiver, input);
+      if (
+        result !== null &&
+        typeof result === 'object' &&
+        typeof (result as PromiseLike<unknown>).then === 'function'
+      ) {
+        // An async callback (for example an awaited delete request) must not
+        // surface as an unhandled rejection either.
+        (result as PromiseLike<unknown>).then(undefined, () => {});
+      }
     } catch {
       // Host action failures stay inside the callback.
     }

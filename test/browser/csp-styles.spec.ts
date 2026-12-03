@@ -127,7 +127,7 @@ test.describe('strict CSP styling (issue #3)', () => {
       const shadow = element.shadowRoot as ShadowRoot;
       const timelineSheet = shadow.adoptedStyleSheets[0] as CSSStyleSheet;
       const hostSheet = new CSSStyleSheet();
-      hostSheet.replaceSync(':host { outline: 0 solid transparent; }');
+      hostSheet.replaceSync(':host { font-size: 20px; }');
       shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, hostSheet];
       const snapshot = () =>
         shadow.adoptedStyleSheets.map((sheet) =>
@@ -137,11 +137,13 @@ test.describe('strict CSP styling (issue #3)', () => {
       const afterRemount = snapshot();
       window.__csp?.remount();
       const afterSecondRemount = snapshot();
-      return { afterRemount, afterSecondRemount };
+      const hostOverride = getComputedStyle(element).fontSize;
+      return { afterRemount, afterSecondRemount, hostOverride };
     });
-    expect(lifecycle.afterRemount.filter((name) => name === 'timeline')).toHaveLength(1);
-    expect(lifecycle.afterRemount).toContain('host');
-    expect(lifecycle.afterSecondRemount.filter((name) => name === 'timeline')).toHaveLength(1);
+    // The standard sheet stays first so host overrides keep precedence.
+    expect(lifecycle.afterRemount).toEqual(['timeline', 'host']);
+    expect(lifecycle.afterSecondRemount).toEqual(['timeline', 'host']);
+    expect(lifecycle.hostOverride).toBe('20px');
     await expect(page.locator('#csp-element-a [part~="comment"]')).toBeVisible();
     expect(await styleProbe(page, '#csp-element-a')).toMatchObject({
       styleElements: 0,

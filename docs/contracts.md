@@ -244,7 +244,7 @@ T3 で `submit` / `resolveSubmission` / `retrySubmission` を実装しました�
 - parts は `root`、`header`、`status`、`list`、`entry`、`comment`、`activity`、`composer`、`submit-button`、`pagination`、`entry-actions`、`entry-action`。内部 DOM の全階層は公開しません。`entry-actions` / `entry-action` は 6.4.1 のホスト操作グループとボタンです。
 - CSS 変数は `--timeline-background`、`--timeline-text`、`--timeline-muted`、`--timeline-border`、`--timeline-accent`、`--timeline-internal-background`、`--timeline-font-family`、`--timeline-radius`、`--timeline-surface`、`--timeline-on-accent`、`--timeline-control-border`。すべて `var(--timeline-*, fallback)` として読み、ホスト側の指定を上書きしません。既定フォントは system font で、外部 font / image / CDN を読みません。
 - `--timeline-surface`（カード・コントロール・送信結果 notice の面）、`--timeline-on-accent`（accent 塗りの標準送信ボタン上の文字）、`--timeline-control-border`（入力欄・コントロール・エラー notice の枠）は任意です。未指定時は従来の内部 light / dark 値へ完全に fallback し、既定表示は変わりません。`--timeline-accent` を独自色にする場合は `--timeline-on-accent` も組で指定し、WCAG AA コントラストを維持してください。内部メモの面は従来どおり `--timeline-internal-background` です。
-- 標準スタイルは strict CSP（`default-src 'self'`、`'unsafe-inline'` なし）で動作します。`TIMELINE_CSS` は document ごとに 1 つの constructed `CSSStyleSheet` として各 shadow root の `adoptedStyleSheets` へ追加し、`<style>` 要素・`style` 属性・Trusted Types sink を作りません。複数インスタンスは同じ sheet を共有し、切断・再接続・`destroy()` では TimelineKit 自身の sheet だけを追加・除去します（参照数管理）。ホストが同じ shadow root へ adopt した sheet は残します。constructable stylesheets を持たない DOM 実装（unit test 用 DOM）だけ `<style>` へ fallback し、Chromium / Firefox / WebKit では使いません。
+- 標準スタイルは strict CSP（`default-src 'self'`、`'unsafe-inline'` なし）で動作します。`TIMELINE_CSS` は document ごとに 1 つの constructed `CSSStyleSheet` として各 shadow root の `adoptedStyleSheets` へ追加し、`<style>` 要素・`style` 属性・Trusted Types sink を作りません。複数インスタンスは同じ sheet を共有し、切断・再接続・`destroy()` では TimelineKit 自身の sheet だけを追加・除去します（参照数管理）。ホストが同じ shadow root へ adopt した sheet は残し、標準 sheet は常に先頭へ置くため、再接続後もホスト sheet が cascade で優先されます。constructable stylesheets を持たない DOM 実装（unit test 用 DOM）だけ `<style>` へ fallback し、Chromium / Firefox / WebKit では使いません。
 
 ### 6.4 renderer
 
@@ -252,7 +252,7 @@ T3 で `submit` / `resolveSubmission` / `retrySubmission` を実装しました�
 - renderer は行の本文領域だけを担当します。actor・正確な日時・audience・詳細操作は標準 UI が保持します。`mount()` の例外はその行だけ標準表示へ fallback し、`destroy()` の例外は次の処理を止めません。
 - `projectionVersion` 変更、entry 消滅、locale / timeZone / dictionary / renderers 変更、context / access 世代変更、destroy で古い renderer を `destroy()` して再 mount します。同じ `id` + `projectionVersion` の refresh では再 mount しません。
 - `EntryRendererRegistry` と `TimelineDictionary` は own-property lookup のみを使います。prototype chain のキー（`constructor` 等）を renderer や文言として解決しません。
-- `EntryRendererContext` は `{ locale, timeZone, readonly, onOpenEntry }` です。`readonly` は mount 時点の値で、`readonly` が変わるとホスト renderer の行だけを再 mount するため、1 回の mount 中に古くなりません。標準表示だけの行は再 mount せず DOM・展開状態を保ちます。
+- `EntryRendererContext` は `{ locale, timeZone, readonly, onOpenEntry }` です。`readonly` は mount 時点の値で、`readonly` が変わるとホスト renderer の行だけを再 mount するため、1 回の mount 中に古くなりません。対象行は host の `destroy()` を呼ぶ前にすべて無効化するので、`destroy()` 内の同期 refresh 等で再入しても旧 `readonly` の行は残りません。標準表示だけの行は再 mount せず DOM・展開状態を保ちます。
 
 #### 6.4.1 エントリ操作（`entryActions`）
 
@@ -261,7 +261,7 @@ T3 で `submit` / `resolveSubmission` / `retrySubmission` を実装しました�
 - 既定の accessible name は `timeline.entry.actionLabel`（`{action}: {actor}, {time}`）で、同じ「編集」ボタンが並んでも区別できます。`accessibleLabel` で上書きできます。
 - resolver は `contentState: 'visible'` の行だけで、かつ `readonly` でないときだけ呼びます。`deleted` / `redacted` 行と readonly 中は変更操作を表示しません。認可判断はホストの責務で、表示した操作もサーバー側で再検査してください。
 - resolver は行の作成時（`id` + `projectionVersion` の変更で行は作り直されます）と、`readonly` または resolver 自体の変更時に全行で再実行します。同じ projection の refresh では再実行しません。編集・削除後はホストが API 完了後に `refresh()` し、provider が `projectionVersion` を増やすか `contentState: 'deleted'` を返すことで行が更新されます。
-- `onSelect` は `{ scope, entryId, projectionVersion, actionId }` だけを受け取ります（本文や DOM は渡しません）。scope / viewer / access 世代が変わった後、`readonly` になった後、destroy 後の古いボタンからは呼びません。resolver の例外・不正な action（`id` / `label` / `onSelect` 不足、空 label、重複 `id`）はその行の該当操作だけを落とし、`onSelect` の例外も一覧・composer を止めません。
+- `onSelect` は `{ scope, entryId, projectionVersion, actionId }` だけを受け取ります（本文や DOM は渡しません）。scope / viewer / access 世代が変わった後、`readonly` になった後、destroy 後の古いボタンからは呼びません。resolver の例外・不正な action（`id` / `label` / `onSelect` 不足、空 label、重複 `id`）はその行の該当操作だけを落とし、`onSelect` の例外や reject された Promise（async callback）も一覧・composer を止めず、未処理の rejection にもしません。
 
 ### 6.5 DOM イベント
 

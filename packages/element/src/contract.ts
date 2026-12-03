@@ -150,9 +150,9 @@ export type TimelineEntryAction = {
   /**
    * Activation callback. Not called after the row's scope, viewer, or access
    * generation changed, after `readonly` was set, or after destroy. Exceptions
-   * are isolated to the callback.
+   * and rejected promises are isolated to the callback.
    */
-  onSelect(input: TimelineEntryActionInput): void;
+  onSelect(input: TimelineEntryActionInput): void | PromiseLike<unknown>;
 };
 
 /** Identity-only detail passed to `TimelineEntryAction.onSelect`. */

@@ -30,10 +30,17 @@ type SetupKind = 'setupFunctional' | 'setupElement';
 async function setupWithActions(
   page: Page,
   kind: SetupKind,
-  options: { readonly?: boolean; theme?: 'light' | 'dark'; variant?: 'normal' | 'faulty'; renderer?: boolean } = {},
+  options: {
+    readonly?: boolean;
+    theme?: 'light' | 'dark';
+    variant?: 'normal' | 'faulty';
+    renderer?: boolean;
+    /** The renderer's destroy() synchronously refreshes the element (re-entrancy). */
+    refreshOnDestroy?: boolean;
+  } = {},
 ): Promise<void> {
   await page.evaluate(
-    async ({ kind, readonly, theme, variant, renderer }) => {
+    async ({ kind, readonly, theme, variant, renderer, refreshOnDestroy }) => {
       const url = '/test/browser/support/page-harness.ts';
       const harness = (await import(/* @vite-ignore */ url)) as Record<
         string,
@@ -62,6 +69,17 @@ async function setupWithActions(
         if (variant === 'faulty') {
           if (entry.id === 'evt_t2_comment_1') {
             throw new Error('resolver boom');
+          }
+          if (entry.id === 'evt_t2_comment_2') {
+            return [
+              {
+                id: 'delete',
+                label: 'Delete',
+                async onSelect() {
+                  throw new Error('async action boom');
+                },
+              },
+            ];
           }
           if (entry.id === 'evt_t2_internal_1') {
             return [
@@ -94,7 +112,15 @@ async function setupWithActions(
                 text.className = 'custom-renderer';
                 text.textContent = `custom:${entry.id}`;
                 target.append(text);
-                return { destroy() {} };
+                return {
+                  destroy() {
+                    if (refreshOnDestroy) {
+                      (document.querySelector('#timeline-0') as HTMLElement & {
+                        refresh(): void;
+                      }).refresh();
+                    }
+                  },
+                };
               },
             },
           }
@@ -113,6 +139,7 @@ async function setupWithActions(
       theme: options.theme ?? 'light',
       variant: options.variant ?? 'normal',
       renderer: options.renderer ?? false,
+      refreshOnDestroy: options.refreshOnDestroy ?? false,
     },
   );
 }
@@ -254,6 +281,25 @@ test.describe('host entry actions (issue #5)', () => {
     expect(await page.evaluate(() => window.__tk?.calls.length ?? -1)).toBe(callsBefore);
   });
 
+  test('a renderer teardown that refreshes still remounts every row with the new readonly', async ({ page }) => {
+    await openFixture(page);
+    await setupWithActions(page, 'setupElement', {
+      readonly: true,
+      renderer: true,
+      refreshOnDestroy: true,
+    });
+    await waitForLoadedEntries(page, '#timeline-0');
+    await expect(page.locator('#timeline-0 .custom-renderer')).toHaveCount(3);
+    await page.evaluate(() => {
+      document.querySelector('#timeline-0')?.removeAttribute('readonly');
+    });
+    await expect
+      .poll(async () => (await actionLog(page)).rendererReadonly)
+      .toEqual([true, true, true, false, false, false]);
+    await expect(page.locator('#timeline-0 .custom-renderer')).toHaveCount(3);
+    await expect(page.locator('#timeline-0 [part~="entry-action"]')).toHaveCount(6);
+  });
+
   test('a throwing resolver, malformed actions, and a throwing action stay isolated', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -271,6 +317,9 @@ test.describe('host entry actions (issue #5)', () => {
     await rows.nth(1).getByRole('button', { name: /^Edit:/ }).click();
     await rows.nth(1).getByRole('button', { name: /^Delete:/ }).click();
     expect((await actionLog(page)).selected.map((item) => item.actionId)).toEqual(['delete']);
+    // A rejected async callback is not an unhandled rejection.
+    await rows.nth(3).getByRole('button', { name: /^Delete:/ }).click();
+    await page.waitForTimeout(100);
     // The composer and the list keep working.
     await expect(page.locator(`${host} textarea.composer-text`)).toBeEditable();
     expect(errors).toEqual([]);

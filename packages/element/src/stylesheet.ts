@@ -8,7 +8,8 @@
  * timeline fully styled without a `securitypolicyviolation`.
  *
  * Adoption is reference-counted per shadow root, and only this module's own
- * sheet is added or removed: sheets a host adopted on the same root are kept.
+ * sheet is added or removed: sheets a host adopted on the same root are kept
+ * and stay after the standard sheet in the cascade.
  * A runtime that is torn down while a newer runtime already adopted the same
  * root (for example a host re-appending `<timeline-kit>` from a synchronous
  * teardown callback) therefore never strips the newer connection's styles.
@@ -55,7 +56,9 @@ function adoptSheet(shadow: ShadowRoot): TimelineStyleHandle | null {
     return null;
   }
   if (!shadow.adoptedStyleSheets.includes(sheet)) {
-    shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
+    // Always first: sheets a host adopted on the same root keep cascade
+    // precedence over the defaults, also after a disconnect/reconnect.
+    shadow.adoptedStyleSheets = [sheet, ...shadow.adoptedStyleSheets];
   }
   owners.set(shadow, (owners.get(shadow) ?? 0) + 1);
   let released = false;
