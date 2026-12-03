@@ -987,6 +987,7 @@ export class TimelineView {
 
     const capturedHandle = handle;
     let destroyed = false;
+    let actionRevision = 0;
     return {
       key: `${entry.id}\u0000${entry.projectionVersion}`,
       entry,
@@ -1000,14 +1001,18 @@ export class TimelineView {
         if (destroyed) {
           return;
         }
+        const revision = ++actionRevision;
         const next = this.buildActions(entry);
-        actions?.remove();
-        actions = null;
-        if (destroyed || !next) {
+        // A resolver can synchronously change readonly or replace itself.
+        // If that re-renders this row's actions, keep the newer result.
+        if (destroyed || revision !== actionRevision) {
           return;
         }
+        actions?.remove();
         actions = next;
-        li.append(next);
+        if (next) {
+          li.append(next);
+        }
       },
       destroy() {
         if (destroyed) {

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import type { TimelineKitElement } from '../../packages/element/src/index.js';
 import { deepActiveText, openFixture, waitForLoadedEntries } from './support/setup.js';
 
 /**
@@ -279,6 +280,24 @@ test.describe('host entry actions (issue #5)', () => {
     });
     expect((await actionLog(page)).selected).toEqual([]);
     expect(await page.evaluate(() => window.__tk?.calls.length ?? -1)).toBe(callsBefore);
+  });
+
+  test('a resolver that sets readonly cannot leave an edit button behind', async ({ page }) => {
+    await openFixture(page);
+    await setupWithActions(page, 'setupElement');
+    const timeline = page.locator('#timeline-0');
+    const actions = timeline.locator('[part~="entry-action"]');
+    await expect(actions).toHaveCount(6);
+
+    await timeline.evaluate((host: TimelineKitElement) => {
+      host.entryActions = () => {
+        host.readonly = true;
+        return [{ id: 'edit', label: 'Edit', onSelect() {} }];
+      };
+    });
+
+    await expect(timeline).toHaveAttribute('readonly', '');
+    expect(await actions.count()).toBe(0);
   });
 
   test('a renderer teardown that refreshes still remounts every row with the new readonly', async ({ page }) => {
