@@ -10,6 +10,7 @@ import {
   type EditAttachment,
 } from "@timelinekit/core/v2/edits";
 import type { ReadonlyScope } from "@timelinekit/core";
+import { adoptRootStyles } from "./styles.js";
 import {
   mountAttachmentComposer,
   mountAttachmentProjection,
@@ -171,10 +172,8 @@ export function mountEditView(
   form.append(reasonLabel, no, yes);
   dialog.append(heading, form);
   root.append(dialog);
-  const style = document.createElement("style");
-  style.textContent =
-    ".timeline-edit-delete:modal{overscroll-behavior:contain} .timeline-edit-delete::backdrop{overflow:hidden;overscroll-behavior:contain}";
-  root.append(style);
+  // Adopted on first open, when the dialog is connected to its final root.
+  let unstyle: (() => void) | null = null;
   const ctrl = () => {
     const c = new AbortController();
     tasks.add(c);
@@ -199,6 +198,7 @@ export function mountEditView(
     options.transport.clear?.();
     options.attachments.clear?.();
     if (dialog.open) dialog.close();
+    unstyle?.();
     root.remove();
     if (notify) options.onAccessLost?.();
   };
@@ -646,6 +646,10 @@ export function mountEditView(
     reason.required = current.capabilities.requiresDeleteReason;
     reasonLabel.hidden = !reason.required;
     dialog.returnValue = "";
+    unstyle ??= adoptRootStyles(
+      dialog,
+      ".timeline-edit-delete:modal{overscroll-behavior:contain}.timeline-edit-delete::backdrop{overflow:hidden;overscroll-behavior:contain}",
+    );
     dialog.showModal();
   };
   dialog.addEventListener("close", () => {

@@ -1,6 +1,7 @@
 import { richDataFromDoc } from "./rich-doc.js";
 import { allowEditorTab } from "./editor-keyboard.js";
 import { installRetargetedTextInput } from "./editor-input.js";
+import { adoptRootStyles } from "./styles.js";
 import { createEditor } from "@nobita/element";
 import {
   findBlock,
@@ -698,9 +699,11 @@ export function mountAttachmentComposer(
     allowEditorTab(root, editorEvents.signal, () => {
       if (editor && !editor.store.selection) editor.focus();
     });
-    const style = document.createElement("style");
-    style.textContent = ".nb-title { display: none; }";
-    root.append(style);
+    // `root` is the editor's shadow root; released when this editor is replaced or revoked.
+    editorEvents.signal.addEventListener(
+      "abort",
+      adoptRootStyles(root, ".nb-title{display:none}"),
+    );
     installRetargetedTextInput(
       root,
       editorEvents.signal,

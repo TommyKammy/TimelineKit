@@ -167,6 +167,12 @@ try {
 
 let upstream;
 const accessVersion = host.attachmentCapabilities(session, scope).accessVersion;
+// `'unsafe-inline'` in style-src is needed only by the pinned Nobita editor:
+// `@nobita/element` src/editor.ts (Editor constructor, `document.createElement('style')`
+// with its whole stylesheet, appended to the editor shadow root). Without it the
+// page reports one `style-src-elem` violation per editor and the editor is unstyled.
+// TimelineKit's adapter adopts constructed stylesheets instead; `assertStyleSources`
+// below fails if adapter code creates any `<style>` element.
 const policy =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
 let server, browser;
@@ -178,11 +184,14 @@ try {
     import {mountConversationView} from ${JSON.stringify(root + '/adapters/nobita/dist/conversation.js')};
     import {createConversationHttpClient} from ${JSON.stringify(root + '/examples/host/src/conversation-http-client.ts')};
     import {createAttachmentHttpClient} from ${JSON.stringify(root + '/examples/host/src/attachments-http-client.ts')};
+    import {mountEditView} from ${JSON.stringify(root + '/adapters/nobita/dist/edits.js')};
+    import {createEditHttpClient} from ${JSON.stringify(root + '/examples/host/src/edits-http-client.ts')};
     const scope=${JSON.stringify(scope)}, accessVersion=${JSON.stringify(accessVersion)}, csrfToken=${JSON.stringify(session.csrfToken)};
     const transport=createConversationHttpClient({scope,accessVersion,csrfToken});
     const attachments=()=>createAttachmentHttpClient({scope,accessVersion,csrfToken});
     mountConversationView(document.querySelector('#host'),{scope,accessVersion,transport,attachments,newOperationId:()=>crypto.randomUUID()});
     mountSearchView(document.querySelector('#search'),{scope,accessVersion,transport:createSearchHttpTransport({scope,accessVersion,csrfToken}),onNavigate:()=>{}});
+    globalThis.mountEdit=async(entryId)=>{const edits=createEditHttpClient({scope,accessVersion,csrfToken});mountEditView(document.querySelector('#edit'),{scope,accessVersion,projection:await edits.projection(entryId),transport:edits,attachments:attachments(),newOperationId:()=>crypto.randomUUID()});};
   `,
   );
   const bundle = await build({
@@ -203,7 +212,7 @@ try {
         'set-cookie': `tk_session=${encodeURIComponent(session.token)}; Path=/; HttpOnly; SameSite=Strict`,
       });
       res.end(
-        '<!doctype html><html><head><meta charset="utf-8"><title>Timeline security fixture</title></head><body><main id="host"></main><section id="search"></section><script src="/monitor.js"></script><script type="module" src="/app.js"></script></body></html>',
+        '<!doctype html><html><head><meta charset="utf-8"><title>Timeline security fixture</title></head><body><main id="host"></main><section id="search"></section><section id="edit"></section><script src="/monitor.js"></script><script type="module" src="/app.js"></script></body></html>',
       );
       return;
     }
@@ -276,6 +285,39 @@ try {
     }
   }
 
+  // The only `<style>` elements allowed are Nobita's own, one per editor shadow
+  // root ahead of `.nb-root`. Adapter rules must arrive as adopted sheets.
+  async function assertStyleSources() {
+    const audit = await page.evaluate(() => {
+      const roots = [document];
+      for (let i = 0; i < roots.length; i++)
+        for (const el of roots[i].querySelectorAll('*'))
+          if (el.shadowRoot) roots.push(el.shadowRoot);
+      const foreign = [];
+      let editors = 0;
+      for (const r of roots) {
+        const styles = [...r.querySelectorAll('style')];
+        const nobita =
+          r instanceof ShadowRoot &&
+          r.firstElementChild?.localName === 'style' &&
+          r.firstElementChild.nextElementSibling?.classList.contains('nb-root');
+        if (nobita) {
+          editors++;
+          styles.shift();
+          const title = r.querySelector('.nb-title');
+          if (title && getComputedStyle(title).display !== 'none')
+            foreign.push('editor title visible');
+        }
+        for (const s of styles)
+          foreign.push(s.parentNode?.nodeName + ': ' + s.textContent.slice(0, 60));
+      }
+      return { foreign, editors };
+    });
+    if (audit.foreign.length)
+      throw Error(`TimelineKit created <style>: ${JSON.stringify(audit.foreign)}`);
+    return audit.editors;
+  }
+
   await page
     .getByText('CSP root <img src=x onerror=alert(1)> payload', { exact: true })
     .waitFor({ timeout: 5000 });
@@ -320,6 +362,8 @@ try {
   await assertNoViolations();
   const editor = page.locator('[contenteditable=true]').last();
   await editor.waitFor({ timeout: 5000 });
+  if (!(await assertStyleSources()))
+    throw Error('reply editor shadow root not found');
   await editor.click();
   await page
     .context()
@@ -367,6 +411,22 @@ try {
   if (await page.locator('#host img, #search img').count())
     throw Error('hostile markup created an image');
   await assertNoViolations();
+  await page.evaluate((id) => globalThis.mountEdit(id), replyId);
+  await page
+    .locator('#edit')
+    .getByRole('button', { name: 'Delete', exact: true })
+    .click();
+  const dialog = page.locator('#edit dialog');
+  await dialog.waitFor({ timeout: 5000 });
+  if (
+    (await dialog.evaluate((d) => getComputedStyle(d).overscrollBehaviorY)) !==
+    'contain'
+  )
+    throw Error('delete dialog overscroll rule not adopted');
+  await assertStyleSources();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+  await assertNoViolations();
   console.log(
     JSON.stringify({
       csp: true,
@@ -375,6 +435,8 @@ try {
       appLoaded: true,
       threadOpened: true,
       pasteAndReload: true,
+      editDialogOpened: true,
+      adapterStyleElements: 0,
     }),
   );
 } finally {
