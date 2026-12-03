@@ -60,8 +60,6 @@ jobs:
   browser:
     name: browser and integration
     runs-on: ubuntu-24.04
-    env:
-      TIMELINEKIT_CAPTURE_DIR: ${{ runner.temp }}/timelinekit-captures
     timeout-minutes: 35
     steps:
       - name: Checkout
@@ -89,6 +87,8 @@ jobs:
         run: sudo apt-get install -y fonts-noto-cjk
       - name: Typecheck the integration host
         run: pnpm typecheck:integration
+      - name: Set the temporary screenshot directory
+        run: echo "TIMELINEKIT_CAPTURE_DIR=$RUNNER_TEMP/timelinekit-captures" >> "$GITHUB_ENV"
       - name: Browser UI tests (Chromium, Firefox, WebKit)
         run: pnpm test:browser --workers=2
       - name: Integration tests (Chromium, Firefox, WebKit)
