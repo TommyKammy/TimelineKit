@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 2,
+  "scope": {
+    "tenantId": "t",
+    "subject": {
+      "type": "case",
+      "id": "1"
+    }
+  },
+  "query": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "cursor": null
+}

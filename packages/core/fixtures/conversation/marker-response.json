@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 2,
+  "scope": {
+    "tenantId": "tenant_example",
+    "subject": {
+      "type": "incident",
+      "id": "INC-EXAMPLE-001"
+    }
+  },
+  "surface": {
+    "kind": "main"
+  },
+  "targetId": "evt_example_comment_01",
+  "accessVersion": "access1",
+  "marker": "opaque"
+}

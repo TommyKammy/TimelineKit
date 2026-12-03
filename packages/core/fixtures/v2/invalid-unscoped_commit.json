@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 2,
+  "status": "committed",
+  "operationId": "op1",
+  "targetId": "evt_example_comment_01",
+  "writeRevision": "wr2",
+  "projectionVersion": 2
+}

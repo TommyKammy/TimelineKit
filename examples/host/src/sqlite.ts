@@ -10,6 +10,8 @@
 
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+// @ts-ignore Node type stripping requires an explicit .ts specifier.
+import { initializeSearchAlgorithmInTransaction } from './search-index.ts';
 
 // @ts-ignore Node type stripping requires an explicit .ts specifier.
 import { HostError, isBusyError } from './errors.ts';
@@ -20,6 +22,43 @@ const SCHEMA_SQL = readFileSync(
 );
 const MIGRATION_SQL = readFileSync(
   new URL('../migrations/002-t3-host.sql', import.meta.url),
+  'utf8',
+);
+const M1_MIGRATION_SQL = readFileSync(
+  new URL('../migrations/003-v02-m1.sql', import.meta.url),
+  'utf8',
+);
+const M2_MIGRATION_SQL = readFileSync(
+  new URL('../migrations/004-v02-rich.sql', import.meta.url),
+  'utf8',
+);
+const M3_MIGRATION_SQL = readFileSync(
+  new URL('../migrations/005-v02-attachments.sql', import.meta.url),
+  'utf8',
+);
+const M3_MENTIONS_SQL = readFileSync(
+  new URL('../migrations/006-v02-mentions.sql', import.meta.url),
+  'utf8',
+);
+const M4_MIGRATION_SQL = readFileSync(
+  new URL('../migrations/007-v02-edits.sql', import.meta.url),
+  'utf8',
+);
+const M5_MIGRATION_SQL = readFileSync(
+  new URL('../migrations/008-v02-sync.sql', import.meta.url),
+  'utf8',
+);
+const M6_MIGRATION_SQL = readFileSync(
+  new URL('../migrations/009-v02-search.sql', import.meta.url),
+  'utf8',
+);
+const M7_MIGRATION_SQL = readFileSync(
+  new URL('../migrations/010-v02-conversation.sql', import.meta.url),
+  'utf8',
+);
+
+const M7_READ_AUDIENCES_SQL = readFileSync(
+  new URL('../migrations/011-v02-read-audiences.sql', import.meta.url),
   'utf8',
 );
 
@@ -35,15 +74,31 @@ export function openHostDatabase(databasePath: string): HostDatabase {
     db.exec('PRAGMA busy_timeout = 5000;');
     db.exec('PRAGMA foreign_keys = ON;');
     db.exec('PRAGMA journal_mode = WAL;');
-    db.exec(SCHEMA_SQL);
-    db.exec(MIGRATION_SQL);
-    db.exec('PRAGMA foreign_keys = ON;');
-    const version = db.prepare('PRAGMA user_version').get() as {
-      user_version: number;
-    };
-    if (version.user_version < 2) {
-      throw new Error('T3 reference-host migration was not applied');
-    }
+    // Recheck under the write lock so concurrent openers cannot both migrate.
+    // schema.sql is also a standalone G0 artifact with connection PRAGMAs;
+    // those must not reset a newer version or change journal mode in a tx.
+    writeTransaction(db, () => {
+      const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+      if (version > 11) throw new Error(`Unsupported reference-host database version ${version}`);
+      if (version === 0) {
+        const existing = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' LIMIT 1").get();
+        if (existing) throw new Error('Unversioned non-empty reference-host database');
+        db.exec(SCHEMA_SQL.replace(/^PRAGMA .*;\s*$/gm, ''));
+      }
+      if (version < 2) db.exec(MIGRATION_SQL);
+      if (version < 3) db.exec(M1_MIGRATION_SQL);
+      if (version < 4) db.exec(M2_MIGRATION_SQL);
+      if (version < 5) db.exec(M3_MIGRATION_SQL);
+      if (version < 6) db.exec(M3_MENTIONS_SQL);
+      if (version < 7) db.exec(M4_MIGRATION_SQL);
+      if (version < 8) db.exec(M5_MIGRATION_SQL);
+      if (version < 9) db.exec(M6_MIGRATION_SQL);
+      if (version < 10) db.exec(M7_MIGRATION_SQL);
+      if (version < 11) db.exec(M7_READ_AUDIENCES_SQL);
+      // Never change an existing key automatically: incompatible runtimes
+      // keep v1 available while search remains gated until maintenance.
+      if (!db.prepare('SELECT 1 FROM timeline_search_meta WHERE singleton=1').get()) initializeSearchAlgorithmInTransaction(db);
+    });
     return db;
   } catch (error) {
     try {

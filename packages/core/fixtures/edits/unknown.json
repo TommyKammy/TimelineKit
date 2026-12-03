@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 2,
+  "scope": {
+    "tenantId": "t",
+    "subject": {
+      "type": "case",
+      "id": "1"
+    }
+  },
+  "entryId": "e1",
+  "accessVersion": "access-1",
+  "body": {
+    "format": "unsupported",
+    "codec": "future",
+    "formatVersion": 9,
+    "plainText": "😀 @田中 hello"
+  },
+  "attachments": [
+    {
+      "name": "report.pdf",
+      "mimeType": "application/pdf",
+      "size": 100,
+      "attachmentId": "a1"
+    }
+  ],
+  "mentions": [
+    {
+      "userId": "user-1",
+      "label": "田中",
+      "start": 2,
+      "end": 5
+    }
+  ],
+  "contentState": "visible",
+  "writeRevision": "w1",
+  "capabilities": {
+    "edit": false,
+    "delete": true,
+    "editableFormats": [],
+    "requiresDeleteReason": false
+  },
+  "audience": "internal",
+  "editedAt": null
+}

@@ -25,6 +25,7 @@ import { assertJsonValue, invalid, readClosedRecord, prop, readIdentifier, readT
 
 const COOKIE_NAME_DEFAULT = 'tk_session';
 const REQUEST_BYTES_MAX = 128 * 1024;
+let activeUploadBodies = 0;
 const DUMMY_PASSWORD_HASH = sha256Text('reference-host-demo-unused-password');
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
 
@@ -161,6 +162,21 @@ async function readJsonBody(
   return parsed;
 }
 
+async function readUploadBody(request: IncomingMessage): Promise<Uint8Array> {
+  const maxBytes=10*1024*1024;
+  const declared=request.headers['content-length'];
+  if (declared !== undefined && (typeof declared !== 'string' || !/^\d+$/u.test(declared) || Number(declared)>maxBytes)) throw new HostError('CONTRACT_INVALID');
+  const chunks:Buffer[]=[];
+  let total=0;
+  for await (const chunk of request) {
+    const bytes=Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total+=bytes.length;
+    if (total>maxBytes) { request.destroy(); throw new HostError('CONTRACT_INVALID'); }
+    chunks.push(bytes);
+  }
+  return new Uint8Array(Buffer.concat(chunks,total));
+}
+
 function singleParam(
   parameters: URLSearchParams,
   name: string,
@@ -257,6 +273,10 @@ export async function createReferenceHostServer(
   }
   const faults: ReferenceHostServerFaults = options.faults ?? {};
   let dropPending = faults.dropResponseAfterCommitOnce === true;
+  let streamCount=0;
+  const streamsByViewer=new Map<string,number>();
+  const conversationStreamsByViewer=new Map<string,number>();
+  const conversationStreamsBySession=new Map<string,number>();
 
   const configuredOrigins = new Set<string>(
     (options.allowedOrigins ?? []).map((origin) => String(origin)),
@@ -288,6 +308,13 @@ export async function createReferenceHostServer(
     if (typeof header !== 'string' || !allowedOrigins.has(header)) {
       throw new HostError('ACCESS_DENIED', 'origin not allowed');
     }
+  }
+
+  function requireSameOriginRead(request: IncomingMessage): void {
+    const origin=request.headers.origin;
+    if (origin !== undefined && (typeof origin !== 'string' || !allowedOrigins.has(origin))) throw new HostError('ACCESS_DENIED');
+    const site=request.headers['sec-fetch-site'];
+    if (site !== undefined && site !== 'same-origin') throw new HostError('ACCESS_DENIED');
   }
 
   function requireCsrf(
@@ -470,6 +497,374 @@ export async function createReferenceHostServer(
     const method = request.method ?? 'GET';
     const path = url.pathname;
 
+    if (path === '/api/v2/timeline/search' && method === 'POST') {
+      const session=authenticate(request); requireOrigin(request); requireCsrf(request,session);
+      const contentType=request.headers['content-type'];
+      if (typeof contentType !== 'string' || contentType.split(';',1)[0]?.trim().toLowerCase() !== 'application/json') throw new HostError('CONTRACT_INVALID');
+      const input=await readJsonBody(request,REQUEST_BYTES_MAX);
+      const controller=new AbortController();
+      const disconnected=()=>{if (!response.writableEnded) controller.abort();};
+      request.once('aborted',disconnected);
+      response.once('close',disconnected);
+      if (request.aborted || response.destroyed) controller.abort();
+      try {
+        await host.search(session.token,input,controller.signal,result=>{
+          if (controller.signal.aborted || response.destroyed) return;
+          if (result.status === 'timeout') sendJson(response,504,{schemaVersion:2,code:'UNAVAILABLE'});
+          else sendJson(response,200,result);
+        });
+      } finally {request.removeListener('aborted',disconnected); response.removeListener('close',disconnected);}
+      return;
+    }
+
+    if ((path === '/api/v2/timeline/conversation-snapshot' || path === '/api/v2/timeline/conversation-page') && method === 'GET') {
+      const session=authenticate(request);requireSameOriginRead(request);
+      assertAllowedQuery(url.searchParams,new Set(['tenantId','subjectType','subjectId','limit','cursor','surface','rootId','audience','anchorId']));
+      const rawLimit=singleParam(url.searchParams,'limit');
+      if(rawLimit!==undefined && !/^\d+$/u.test(rawLimit)) invalid('invalid limit');
+      const kind=singleParam(url.searchParams,'surface');
+      const surface=kind==='main' ? {kind:'main' as const} : {kind:'thread' as const,rootId:singleParam(url.searchParams,'rootId') ?? '',audience:singleParam(url.searchParams,'audience') as 'participants'|'internal'};
+      if((kind!=='main' && kind!=='thread') || (kind==='main' && (url.searchParams.has('rootId') || url.searchParams.has('audience')))) invalid('invalid surface');
+      const limit=rawLimit===undefined ? 30 : Number(rawLimit),scope=queryScope(url.searchParams),cursor=singleParam(url.searchParams,'cursor'),anchorId=singleParam(url.searchParams,'anchorId');
+      if(path.endsWith('conversation-snapshot')) {
+        if(cursor!==undefined) invalid('invalid cursor');
+        sendJson(response,200,host.conversationSnapshot(session.token,{scope,surface,limit,...(anchorId===undefined ? {} : {anchorId})}));
+      } else {
+        if(!cursor || anchorId!==undefined) throw new HostError('CURSOR_EXPIRED');
+        sendJson(response,200,host.conversationPage(session.token,{scope,surface,limit,cursor}));
+      }
+      return;
+    }
+    if ((path === '/api/v2/timeline/sync-snapshot' || path === '/api/v2/timeline/sync-page') && method === 'GET') {
+      const session=authenticate(request);
+      requireSameOriginRead(request);
+      assertAllowedQuery(url.searchParams,new Set(['tenantId','subjectType','subjectId','limit','cursor']));
+      const rawLimit=singleParam(url.searchParams,'limit');
+      if (rawLimit !== undefined && !/^\d+$/u.test(rawLimit)) invalid('invalid limit');
+      const cursor=singleParam(url.searchParams,'cursor');
+      const input={scope:queryScope(url.searchParams),limit:rawLimit === undefined ? 50 : Number(rawLimit),...(cursor === undefined ? {} : {cursor})};
+      sendJson(response,200,path.endsWith('sync-snapshot') ? host.syncSnapshot(session.token,input) : host.syncPage(session.token,input));
+      return;
+    }
+    if ((path === '/api/v2/timeline/sync-stream' || path === '/api/v2/timeline/conversation-stream') && method === 'GET') {
+      const session=authenticate(request);
+      requireSameOriginRead(request);
+      const isConversation=path.endsWith('conversation-stream');
+      assertAllowedQuery(url.searchParams,new Set(isConversation ? ['tenantId','subjectType','subjectId','checkpoint','surface','rootId','audience'] : ['tenantId','subjectType','subjectId','checkpoint']));
+      const scope=queryScope(url.searchParams);
+      const kind=isConversation ? singleParam(url.searchParams,'surface') : undefined;
+      if(isConversation && kind!=='main' && kind!=='thread') invalid('invalid surface');
+      if(kind==='main' && (url.searchParams.has('rootId') || url.searchParams.has('audience'))) invalid('invalid surface');
+      const surface=kind==='thread' ? {kind:'thread' as const,rootId:singleParam(url.searchParams,'rootId') ?? '',audience:singleParam(url.searchParams,'audience') as 'participants'|'internal'} : {kind:'main' as const};
+      let checkpoint=singleParam(url.searchParams,'checkpoint');
+      if (!checkpoint || Buffer.byteLength(checkpoint,'utf8')>8192) invalid('invalid checkpoint');
+      const principal=host.getSession(session.token);
+      if (!principal) throw new HostError('SESSION_EXPIRED');
+      const viewerKey=`${principal.tenantId}\u001f${principal.viewerKey}`;
+      if (streamCount>=100 || (isConversation ? (conversationStreamsByViewer.get(viewerKey) ?? 0)>=8 || (conversationStreamsBySession.get(session.token) ?? 0)>=4 : (streamsByViewer.get(viewerKey) ?? 0)>=2)) throw new HostError('RATE_LIMITED');
+      streamCount+=1;
+      const ownerStreams=isConversation ? conversationStreamsByViewer : streamsByViewer;
+      ownerStreams.set(viewerKey,(ownerStreams.get(viewerKey) ?? 0)+1);
+      if(isConversation) conversationStreamsBySession.set(session.token,(conversationStreamsBySession.get(session.token) ?? 0)+1);
+      let done=false;
+      let pollTimer:ReturnType<typeof setInterval>|undefined;
+      let heartbeatTimer:ReturnType<typeof setInterval>|undefined;
+      let drainTimer:ReturnType<typeof setTimeout>|undefined;
+      let waitingDrain=false;
+      const cleanup=()=>{
+        if (done) return;
+        done=true;
+        if (pollTimer) clearInterval(pollTimer);
+        if (heartbeatTimer) clearInterval(heartbeatTimer);
+        if (drainTimer) clearTimeout(drainTimer);
+        streamCount-=1;
+        const remaining=(ownerStreams.get(viewerKey) ?? 1)-1;
+        if (remaining>0) ownerStreams.set(viewerKey,remaining); else ownerStreams.delete(viewerKey);
+        if(isConversation) {
+          const sessionRemaining=(conversationStreamsBySession.get(session.token) ?? 1)-1;
+          if(sessionRemaining>0) conversationStreamsBySession.set(session.token,sessionRemaining); else conversationStreamsBySession.delete(session.token);
+        }
+      };
+      response.once('close',cleanup);
+      response.statusCode=200;
+      response.setHeader('content-type','text/event-stream; charset=utf-8');
+      response.setHeader('cache-control','no-store, no-transform');
+      response.setHeader('x-accel-buffering','no');
+      response.setHeader('x-content-type-options','nosniff');
+      const pump=()=>{
+        if (done || response.destroyed) { cleanup(); return; }
+        if (waitingDrain) return;
+        let closeAfter=false;
+        let backpressured=false;
+        try {
+          const emit=(frame: import('../../../packages/core/src/v2/sync/index.js').SyncFrame | import('../../../packages/core/src/v2/conversation/index.js').ConversationFrame)=>{
+            const data=JSON.stringify(frame);
+            const isDelta=frame.kind === 'delta' || frame.kind === 'conversation_delta';
+            const prefix=isDelta ? `event: delta\nid: ${frame.next}\n` : 'event: reset\n';
+            if (response.writableLength>1024*1024) { closeAfter=true; return; }
+            if (!response.write(`${prefix}data: ${data}\n\n`)) backpressured=true;
+            if (isDelta) checkpoint=frame.next; else closeAfter=true;
+          };
+          if(isConversation) host.publishConversation(session.token,scope,surface,checkpoint!,emit);
+          else host.publishSync(session.token,scope,checkpoint!,emit);
+        } catch (error) {
+          if (!response.headersSent) { cleanup(); throw error; }
+          const reason=error instanceof HostError && (error.code === 'ACCESS_DENIED' || error.code === 'SESSION_EXPIRED') ? 'access_changed' : 'gap';
+          response.write(`event: reset\ndata: ${JSON.stringify({schemaVersion:2,kind:isConversation ? 'conversation_reset' : 'reset',reason})}\n\n`);
+          closeAfter=true;
+        }
+        if (backpressured && !closeAfter) {
+          waitingDrain=true;
+          response.once('drain',()=>{ waitingDrain=false; if (drainTimer) clearTimeout(drainTimer); drainTimer=undefined; });
+          drainTimer=setTimeout(()=>{ cleanup(); response.destroy(); },10_000);
+          drainTimer.unref();
+        }
+        if (closeAfter) { cleanup(); response.end(); }
+      };
+      pump();
+      if (!done) {
+        response.flushHeaders();
+        pollTimer=setInterval(()=>{ try { pump(); } catch { cleanup(); response.destroy(); } },250);
+        heartbeatTimer=setInterval(()=>{ if (!done && !waitingDrain && !response.write(': heartbeat\n\n')) { waitingDrain=true; response.once('drain',()=>{ waitingDrain=false; if (drainTimer) clearTimeout(drainTimer); drainTimer=undefined; }); drainTimer=setTimeout(()=>{ cleanup(); response.destroy(); },10_000); drainTimer.unref(); } },15_000);
+        pollTimer.unref(); heartbeatTimer.unref();
+      }
+      return;
+    }
+
+    const editProjection=/^\/api\/v2\/timeline\/edit-projections\/([^/]+)$/u.exec(path);
+    if (editProjection && method === 'GET') {
+      const session=authenticate(request);
+      assertAllowedQuery(url.searchParams,new Set(['tenantId','subjectType','subjectId']));
+      let entryId:string;
+      try { entryId=decodeURIComponent(editProjection[1]!); } catch { invalid('invalid entry id'); }
+      sendJson(response,200,host.editProjection(session.token,queryScope(url.searchParams),entryId));
+      return;
+    }
+    if ((path === '/api/v2/timeline/edit-reservations' || path === '/api/v2/timeline/edit-commands') && method === 'POST') {
+      const session=authenticate(request); requireOrigin(request); requireCsrf(request,session);
+      const contentType=request.headers['content-type'];
+      if (typeof contentType !== 'string' || contentType.split(';',1)[0]?.trim().toLowerCase() !== 'application/json') throw new HostError('CONTRACT_INVALID');
+      const input=await readJsonBody(request,REQUEST_BYTES_MAX);
+      const result=path.endsWith('edit-reservations') ? host.reserveEdit(session.token,input) : host.commitEdit(session.token,input);
+      if (dropPending && result.status === 'committed' && !response.destroyed) { dropPending=false; response.statusCode=499; response.destroy(); return; }
+      sendJson(response,200,result);
+      return;
+    }
+
+    if (path === '/api/v2/timeline/attachment-capabilities' && method === 'GET') {
+      const session=authenticate(request);
+      assertAllowedQuery(url.searchParams,new Set(['tenantId','subjectType','subjectId']));
+      sendJson(response,200,host.attachmentCapabilities(session.token,queryScope(url.searchParams)));
+      return;
+    }
+    if (path === '/api/v2/timeline/mention-candidates' && method === 'GET') {
+      const session=authenticate(request);
+      assertAllowedQuery(url.searchParams,new Set(['tenantId','subjectType','subjectId','audience','query']));
+      sendJson(response,200,host.mentionCandidates(session.token,{schemaVersion:2,scope:queryScope(url.searchParams),audience:singleParam(url.searchParams,'audience'),query:singleParam(url.searchParams,'query')}));
+      return;
+    }
+    if ((path === '/api/v2/timeline/read-markers' || path === '/api/v2/timeline/read-commands') && method === 'POST') {
+      const session=authenticate(request); requireOrigin(request); requireCsrf(request,session);
+      const contentType=request.headers['content-type'];
+      if (typeof contentType !== 'string' || contentType.split(';',1)[0]?.trim().toLowerCase() !== 'application/json') throw new HostError('CONTRACT_INVALID');
+      const input=await readJsonBody(request,REQUEST_BYTES_MAX);
+      const result=path.endsWith('read-markers') ? host.issueReadMarker(session.token,input) : host.markRead(session.token,input);
+      if ('status' in result && dropPending && result.status==='committed' && !response.destroyed) {dropPending=false;response.statusCode=499;response.destroy();return;}
+      sendJson(response,200,result); return;
+    }
+    const readStatus=/^\/api\/v2\/timeline\/read-operations\/([^/]+)$/u.exec(path);
+    if (readStatus && method === 'GET') {
+      requireSameOriginRead(request);
+      const session=authenticate(request);
+      assertAllowedQuery(url.searchParams,new Set(['tenantId','subjectType','subjectId','surface','rootId','audience']));
+      let operationId:string;
+      try {operationId=decodeURIComponent(readStatus[1]!);} catch {invalid('invalid operation id');}
+      const kind=singleParam(url.searchParams,'surface');
+      const surface=kind==='main' ? {kind:'main'} : {kind,rootId:singleParam(url.searchParams,'rootId'),audience:singleParam(url.searchParams,'audience')};
+      if (kind==='main' && (url.searchParams.has('rootId') || url.searchParams.has('audience'))) invalid('invalid surface');
+      sendJson(response,200,host.lookupRead(session.token,{schemaVersion:2,scope:queryScope(url.searchParams),surface,operationId})); return;
+    }
+    if (path === '/api/v2/timeline/reaction-commands' && method === 'POST') {
+      const session=authenticate(request); requireOrigin(request); requireCsrf(request,session);
+      const contentType=request.headers['content-type'];
+      if (typeof contentType !== 'string' || contentType.split(';',1)[0]?.trim().toLowerCase() !== 'application/json') throw new HostError('CONTRACT_INVALID');
+      const result=host.setReaction(session.token,await readJsonBody(request,REQUEST_BYTES_MAX));
+      if (dropPending && result.status === 'committed' && !response.destroyed) {dropPending=false;response.statusCode=499;response.destroy();return;}
+      sendJson(response,200,result); return;
+    }
+    const reactionStatus=/^\/api\/v2\/timeline\/reaction-operations\/([^/]+)$/u.exec(path);
+    if (reactionStatus && method === 'GET') {
+      requireSameOriginRead(request);
+      const session=authenticate(request);
+      assertAllowedQuery(url.searchParams,new Set(['tenantId','subjectType','subjectId','surface','rootId','audience','targetId']));
+      let operationId:string;
+      try {operationId=decodeURIComponent(reactionStatus[1]!);} catch {invalid('invalid operation id');}
+      const kind=singleParam(url.searchParams,'surface');
+      const surface=kind==='main' ? {kind:'main'} : {kind,rootId:singleParam(url.searchParams,'rootId'),audience:singleParam(url.searchParams,'audience')};
+      if (kind==='main' && (url.searchParams.has('rootId') || url.searchParams.has('audience'))) invalid('invalid surface');
+      sendJson(response,200,host.lookupReaction(session.token,{schemaVersion:2,scope:queryScope(url.searchParams),surface,operationId,targetId:singleParam(url.searchParams,'targetId')})); return;
+    }
+    if ((path === '/api/v2/timeline/reply-reservations' || path === '/api/v2/timeline/replies') && method === 'POST') {
+      const session=authenticate(request); requireOrigin(request); requireCsrf(request,session);
+      const contentType=request.headers['content-type'];
+      if (typeof contentType !== 'string' || contentType.split(';',1)[0]?.trim().toLowerCase() !== 'application/json') throw new HostError('CONTRACT_INVALID');
+      const input=await readJsonBody(request,REQUEST_BYTES_MAX);
+      const result=path.endsWith('reply-reservations') ? host.reserveReply(session.token,input) : host.commitReply(session.token,input);
+      if (dropPending && result.status.status === 'committed' && !response.destroyed) { dropPending=false; response.statusCode=499; response.destroy(); return; }
+      sendJson(response,200,result);
+      return;
+    }
+    const replyStatus=/^\/api\/v2\/timeline\/reply-submissions\/([^/]+)$/u.exec(path);
+    if (replyStatus && method === 'GET') {
+      requireSameOriginRead(request);
+      const session=authenticate(request);
+      assertAllowedQuery(url.searchParams,new Set(['tenantId','subjectType','subjectId','rootId','audience']));
+      let submissionId:string;
+      try {submissionId=decodeURIComponent(replyStatus[1]!);} catch {invalid('invalid submission id');}
+      sendJson(response,200,host.lookupReply(session.token,{schemaVersion:2,scope:queryScope(url.searchParams),rootId:singleParam(url.searchParams,'rootId'),audience:singleParam(url.searchParams,'audience'),submissionId}));
+      return;
+    }
+    if ((path === '/api/v2/timeline/attachment-reservations' || path === '/api/v2/timeline/attachment-comments') && method === 'POST') {
+      const session=authenticate(request); requireOrigin(request); requireCsrf(request,session);
+      const contentType=request.headers['content-type'];
+      if (typeof contentType !== 'string' || contentType.split(';',1)[0]?.trim().toLowerCase() !== 'application/json') throw new HostError('CONTRACT_INVALID');
+      const input=await readJsonBody(request,REQUEST_BYTES_MAX);
+      const result=path.endsWith('attachment-reservations') ? host.reserveAttachments(session.token,input) : host.commitAttachments(session.token,input);
+      if (dropPending && result.status.status === 'committed' && !response.destroyed) { dropPending=false; response.statusCode=499; response.destroy(); return; }
+      sendJson(response,200,result);
+      return;
+    }
+    const attachmentStatus=/^\/api\/v2\/timeline\/attachment-submissions\/([^/]+)$/u.exec(path);
+    if (attachmentStatus && method === 'GET') {
+      const session=authenticate(request);
+      assertAllowedQuery(url.searchParams,new Set(['tenantId','subjectType','subjectId']));
+      let submissionId:string;
+      try { submissionId=decodeURIComponent(attachmentStatus[1]!); } catch { invalid('invalid submission id'); }
+      sendJson(response,200,host.richSubmissionStatus(session.token,{scope:queryScope(url.searchParams),submissionId}));
+      return;
+    }
+    const projection=/^\/api\/v2\/timeline\/attachment-projections\/([^/]+)$/u.exec(path);
+    if (projection && method === 'GET') {
+      const session=authenticate(request);
+      assertAllowedQuery(url.searchParams,new Set(['tenantId','subjectType','subjectId']));
+      let entryId:string;
+      try { entryId=decodeURIComponent(projection[1]!); } catch { invalid('invalid entry id'); }
+      sendJson(response,200,host.attachmentProjection(session.token,queryScope(url.searchParams),entryId));
+      return;
+    }
+
+    const downloadMatch=/^\/api\/v2\/timeline\/attachments\/([^/]+)$/u.exec(path);
+    if (downloadMatch && method === 'GET') {
+      const session=authenticate(request);
+      assertAllowedQuery(url.searchParams,new Set(['tenantId','subjectType','subjectId','entryId']));
+      let attachmentId:string;
+      try { attachmentId=decodeURIComponent(downloadMatch[1]!); } catch { invalid('invalid attachment id'); }
+      const bytes=await host.downloadAttachment(session.token,{schemaVersion:2,scope:queryScope(url.searchParams),entryId:singleParam(url.searchParams,'entryId'),attachmentId});
+      response.statusCode=200;
+      response.setHeader('content-type','application/octet-stream');
+      response.setHeader('content-disposition','attachment');
+      response.setHeader('x-content-type-options','nosniff');
+      response.setHeader('cache-control','no-store');
+      response.setHeader('content-length',String(bytes.byteLength));
+      response.end(bytes);
+      return;
+    }
+
+    if (path === '/api/v2/timeline/uploads' && method === 'POST') {
+      const session=authenticate(request); requireOrigin(request); requireCsrf(request,session);
+      const contentType=request.headers['content-type'];
+      if (typeof contentType !== 'string' || contentType.split(';',1)[0]?.trim().toLowerCase() !== 'application/json') throw new HostError('CONTRACT_INVALID');
+      sendJson(response,200,host.createUpload(session.token,await readJsonBody(request,REQUEST_BYTES_MAX)));
+      return;
+    }
+    const uploadMatch=/^\/api\/v2\/timeline\/uploads\/([^/]+)$/u.exec(path);
+    if (uploadMatch && ['GET','PUT','DELETE'].includes(method)) {
+      const session=authenticate(request);
+      assertAllowedQuery(url.searchParams,new Set(['tenantId','subjectType','subjectId','audience']));
+      let uploadId:string;
+      try { uploadId=decodeURIComponent(uploadMatch[1]!); } catch { invalid('invalid upload id'); }
+      const audience=singleParam(url.searchParams,'audience');
+      const input={schemaVersion:2,scope:queryScope(url.searchParams),audience,uploadId};
+      if (method === 'GET') sendJson(response,200,host.uploadState(session.token,input));
+      else {
+        requireOrigin(request); requireCsrf(request,session);
+        if (method === 'DELETE') sendJson(response,200,host.cancelUpload(session.token,input));
+        else {
+          if (host.uploadState(session.token,input).status !== 'awaiting_upload') throw new HostError('CONTRACT_INVALID');
+          if (activeUploadBodies >= 8) throw new HostError('RATE_LIMITED');
+          activeUploadBodies += 1;
+          try { sendJson(response,200,await host.uploadBytes(session.token,input,await readUploadBody(request))); }
+          finally { activeUploadBodies -= 1; }
+        }
+      }
+      return;
+    }
+
+    if (path === '/api/v2/timeline/rich-capabilities' && method === 'GET') {
+      const session = authenticate(request);
+      assertAllowedQuery(url.searchParams, new Set(['tenantId','subjectType','subjectId']));
+      sendJson(response, 200, host.richCapabilities(session.token, queryScope(url.searchParams)));
+      return;
+    }
+    if (path === '/api/v2/timeline/rich-comments' && method === 'POST') {
+      const session = authenticate(request);
+      requireOrigin(request);
+      requireCsrf(request, session);
+      const contentType = request.headers['content-type'];
+      if (typeof contentType !== 'string' || contentType.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') throw new HostError('CONTRACT_INVALID');
+      const result = host.submitRich(session.token, await readJsonBody(request, REQUEST_BYTES_MAX));
+      if (dropPending && result.status.status === 'committed' && !response.destroyed) {
+        dropPending = false;
+        response.statusCode = 499;
+        response.destroy();
+        return;
+      }
+      sendJson(response, 200, result);
+      return;
+    }
+    const richStatus = /^\/api\/v2\/timeline\/rich-submissions\/([^/]+)$/u.exec(path);
+    if (richStatus && method === 'GET') {
+      const session = authenticate(request);
+      assertAllowedQuery(url.searchParams, new Set(['tenantId','subjectType','subjectId']));
+      let submissionId: string;
+      try { submissionId = decodeURIComponent(richStatus[1]!); } catch { invalid('invalid submission id'); }
+      sendJson(response, 200, host.richSubmissionStatus(session.token, {scope:queryScope(url.searchParams), submissionId}));
+      return;
+    }
+
+    if (path === '/api/v2/timeline' && method === 'GET') {
+      const session = authenticate(request);
+      assertAllowedQuery(url.searchParams, new Set(['tenantId','subjectType','subjectId','limit','cursor']));
+      const rawLimit = singleParam(url.searchParams, 'limit');
+      if (rawLimit !== undefined && !/^\d+$/u.test(rawLimit)) invalid('limit must be an integer');
+      const cursor = singleParam(url.searchParams, 'cursor');
+      sendJson(response, 200, host.listV2(session.token, {scope:queryScope(url.searchParams), limit:rawLimit === undefined ? 50 : Number(rawLimit), ...(cursor === undefined ? {} : {cursor})}));
+      return;
+    }
+    if (path === '/api/v2/timeline/operations' && method === 'POST') {
+      const session = authenticate(request); requireOrigin(request); requireCsrf(request, session);
+      const contentType = request.headers['content-type'];
+      if (typeof contentType !== 'string' || contentType.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') throw new HostError('CONTRACT_INVALID');
+      const result = host.commandV2(session.token, await readJsonBody(request, REQUEST_BYTES_MAX));
+      if (dropPending && result.status === 'committed' && !response.destroyed) {
+        dropPending = false;
+        response.statusCode = 499;
+        response.destroy();
+        return;
+      }
+      sendJson(response, 200, result);
+      return;
+    }
+    const v2Status = /^\/api\/v2\/timeline\/operations\/([^/]+)$/u.exec(path);
+    if (v2Status && method === 'GET') {
+      const session = authenticate(request);
+      assertAllowedQuery(url.searchParams, new Set(['tenantId','subjectType','subjectId']));
+      let operationId: string;
+      try { operationId = decodeURIComponent(v2Status[1]!); } catch { invalid('invalid operation id'); }
+      sendJson(response, 200, host.lookupV2(session.token, {schemaVersion:2, scope:queryScope(url.searchParams), operationId}));
+      return;
+    }
+
     if (path === '/demo/session' && method === 'POST') {
       await handleDemoLogin(request, response);
       return;
@@ -521,7 +916,18 @@ export async function createReferenceHostServer(
           status = 499;
           code = error instanceof HostError ? error.code : 'UNAVAILABLE';
         } else {
-          status = sendError(response, error);
+          if (pathname.startsWith('/api/v2/')) {
+            const hostCode = error instanceof HostError ? error.code : 'UNAVAILABLE';
+            const mapped = hostCode === 'SESSION_EXPIRED' ? 'UNAUTHENTICATED'
+              : hostCode === 'ACCESS_DENIED' ? 'FORBIDDEN'
+              : hostCode === 'CURSOR_EXPIRED' || hostCode === 'VIEW_CHANGED' ? 'CURSOR_EXPIRED'
+              : hostCode === 'IDEMPOTENCY_CONFLICT' ? 'IDEMPOTENCY_CONFLICT'
+              : hostCode === 'CONTRACT_INVALID' ? 'INVALID_REQUEST' : 'UNAVAILABLE';
+            status = error instanceof HostError ? httpStatusFor(hostCode) : 503;
+            sendJson(response, status, {schemaVersion:2, code:mapped});
+          } else {
+            status = sendError(response, error);
+          }
           code = error instanceof HostError ? error.code : 'UNAVAILABLE';
         }
       } finally {

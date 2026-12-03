@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 2,
+  "scope": {
+    "tenantId": "t",
+    "subject": {
+      "type": "case",
+      "id": "1"
+    }
+  },
+  "audience": "internal",
+  "submissionId": "s1",
+  "body": {
+    "format": "plain",
+    "text": "😀 @田中 hello"
+  },
+  "attachments": [
+    {
+      "name": "report.pdf",
+      "mimeType": "application/pdf",
+      "size": 100,
+      "uploadId": "up-1"
+    }
+  ],
+  "mentions": [
+    {
+      "userId": "user-1",
+      "label": "田中",
+      "start": 2,
+      "end": 5
+    }
+  ]
+}

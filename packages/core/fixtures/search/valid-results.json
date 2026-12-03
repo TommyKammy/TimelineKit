@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 2,
+  "status": "ok",
+  "scope": {
+    "tenantId": "t",
+    "subject": {
+      "type": "case",
+      "id": "1"
+    }
+  },
+  "accessVersion": "a1",
+  "results": [
+    {
+      "entryId": "e1",
+      "snippet": {
+        "text": "😀 承認 <b>",
+        "ranges": [
+          {
+            "start": 2,
+            "end": 4
+          }
+        ]
+      },
+      "projectionVersion": 1
+    },
+    {
+      "entryId": "reply-1",
+      "parentEntryId": "root-1",
+      "snippet": {
+        "text": "approval",
+        "ranges": [
+          {
+            "start": 0,
+            "end": 8
+          }
+        ]
+      },
+      "projectionVersion": 1
+    }
+  ],
+  "nextCursor": "opaque"
+}

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "scope": {
+    "tenantId": "t",
+    "subject": {
+      "type": "case",
+      "id": "1"
+    }
+  },
+  "audience": "internal",
+  "submissionId": "s2",
+  "body": {
+    "format": "plain",
+    "text": ""
+  },
+  "attachments": [
+    {
+      "name": "report.pdf",
+      "mimeType": "application/pdf",
+      "size": 100,
+      "uploadId": "up-1"
+    }
+  ],
+  "mentions": []
+}

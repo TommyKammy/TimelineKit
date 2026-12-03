@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:timelinekit:schema:v2:sync:m5",
+  "description": "Transport-neutral M5 structural shapes. Runtime checks scoped entries, distinct IDs/checkpoints and UTF-8 limits; host owns token binding and current authorization.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/snapshot"
+    },
+    {
+      "$ref": "#/$defs/delta"
+    },
+    {
+      "$ref": "#/$defs/reset"
+    },
+    {
+      "$ref": "#/$defs/page"
+    }
+  ],
+  "$defs": {
+    "token": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8192,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+    },
+    "change": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "upsert"
+            },
+            "placement": {
+              "enum": [
+                "existing",
+                "new"
+              ]
+            },
+            "entry": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/page/properties/entries/items"
+            },
+            "companion": {
+              "$ref": "urn:timelinekit:schema:v2:edits:m4#/$defs/projection"
+            }
+          },
+          "required": [
+            "type",
+            "placement",
+            "entry"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "remove"
+            },
+            "entryId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            }
+          },
+          "required": [
+            "type",
+            "entryId"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "snapshot": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "kind": {
+          "const": "snapshot"
+        },
+        "checkpoint": {
+          "$ref": "#/$defs/token"
+        },
+        "page": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/page"
+        },
+        "companions": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "urn:timelinekit:schema:v2:edits:m4#/$defs/projection"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "kind",
+        "checkpoint",
+        "page",
+        "companions"
+      ],
+      "additionalProperties": false
+    },
+    "delta": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "kind": {
+          "const": "delta"
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "viewId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "accessVersion": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "base": {
+          "$ref": "#/$defs/token"
+        },
+        "next": {
+          "$ref": "#/$defs/token"
+        },
+        "changes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/change"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "kind",
+        "scope",
+        "viewId",
+        "accessVersion",
+        "base",
+        "next",
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "reset": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "kind": {
+          "const": "reset"
+        },
+        "reason": {
+          "enum": [
+            "gap",
+            "expired",
+            "overflow",
+            "access_changed"
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "kind",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "page": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "kind": {
+          "const": "page"
+        },
+        "page": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/page"
+        },
+        "companions": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "urn:timelinekit:schema:v2:edits:m4#/$defs/projection"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "kind",
+        "page",
+        "companions"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

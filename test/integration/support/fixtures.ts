@@ -22,7 +22,9 @@ import {
   type Page,
 } from '@playwright/test';
 
-export const SCREENSHOT_DIR = 'test/integration/screenshots';
+export const SCREENSHOT_DIR = process.env.TIMELINEKIT_CAPTURE_DIR
+  ? join(process.env.TIMELINEKIT_CAPTURE_DIR, 'integration')
+  : 'test/integration/screenshots';
 
 const STATE_FILE =
   process.env.TIMELINEKIT_INTEGRATION_STATE ??

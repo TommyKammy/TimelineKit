@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 2,
+  "status": "pending",
+  "operationId": "op1",
+  "retryAfterMs": 1000
+}

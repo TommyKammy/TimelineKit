@@ -2,6 +2,8 @@
 
 設計書 v0.1 第 13 章の Phase を、G0 の成果と次の変更単位に落としたものです。受入ケースの追跡は [acceptance-tracking.md](acceptance-tracking.md)、公開契約は [contracts.md](contracts.md) を参照してください。
 
+> v0.1の後続機能を具体化する新しい計画は[v0.2の受入記録](v0.2-acceptance-tracking.md)を参照してください。本書のT1〜T4の成果・T5/T6延期の記載はv0.1段階の記録として残し、v0.2の実装完了を意味しません。
+
 ## 現在の状態
 
 | Phase | 状態 | 内容 |

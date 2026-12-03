@@ -48,7 +48,7 @@ describe('fixture manifest', () => {
   });
 
   it('covers every schema and both outcomes', () => {
-    const kinds: SchemaName[] = ['entry', 'page', 'submission-status'];
+    const kinds: SchemaName[] = ['entry', 'page', 'submission-status', 'v2', 'rich', 'attachments', 'edits', 'sync', 'search', 'conversation'];
     for (const kind of kinds) {
       expect(
         manifest.fixtures.some(

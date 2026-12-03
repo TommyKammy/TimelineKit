@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 2,
+  "accessVersion": "access-1",
+  "scope": {
+    "tenantId": "tenant_example",
+    "subject": {
+      "type": "incident",
+      "id": "INC-EXAMPLE-001"
+    }
+  },
+  "audiences": [
+    {
+      "audience": "participants",
+      "readable": [
+        {
+          "codec": "timelinekit.richtext",
+          "formatVersion": 1
+        }
+      ],
+      "writable": [
+        {
+          "codec": "timelinekit.richtext",
+          "formatVersion": 1
+        }
+      ]
+    }
+  ]
+}

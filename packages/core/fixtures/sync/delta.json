@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 2,
+  "kind": "delta",
+  "scope": {
+    "tenantId": "tenant_example",
+    "subject": {
+      "type": "incident",
+      "id": "INC-EXAMPLE-001"
+    }
+  },
+  "viewId": "view",
+  "accessVersion": "access1",
+  "base": "c0",
+  "next": "c1",
+  "changes": [
+    {
+      "type": "remove",
+      "entryId": "entry-1"
+    }
+  ]
+}

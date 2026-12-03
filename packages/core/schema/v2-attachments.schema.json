@@ -1,0 +1,515 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:timelinekit:schema:v2:attachments:m3",
+  "description": "M3 structural shapes; runtime enforces byte totals, distinct IDs, mention text/codepoint spans and cross-field rules. Host reauthorizes all references.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/create"
+    },
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/state"
+    },
+    {
+      "$ref": "#/$defs/download"
+    },
+    {
+      "$ref": "#/$defs/candidateRequest"
+    },
+    {
+      "$ref": "#/$defs/candidateResponse"
+    },
+    {
+      "$ref": "#/$defs/submission"
+    },
+    {
+      "$ref": "#/$defs/projection"
+    }
+  ],
+  "$defs": {
+    "file": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^[^/\\\\\\u0000-\\u001f\\u007f]+$"
+        },
+        "mimeType": {
+          "enum": [
+            "application/pdf",
+            "image/png",
+            "image/jpeg",
+            "text/plain"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10485760
+        }
+      },
+      "required": [
+        "name",
+        "mimeType",
+        "size"
+      ],
+      "additionalProperties": false
+    },
+    "uploadRef": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^[^/\\\\\\u0000-\\u001f\\u007f]+$"
+        },
+        "mimeType": {
+          "enum": [
+            "application/pdf",
+            "image/png",
+            "image/jpeg",
+            "text/plain"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10485760
+        },
+        "uploadId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        }
+      },
+      "required": [
+        "name",
+        "mimeType",
+        "size",
+        "uploadId"
+      ],
+      "additionalProperties": false
+    },
+    "view": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^[^/\\\\\\u0000-\\u001f\\u007f]+$"
+        },
+        "mimeType": {
+          "enum": [
+            "application/pdf",
+            "image/png",
+            "image/jpeg",
+            "text/plain"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10485760
+        },
+        "attachmentId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        }
+      },
+      "required": [
+        "name",
+        "mimeType",
+        "size",
+        "attachmentId"
+      ],
+      "additionalProperties": false
+    },
+    "mention": {
+      "type": "object",
+      "properties": {
+        "userId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16384
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384
+        }
+      },
+      "required": [
+        "userId",
+        "label",
+        "start",
+        "end"
+      ],
+      "additionalProperties": false
+    },
+    "body": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "format": {
+              "const": "plain"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 16384,
+              "pattern": "^[^\\r]*$"
+            }
+          },
+          "required": [
+            "format",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "$ref": "urn:timelinekit:schema:v2:rich:m2#/$defs/body"
+        }
+      ]
+    },
+    "create": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "audience": {
+          "enum": [
+            "participants",
+            "internal"
+          ]
+        },
+        "file": {
+          "$ref": "#/$defs/file"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "audience",
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "request": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "audience": {
+          "enum": [
+            "participants",
+            "internal"
+          ]
+        },
+        "uploadId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "audience",
+        "uploadId"
+      ],
+      "additionalProperties": false
+    },
+    "state": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "scope": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+            },
+            "audience": {
+              "enum": [
+                "participants",
+                "internal"
+              ]
+            },
+            "uploadId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "status": {
+              "enum": [
+                "awaiting_upload",
+                "scanning",
+                "rejected",
+                "cancelled",
+                "expired"
+              ]
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "scope",
+            "audience",
+            "uploadId",
+            "status"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 2
+            },
+            "scope": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+            },
+            "audience": {
+              "enum": [
+                "participants",
+                "internal"
+              ]
+            },
+            "uploadId": {
+              "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+            },
+            "status": {
+              "const": "ready"
+            },
+            "file": {
+              "$ref": "#/$defs/file"
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "scope",
+            "audience",
+            "uploadId",
+            "status",
+            "file"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "download": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "entryId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "attachmentId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "entryId",
+        "attachmentId"
+      ],
+      "additionalProperties": false
+    },
+    "candidateRequest": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "audience": {
+          "enum": [
+            "participants",
+            "internal"
+          ]
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "audience",
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "candidateResponse": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "audience": {
+          "enum": [
+            "participants",
+            "internal"
+          ]
+        },
+        "accessVersion": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "candidates": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/candidate"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "audience",
+        "accessVersion",
+        "candidates"
+      ],
+      "additionalProperties": false
+    },
+    "submission": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "audience": {
+          "enum": [
+            "participants",
+            "internal"
+          ]
+        },
+        "submissionId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "body": {
+          "$ref": "#/$defs/body"
+        },
+        "attachments": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/$defs/uploadRef"
+          }
+        },
+        "mentions": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/mention"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "audience",
+        "submissionId",
+        "body",
+        "attachments",
+        "mentions"
+      ],
+      "additionalProperties": false
+    },
+    "projection": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "scope": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/scope"
+        },
+        "entryId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "accessVersion": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "body": {
+          "$ref": "#/$defs/body"
+        },
+        "attachments": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/$defs/view"
+          }
+        },
+        "mentions": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/mention"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scope",
+        "entryId",
+        "accessVersion",
+        "body",
+        "attachments",
+        "mentions"
+      ],
+      "additionalProperties": false
+    },
+    "candidate": {
+      "type": "object",
+      "properties": {
+        "userId": {
+          "$ref": "urn:timelinekit:schema:v2:m1#/$defs/id"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        }
+      },
+      "required": [
+        "userId",
+        "label"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

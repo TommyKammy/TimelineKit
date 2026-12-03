@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 2,
+  "scope": {
+    "tenantId": "t",
+    "subject": {
+      "type": "case",
+      "id": "1"
+    }
+  },
+  "operationId": "op1",
+  "targetId": "e1",
+  "expectedWriteRevision": "w1",
+  "audience": "internal",
+  "action": "delete",
+  "reason": "moderation",
+  "principal": "forged"
+}

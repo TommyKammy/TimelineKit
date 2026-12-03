@@ -1,0 +1,1439 @@
+import type { ReadonlyScope, Audience } from "@timelinekit/core";
+import {
+  initializeConversation,
+  applyConversationFrame,
+  applyConversationPage,
+  visibleConversation,
+  conversationUsage,
+  validateConversationPage,
+  validateConversationFrame,
+  validateReactionCommand,
+  validateReactionResult,
+  validateMarkReadCommand,
+  validateMarkReadResult,
+  validateReadMarkerResponse,
+  validateReplySubmission,
+  validateReplyResult,
+  type ConversationSurface,
+  type ConversationSnapshot,
+  type ConversationPage,
+  type ConversationFrame,
+  type ConversationState,
+  type ReactionCommand,
+  type ReactionLookup,
+  type ReactionResult,
+  type ReactionAggregate,
+  type MarkReadCommand,
+  type MarkReadLookup,
+  type MarkReadResult,
+  type ReadMarkerRequest,
+  type ReadMarkerResponse,
+  type ReplySubmission,
+  type ReplyLookup,
+  type ReplyResult,
+  type SelfRead,
+} from "@timelinekit/core/v2/conversation";
+import { createRetentionBudget, type RetentionBudget } from "./retention.js";
+import {
+  mountAttachmentComposer,
+  type AttachmentComposerTransport,
+} from "./m3.js";
+import { renderTimelineEntry } from "./entry-renderer.js";
+import type { SyncFrameDecision } from "./sync.js";
+
+export interface ConversationTransport {
+  snapshot(
+    surface: ConversationSurface,
+    anchorId: string | null,
+    signal: AbortSignal,
+  ): Promise<ConversationSnapshot>;
+  page(
+    surface: ConversationSurface,
+    cursor: string,
+    signal: AbortSignal,
+  ): Promise<ConversationPage>;
+  stream(
+    surface: ConversationSurface,
+    checkpoint: string,
+    options: {
+      signal: AbortSignal;
+      onOpen?(): void;
+      onFrame(
+        frame: ConversationFrame,
+      ): SyncFrameDecision | Promise<SyncFrameDecision>;
+    },
+  ): Promise<void>;
+  reaction(
+    command: ReactionCommand,
+    signal: AbortSignal,
+  ): Promise<ReactionResult>;
+  reactionStatus(
+    lookup: ReactionLookup,
+    signal: AbortSignal,
+  ): Promise<ReactionResult>;
+  marker(
+    request: ReadMarkerRequest,
+    signal: AbortSignal,
+  ): Promise<ReadMarkerResponse>;
+  markRead(
+    command: MarkReadCommand,
+    signal: AbortSignal,
+  ): Promise<MarkReadResult>;
+  markReadStatus(
+    lookup: MarkReadLookup,
+    signal: AbortSignal,
+  ): Promise<MarkReadResult>;
+  reply(command: ReplySubmission, signal?: AbortSignal): Promise<ReplyResult>;
+  replyStatus(lookup: ReplyLookup, signal?: AbortSignal): Promise<ReplyResult>;
+  clear?(): void;
+}
+type Labels = Partial<
+  Record<
+    | "refresh"
+    | "older"
+    | "latest"
+    | "unread"
+    | "jump"
+    | "mark"
+    | "replies"
+    | "reply"
+    | "check"
+    | "retry"
+    | "continue"
+    | "pending"
+    | "unknown"
+    | "expired"
+    | "rejected"
+    | "live"
+    | "connecting"
+    | "degraded"
+    | "reset"
+    | "limit"
+    | "deleted"
+    | "thumbs"
+    | "heart"
+    | "celebrate",
+    string
+  >
+>;
+type Handle = { destroy(): void };
+type ReactionOp = {
+  command: ReactionCommand;
+  status: "pending" | "unknown" | "expired";
+  busy: boolean;
+};
+type ReadOp = {
+  targetId: string;
+  command: MarkReadCommand;
+  status: "pending" | "unknown" | "expired";
+  busy: boolean;
+};
+type Row = {
+  li: HTMLLIElement;
+  body: HTMLElement;
+  reaction: HTMLElement;
+  readButton: HTMLButtonElement;
+  details: HTMLDetailsElement | null;
+  summary: HTMLElement | null;
+  threadHost: HTMLElement | null;
+  thread: SurfaceHandle | null;
+  projection: Handle | null;
+  fingerprint: unknown;
+  companion: unknown;
+  aggregate: unknown;
+  reactionOp: ReactionOp | null;
+};
+type SurfaceHandle = Handle & {
+  openThread(rootId: string, audience: Audience, anchorId?: string): boolean;
+  disableReply(): void;
+};
+const equalScope = (a: ReadonlyScope, b: ReadonlyScope) =>
+  a.tenantId === b.tenantId &&
+  a.subject.type === b.subject.type &&
+  a.subject.id === b.subject.id;
+const equalSurface = (a: ConversationSurface, b: ConversationSurface) =>
+  a.kind === b.kind &&
+  (a.kind === "main" ||
+    (b.kind === "thread" &&
+      a.rootId === b.rootId &&
+      a.audience === b.audience));
+const denied = (e: unknown) =>
+  typeof e === "object" &&
+  e !== null &&
+  "code" in e &&
+  [
+    "FORBIDDEN",
+    "UNAUTHENTICATED",
+    "ACCESS_DENIED",
+    "SESSION_EXPIRED",
+    "VIEW_CHANGED",
+  ].includes(String(e.code));
+export { createRetentionBudget } from "./retention.js";
+export type { RetentionBudget } from "./retention.js";
+
+/** Mount one negotiated main conversation; the returned budget can be shared with search. */
+export function mountConversationView(
+  container: HTMLElement,
+  options: {
+    scope: ReadonlyScope;
+    accessVersion: string;
+    transport: ConversationTransport;
+    attachments(surface: ConversationSurface): AttachmentComposerTransport;
+    newOperationId(): string;
+    budget?: RetentionBudget;
+    labels?: Labels;
+    composerLabels?: Parameters<typeof mountAttachmentComposer>[1]["labels"];
+    onAccessLost?(): void;
+    onContentChange?(change: import("./search.js").SearchChange): void;
+    onNavigate?(target: { entryId: string; parentEntryId?: string }): void;
+  },
+) {
+  const budget = options.budget ?? createRetentionBudget(),
+    sensitive = new Map<Handle, string | undefined>();
+  let alive = true;
+  const labels = options.labels ?? {};
+  const disposeSensitive = () => {
+    for (const item of sensitive.keys()) {
+      try {
+        item.destroy();
+      } catch {}
+    }
+    sensitive.clear();
+  };
+  const disposeEntry = (id: string) => {
+    for (const [item, entryId] of sensitive)
+      if (entryId === id) {
+        sensitive.delete(item);
+        try {
+          item.destroy();
+        } catch {}
+      }
+  };
+  const app = document.createElement("div");
+  container.append(app);
+  let main: SurfaceHandle;
+  const revoke = () => {
+    if (!alive) return;
+    alive = false;
+    main.destroy();
+    disposeSensitive();
+    options.transport.clear?.();
+    app.replaceChildren();
+    options.onAccessLost?.();
+  };
+  const makeSurface = (
+    host: HTMLElement,
+    surface: ConversationSurface,
+    anchorId: string | null,
+  ): SurfaceHandle => {
+    let active = true,
+      generation = 0,
+      surfaceAccess: string | null = null,
+      state: ConversationState | null = null,
+      streamAbort: AbortController | null = null,
+      loadAbort: AbortController | null = null,
+      pageAbort: AbortController | null = null,
+      timer: ReturnType<typeof setTimeout> | null = null,
+      attempts = 0,
+      replyEditor: ReturnType<typeof mountAttachmentComposer> | null = null,
+      readOp: ReadOp | null = null,
+      readBusy = false,
+      readOverride: SelfRead | null = null,
+      replyDisabled = false,
+      threadOrder: string[] = [];
+    const lease = budget.lease(),
+      rows = new Map<string, Row>(),
+      tasks = new Set<AbortController>(),
+      reactionOverrides = new Map<string, ReactionAggregate>();
+    const shell = document.createElement("div"),
+      controls = document.createElement("div"),
+      status = document.createElement("div"),
+      list = document.createElement("ol"),
+      composer = document.createElement("div");
+    status.setAttribute("role", "status");
+    const refresh = document.createElement("button");
+    refresh.type = "button";
+    refresh.textContent = labels.refresh ?? "Refresh";
+    const older = document.createElement("button");
+    older.type = "button";
+    older.textContent = labels.older ?? "Load older";
+    const latest = document.createElement("button");
+    latest.type = "button";
+    latest.textContent = labels.latest ?? "Show new content";
+    const unread = document.createElement("span");
+    const jump = document.createElement("button");
+    jump.type = "button";
+    jump.textContent = labels.jump ?? "Jump to unread";
+    const readStatus = document.createElement("span");
+    readStatus.setAttribute("role", "status");
+    const readCheck = document.createElement("button");
+    readCheck.type = "button";
+    readCheck.textContent = labels.check ?? "Check status";
+    const readRetry = document.createElement("button");
+    readRetry.type = "button";
+    readRetry.textContent = labels.retry ?? "Retry";
+    const readContinue = document.createElement("button");
+    readContinue.type = "button";
+    readContinue.textContent = labels.continue ?? "Continue";
+    controls.append(
+      refresh,
+      latest,
+      older,
+      unread,
+      jump,
+      readStatus,
+      readCheck,
+      readRetry,
+      readContinue,
+    );
+    shell.append(controls, status, list, composer);
+    host.append(shell);
+    const ctrl = () => {
+      const c = new AbortController();
+      tasks.add(c);
+      return c;
+    };
+    const release = (c: AbortController) => tasks.delete(c);
+    const cancelStream = () => {
+      streamAbort?.abort();
+      streamAbort = null;
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const destroyRow = (row: Row) => {
+      row.reactionOp = null;
+      if (row.li.dataset.entryId) disposeEntry(row.li.dataset.entryId);
+      if (readOp?.targetId === row.li.dataset.entryId) readOp = null;
+      row.thread?.destroy();
+      row.thread = null;
+      row.projection?.destroy();
+      row.projection = null;
+      row.li.remove();
+    };
+    const clearRows = () => {
+      for (const row of rows.values()) destroyRow(row);
+      rows.clear();
+      list.replaceChildren();
+      threadOrder = [];
+    };
+    const destroy = () => {
+      if (!active) return;
+      active = false;
+      generation++;
+      cancelStream();
+      loadAbort?.abort();
+      pageAbort?.abort();
+      for (const c of tasks) c.abort();
+      tasks.clear();
+      replyEditor?.destroy();
+      replyEditor = null;
+      clearRows();
+      reactionOverrides.clear();
+      readOverride = null;
+      readOp = null;
+      state = null;
+      lease.release();
+      shell.remove();
+    };
+    const hardReset = (purgeSensitive = true) => {
+      if (!active) return;
+      if (purgeSensitive) disposeSensitive();
+      generation++;
+      cancelStream();
+      loadAbort?.abort();
+      pageAbort?.abort();
+      for (const c of tasks) c.abort();
+      tasks.clear();
+      replyEditor?.destroy();
+      replyEditor = null;
+      clearRows();
+      reactionOverrides.clear();
+      readBusy = false;
+      readOverride = null;
+      readOp = null;
+      state = null;
+      lease.replace([], 0);
+      status.textContent = labels.reset ?? "Updates need a refresh";
+      older.hidden = latest.hidden = true;
+    };
+    const fail = (error: unknown) => {
+      if (active && denied(error)) revoke();
+    };
+    const reserve = (value: ConversationState) => {
+      const usage = conversationUsage(value);
+      return lease.replace(
+        usage.entryIds,
+        usage.bytes +
+          new TextEncoder().encode(
+            JSON.stringify({
+              reactions: [...reactionOverrides.values()],
+              read: readOverride,
+              readOp,
+            }),
+          ).byteLength,
+      );
+    };
+    const notifyEntries = (
+      entries: readonly import("@timelinekit/core/v2/sync").SyncEntry[],
+    ) => {
+      for (const item of entries) {
+        const e = item.entry;
+        if (e.projectionVersion > 1 || e.contentState !== "visible")
+          options.onContentChange?.({
+            entryId: e.id,
+            projectionVersion: e.projectionVersion,
+            contentState: e.contentState,
+          });
+      }
+    };
+    const disabled = () => {
+      replyDisabled = true;
+      replyEditor?.destroy();
+      replyEditor = null;
+      composer.replaceChildren();
+    };
+    const statusText = (value: string) =>
+      labels[value as keyof Labels] ?? value;
+    const ensureReply = () => {
+      if (
+        !active ||
+        surface.kind !== "thread" ||
+        !state ||
+        state.phase !== "live"
+      )
+        return;
+      const capability = state.threadCapability;
+      if (!capability?.reply || replyDisabled) {
+        replyEditor?.destroy();
+        replyEditor = null;
+        composer.replaceChildren();
+        if (capability?.rootContentState === "deleted")
+          composer.textContent = labels.deleted ?? "This comment was deleted";
+        return;
+      }
+      if (replyEditor) return;
+      const base = options.attachments(surface);
+      const submission = (
+        input: Parameters<AttachmentComposerTransport["submit"]>[0],
+      ) => {
+        const parsed = validateReplySubmission({
+          schemaVersion: 2,
+          scope: options.scope,
+          rootId: surface.rootId,
+          ...input,
+        });
+        if (!parsed.ok) throw Error("Invalid reply");
+        return parsed.value;
+      };
+      const checked = (raw: unknown, id: string) => {
+        const result = validateReplyResult(raw);
+        if (!result.ok || result.value.submissionId !== id)
+          throw Object.assign(Error("Invalid reply result"), {
+            code: "VIEW_CHANGED",
+          });
+        if (
+          result.value.status.status === "committed" &&
+          (!("scope" in result.value) ||
+            !equalScope(result.value.scope, options.scope) ||
+            result.value.rootId !== surface.rootId ||
+            result.value.audience !== surface.audience ||
+            result.value.accessVersion !== surfaceAccess)
+        )
+          throw Object.assign(Error("Stale reply result"), {
+            code: "VIEW_CHANGED",
+          });
+        return result.value.status;
+      };
+      replyEditor = mountAttachmentComposer(composer, {
+        scope: options.scope,
+        audience: surface.audience,
+        accessVersion: options.accessVersion,
+        newSubmissionId: options.newOperationId,
+        onAccessLost: revoke,
+        labels: { ...options.composerLabels, send: labels.reply ?? "Reply" },
+        transport: {
+          ...base,
+          submit: async (input, signal) =>
+            checked(
+              await options.transport.reply(submission(input), signal),
+              input.submissionId,
+            ),
+          lookup: async (id, signal) =>
+            checked(
+              await options.transport.replyStatus(
+                {
+                  schemaVersion: 2,
+                  scope: options.scope,
+                  rootId: surface.rootId,
+                  audience: surface.audience,
+                  submissionId: id,
+                },
+                signal,
+              ),
+              id,
+            ),
+        },
+      });
+    };
+    const checkedReaction = (raw: unknown, command: ReactionCommand) => {
+      const parsed = validateReactionResult(raw);
+      if (!parsed.ok || parsed.value.operationId !== command.operationId)
+        throw Object.assign(Error("Invalid reaction result"), {
+          code: "VIEW_CHANGED",
+        });
+      const value = parsed.value;
+      if (
+        value.status === "committed" &&
+        (!equalScope(value.scope, options.scope) ||
+          !equalSurface(value.surface, surface) ||
+          value.accessVersion !== surfaceAccess ||
+          value.targetId !== command.targetId)
+      )
+        throw Object.assign(Error("Stale reaction result"), {
+          code: "VIEW_CHANGED",
+        });
+      return value;
+    };
+    const reactionValue = (id: string) => {
+      if (!state || state.phase !== "live") return undefined;
+      const current = state.reactions.find((x) => x.targetId === id),
+        override = reactionOverrides.get(id);
+      return override && (!current || override.revision > current.revision)
+        ? override
+        : current;
+    };
+    const adoptReaction = (aggregate: ReactionAggregate) => {
+      const current = reactionValue(aggregate.targetId);
+      if (current && aggregate.revision < current.revision) return;
+      if (
+        current &&
+        aggregate.revision === current.revision &&
+        JSON.stringify(current) !== JSON.stringify(aggregate)
+      ) {
+        hardReset();
+        return;
+      }
+      reactionOverrides.set(aggregate.targetId, aggregate);
+      if (state?.phase === "live" && !reserve(state)) {
+        hardReset();
+        status.textContent = labels.limit ?? "Display limit reached";
+      }
+    };
+    const reactRun = async (row: Row, lookup: boolean) => {
+      const op = row.reactionOp;
+      if (!active || !op || op.busy) return;
+      op.busy = true;
+      op.status = "pending";
+      render();
+      const c = ctrl();
+      try {
+        const raw = lookup
+          ? await options.transport.reactionStatus(
+              {
+                schemaVersion: 2,
+                scope: options.scope,
+                surface,
+                operationId: op.command.operationId,
+                targetId: op.command.targetId,
+              },
+              c.signal,
+            )
+          : await options.transport.reaction(op.command, c.signal);
+        if (!active || c.signal.aborted || row.reactionOp !== op) return;
+        const result = checkedReaction(raw, op.command);
+        if (result.status === "committed") {
+          adoptReaction(result.aggregate);
+          row.reactionOp = null;
+        } else if (result.status === "rejected") {
+          row.reactionOp = null;
+          status.textContent = statusText("rejected");
+        } else op.status = result.status;
+      } catch (e) {
+        if (!active || c.signal.aborted) return;
+        fail(e);
+        if (active) op.status = "unknown";
+      } finally {
+        release(c);
+        if (!c.signal.aborted) op.busy = false;
+        if (active && !c.signal.aborted) render();
+      }
+    };
+    const checkedRead = (raw: unknown, command: MarkReadCommand) => {
+      const parsed = validateMarkReadResult(raw);
+      if (!parsed.ok || parsed.value.operationId !== command.operationId)
+        throw Object.assign(Error("Invalid read result"), {
+          code: "VIEW_CHANGED",
+        });
+      const value = parsed.value;
+      if (
+        value.status === "committed" &&
+        (!equalScope(value.scope, options.scope) ||
+          !equalSurface(value.surface, surface) ||
+          value.accessVersion !== surfaceAccess)
+      )
+        throw Object.assign(Error("Stale read result"), {
+          code: "VIEW_CHANGED",
+        });
+      return value;
+    };
+    const readValue = () => {
+      if (!state || state.phase !== "live") return undefined;
+      return readOverride && readOverride.revision > state.read.revision
+        ? readOverride
+        : state.read;
+    };
+    const adoptRead = (value: SelfRead) => {
+      const current = readValue();
+      if (current && value.revision < current.revision) return;
+      if (
+        current &&
+        value.revision === current.revision &&
+        JSON.stringify(current) !== JSON.stringify(value)
+      ) {
+        hardReset();
+        return;
+      }
+      readOverride = value;
+      if (state?.phase === "live" && !reserve(state)) {
+        hardReset();
+        status.textContent = labels.limit ?? "Display limit reached";
+      }
+    };
+    const readRun = async (lookup: boolean) => {
+      const op = readOp;
+      if (!active || !op || op.busy) return;
+      op.busy = true;
+      op.status = "pending";
+      render();
+      const c = ctrl();
+      try {
+        const raw = lookup
+          ? await options.transport.markReadStatus(
+              {
+                schemaVersion: 2,
+                scope: options.scope,
+                surface,
+                operationId: op.command.operationId,
+              },
+              c.signal,
+            )
+          : await options.transport.markRead(op.command, c.signal);
+        if (!active || c.signal.aborted || readOp !== op) return;
+        const result = checkedRead(raw, op.command);
+        if (result.status === "committed") {
+          adoptRead(result.read);
+          readOp = null;
+        } else if (result.status === "rejected") {
+          readOp = null;
+          readStatus.textContent = statusText("rejected");
+        } else op.status = result.status;
+      } catch (e) {
+        if (!active || c.signal.aborted) return;
+        fail(e);
+        if (active) op.status = "unknown";
+      } finally {
+        release(c);
+        if (!c.signal.aborted) op.busy = false;
+        if (active && !c.signal.aborted) render();
+      }
+    };
+    const mark = async (targetId: string) => {
+      if (!active || readBusy || readOp ||
+          rows.get(targetId)?.readButton.hidden !== false)
+        return;
+      readBusy = true;
+      render();
+      const c = ctrl();
+      try {
+        const raw = await options.transport.marker(
+          { schemaVersion: 2, scope: options.scope, surface, targetId },
+          c.signal,
+        );
+        if (!active || c.signal.aborted) return;
+        const result = validateReadMarkerResponse(raw);
+        if (
+          !result.ok ||
+          !equalScope(result.value.scope, options.scope) ||
+          !equalSurface(result.value.surface, surface) ||
+          result.value.accessVersion !== surfaceAccess ||
+          result.value.targetId !== targetId
+        )
+          throw Object.assign(Error("Invalid marker"), {
+            code: "VIEW_CHANGED",
+          });
+        if (rows.get(targetId)?.readButton.hidden !== false) return;
+        const command = validateMarkReadCommand({
+          schemaVersion: 2,
+          scope: options.scope,
+          surface,
+          operationId: options.newOperationId(),
+          marker: result.value.marker,
+        });
+        if (!command.ok) throw Error("Invalid read command");
+        readOp = {
+          targetId,
+          command: command.value,
+          status: "pending",
+          busy: false,
+        };
+        void readRun(false);
+      } catch (e) {
+        if (active && !c.signal.aborted) {
+          fail(e);
+          readStatus.textContent = statusText("rejected");
+        }
+      } finally {
+        release(c);
+        if (!c.signal.aborted) {
+          readBusy = false;
+          if (active) render();
+        }
+      }
+    };
+    const buildReaction = (row: Row, id: string) => {
+      const hadFocus = row.reaction.contains(document.activeElement);
+      const focused = hadFocus
+        ? Array.from(row.reaction.querySelectorAll("button")).indexOf(
+            document.activeElement as HTMLButtonElement,
+          )
+        : -1;
+      const aggregate = reactionValue(id);
+      row.reaction.replaceChildren();
+      if (!aggregate) return;
+      for (const value of aggregate.values) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = `${value.emoji} ${value.count}`;
+        const name =
+          value.emoji === "👍"
+            ? (labels.thumbs ?? "Thumbs up")
+            : value.emoji === "❤️"
+              ? (labels.heart ?? "Heart")
+              : (labels.celebrate ?? "Celebrate");
+        b.setAttribute("aria-label", `${name} ${value.count}`);
+        b.setAttribute("aria-pressed", String(value.self));
+        b.disabled = !!row.reactionOp;
+        b.onclick = () => {
+          if (!active || row.reactionOp) return;
+          const parsed = validateReactionCommand({
+            schemaVersion: 2,
+            scope: options.scope,
+            surface,
+            operationId: options.newOperationId(),
+            targetId: id,
+            emoji: value.emoji,
+            active: !value.self,
+          });
+          if (!parsed.ok) return;
+          row.reactionOp = {
+            command: parsed.value,
+            status: "pending",
+            busy: false,
+          };
+          void reactRun(row, false);
+        };
+        row.reaction.append(b);
+      }
+      if (row.reactionOp) {
+        const op = row.reactionOp;
+        const span = document.createElement("span");
+        span.setAttribute("role", "status");
+        span.textContent = statusText(op.status);
+        row.reaction.append(span);
+        const add = (name: string, fn: () => void) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = name;
+          b.disabled = op.busy;
+          b.onclick = fn;
+          row.reaction.append(b);
+        };
+        if (op.status === "pending" || op.status === "unknown")
+          add(labels.check ?? "Check status", () => void reactRun(row, true));
+        if (op.status === "unknown")
+          add(
+            labels.retry ?? "Retry",
+            () =>
+              void (async () => {
+                await reactRun(row, true);
+                if (active && row.reactionOp === op && op.status === "unknown")
+                  await reactRun(row, false);
+              })(),
+          );
+        if (op.status === "pending")
+          add(labels.continue ?? "Continue", () => void reactRun(row, false));
+      }
+      if (hadFocus) {
+        const target =
+          row.reaction.querySelectorAll("button")[Math.max(0, focused)];
+        if (target && !target.disabled) target.focus();
+        else {
+          const announcement =
+            row.reaction.querySelector<HTMLElement>("[role=status]");
+          if (announcement) {
+            announcement.tabIndex = -1;
+            announcement.focus();
+          }
+        }
+      }
+    };
+    const renderRow = (
+      row: Row,
+      item: import("@timelinekit/core/v2/sync").SyncEntry,
+      companion:
+        | import("@timelinekit/core/v2/edits").EditProjection
+        | undefined,
+    ) => {
+      const e = item.entry;
+      row.projection?.destroy();
+      row.projection = null;
+      row.body.replaceChildren();
+      if (
+        row.details &&
+        (row.li.dataset.audience !== e.audience ||
+          row.li.dataset.family !== e.family)
+      ) {
+        row.thread?.destroy();
+        row.thread = null;
+        row.details.remove();
+        row.details = null;
+        row.summary = null;
+        row.threadHost = null;
+      }
+      row.li.dataset.family = e.family;
+      row.li.dataset.contentState = e.contentState;
+      row.li.dataset.audience = e.audience;
+      row.projection = renderTimelineEntry(
+        row.body,
+        item,
+        companion,
+        options.scope,
+        e.contentState === "visible" &&
+          companion?.contentState === "visible" &&
+          companion.body.format !== "unsupported"
+          ? options.attachments(surface)
+          : undefined,
+        revoke,
+      );
+      if (e.contentState !== "visible") {
+        disposeEntry(e.id);
+        row.reactionOp = null;
+        if (readOp?.targetId === e.id) readOp = null;
+        reactionOverrides.delete(e.id);
+        if (row.thread && e.contentState === "deleted")
+          row.thread.disableReply();
+        else if (row.thread) {
+          row.thread.destroy();
+          row.thread = null;
+        }
+        if (e.contentState === "redacted") {
+          row.details?.remove();
+          row.details = null;
+          row.summary = null;
+          row.threadHost = null;
+        }
+      }
+    };
+    const render = () => {
+      if (!active || !state || state.phase !== "live") return;
+      const current = visibleConversation(state);
+      if (!current) return;
+      for (const [id, override] of reactionOverrides) {
+        const authoritative = state.reactions.find(
+          (value) => value.targetId === id,
+        );
+        if (
+          authoritative &&
+          authoritative.revision === override.revision &&
+          JSON.stringify(authoritative) !== JSON.stringify(override)
+        ) {
+          hardReset();
+          return;
+        }
+        if (authoritative && authoritative.revision >= override.revision)
+          reactionOverrides.delete(id);
+      }
+      if (
+        readOverride &&
+        state.read.revision === readOverride.revision &&
+        JSON.stringify(state.read) !== JSON.stringify(readOverride)
+      ) {
+        hardReset();
+        return;
+      }
+      if (readOverride && state.read.revision >= readOverride.revision)
+        readOverride = null;
+      const currentRead = readValue() ?? current.read;
+      unread.textContent = `${labels.unread ?? "Unread"}: ${currentRead.unread}`;
+      jump.hidden = !currentRead.firstUnreadEntryId;
+      readCheck.hidden =
+        !readOp || !["pending", "unknown"].includes(readOp.status);
+      readRetry.hidden = readOp?.status !== "unknown";
+      readContinue.hidden = readOp?.status !== "pending";
+      if (readOp) readStatus.textContent = statusText(readOp.status);
+      older.hidden = current.nextCursor === null;
+      latest.hidden = current.anchorId === null && current.newEntries.length === 0;
+      const latestLabel = labels.latest ?? "Show new content";
+      latest.textContent = current.newEntries.length
+        ? `${latestLabel} (${current.newEntries.length})`
+        : latestLabel;
+      const byId = new Map(
+        current.entries.map((item) => [item.entry.id, item]),
+      );
+      const order =
+        surface.kind === "thread"
+          ? [
+              ...threadOrder.filter((id) => byId.has(id)),
+              ...current.entries
+                .map((x) => x.entry.id)
+                .filter((id) => !threadOrder.includes(id)),
+            ]
+          : current.entries.map((x) => x.entry.id);
+      const wanted = new Set(order);
+      for (const [id, row] of rows)
+        if (!wanted.has(id)) {
+          const focus = row.li.contains(document.activeElement);
+          destroyRow(row);
+          rows.delete(id);
+          if (focus) {
+            shell.tabIndex = -1;
+            shell.focus();
+          }
+        }
+      let previous: ChildNode | null = null;
+      for (const id of order) {
+        const item = byId.get(id)!;
+        const companion = current.companions.find((x) => x.entryId === id);
+        let row = rows.get(id);
+        if (!row) {
+          const li = document.createElement("li"),
+            body = document.createElement("div"),
+            reaction = document.createElement("div"),
+            markButton = document.createElement("button");
+          li.dataset.entryId = id;
+          markButton.type = "button";
+          markButton.textContent = labels.mark ?? "Mark through here";
+          markButton.onclick = () => void mark(id);
+          li.append(body, reaction, markButton);
+          row = {
+            li,
+            body,
+            reaction,
+            readButton: markButton,
+            details: null,
+            summary: null,
+            threadHost: null,
+            thread: null,
+            projection: null,
+            fingerprint: null,
+            companion: null,
+            aggregate: null,
+            reactionOp: null,
+          };
+          rows.set(id, row);
+        }
+        if (row.fingerprint !== item || row.companion !== companion) {
+          renderRow(row, item, companion);
+          row.fingerprint = item;
+          row.companion = companion;
+        }
+        const aggregate = reactionValue(id);
+        if (row.aggregate !== aggregate || row.reactionOp) {
+          buildReaction(row, id);
+          row.aggregate = aggregate;
+        }
+        row.readButton.hidden =
+          item.entry.family !== "comment" || item.entry.contentState !== "visible";
+        row.readButton.disabled = readBusy || !!readOp;
+        if (surface.kind === "main" && item.entry.family === "comment") {
+          const replySummary = current.summaries.find((x) => x.rootId === id);
+          if (
+            (replySummary || item.entry.contentState === "visible") &&
+            !row.details
+          ) {
+            const details = document.createElement("details"),
+              summary = document.createElement("summary"),
+              threadHost = document.createElement("div");
+            details.append(summary, threadHost);
+            row.li.append(details);
+            row.details = details;
+            row.summary = summary;
+            row.threadHost = threadHost;
+            details.addEventListener("toggle", () => {
+              if (row!.details !== details || !details.isConnected) return;
+              if (!details.open && row!.thread) {
+                row!.thread.destroy();
+                row!.thread = null;
+              }
+              if (details.open && !row!.thread) {
+                if (
+                  [...rows.values()].filter((value) => value.thread).length >= 3
+                ) {
+                  details.open = false;
+                  status.textContent =
+                    labels.limit ?? "Close a thread before opening another";
+                  return;
+                }
+                row!.thread = makeSurface(
+                  threadHost,
+                  {
+                    kind: "thread",
+                    rootId: id,
+                    audience: row!.li.dataset.audience as Audience,
+                  },
+                  null,
+                );
+                if (row!.li.dataset.contentState === "deleted")
+                  row!.thread.disableReply();
+              }
+            });
+          }
+          if (row.summary)
+            row.summary.textContent = `${labels.replies ?? "Replies"} (${replySummary?.replyCount ?? 0})`;
+        }
+        const expected: ChildNode | null = previous
+          ? previous.nextSibling
+          : list.firstChild;
+        if (expected !== row.li) list.insertBefore(row.li, expected);
+        previous = row.li;
+      }
+      ensureReply();
+    };
+    const focusEntry = (entryId: string) => {
+      const target = rows.get(entryId)?.li;
+      if (!target) return false;
+      target.tabIndex = -1;
+      target.scrollIntoView({ block: "nearest" });
+      target.focus({ preventScroll: true });
+      return true;
+    };
+    const start = async (anchor: string | null = anchorId) => {
+      if (!active || !alive) return;
+      const epoch = ++generation;
+      cancelStream();
+      loadAbort?.abort();
+      pageAbort?.abort();
+      pageAbort = null;
+      older.disabled = false;
+      const c = new AbortController();
+      loadAbort = c;
+      status.textContent = labels.connecting ?? "Connecting";
+      try {
+        const snapshot = await options.transport.snapshot(
+          surface,
+          anchor,
+          c.signal,
+        );
+        if (!active || c.signal.aborted || epoch !== generation) return;
+        const result = initializeConversation(snapshot, epoch);
+        if (
+          !result.ok ||
+          result.value.phase !== "live" ||
+          !equalScope(result.value.sync.scope, options.scope) ||
+          !equalSurface(result.value.surface, surface) ||
+          result.value.anchorId !== anchor
+        ) {
+          hardReset();
+          return;
+        }
+        if (
+          (surface.kind === "main" &&
+            result.value.sync.accessVersion !== options.accessVersion) ||
+          (surface.kind === "thread" &&
+            surfaceAccess !== null &&
+            result.value.sync.accessVersion !== surfaceAccess)
+        ) {
+          revoke();
+          return;
+        }
+        surfaceAccess = result.value.sync.accessVersion;
+        if (!reserve(result.value)) {
+          hardReset();
+          notifyEntries(result.value.sync.baseline);
+          if (active)
+            status.textContent = labels.limit ?? "Display limit reached";
+          return;
+        }
+        state = result.value;
+        notifyEntries(result.value.sync.baseline);
+        if (
+          !active ||
+          c.signal.aborted ||
+          epoch !== generation ||
+          state !== result.value
+        )
+          return;
+        threadOrder =
+          surface.kind === "thread"
+            ? result.value.sync.baseline.map((x) => x.entry.id)
+            : [];
+        attempts = 0;
+        render();
+        if (
+          !active ||
+          c.signal.aborted ||
+          epoch !== generation ||
+          state !== result.value
+        )
+          return;
+        if (result.value.anchorId) focusEntry(result.value.anchorId);
+        connect();
+      } catch (e) {
+        if (!active || c.signal.aborted || epoch !== generation) return;
+        fail(e);
+        if (
+          active &&
+          typeof e === "object" &&
+          e !== null &&
+          "code" in e &&
+          e.code === "CONTRACT_INVALID"
+        ) {
+          hardReset();
+          return;
+        }
+        if (active) {
+          status.textContent =
+            labels.degraded ?? "Live updates unavailable. Refresh manually.";
+          if (state?.phase === "live") connect();
+        }
+      } finally {
+        if (loadAbort === c) loadAbort = null;
+      }
+    };
+    const connect = () => {
+      if (
+        !active ||
+        document.hidden ||
+        !state ||
+        state.phase !== "live" ||
+        streamAbort
+      )
+        return;
+      const epoch = generation,
+        c = new AbortController();
+      streamAbort = c;
+      status.textContent = labels.connecting ?? "Connecting";
+      void options.transport
+        .stream(surface, state.sync.checkpoint, {
+          signal: c.signal,
+          onOpen: () => {
+            if (active && !c.signal.aborted && epoch === generation)
+              status.textContent = labels.live ?? "Live";
+          },
+          onFrame: (frame) => {
+            if (!active || c.signal.aborted || epoch !== generation || !state)
+              return { status: "stop" };
+            const before = state;
+            const next = applyConversationFrame(state, frame, state.generation);
+            if (next.phase === "revoked") {
+              revoke();
+              return { status: "stop" };
+            }
+            if (next.phase !== "live") {
+              hardReset();
+              return { status: "stop" };
+            }
+            if (!reserve(next)) {
+              const parsed = validateConversationFrame(frame);
+              hardReset();
+              if (parsed.ok && parsed.value.kind === "conversation_delta")
+                for (const change of parsed.value.changes) {
+                  if (change.type === "remove")
+                    options.onContentChange?.({
+                      entryId: change.entryId,
+                      projectionVersion: null,
+                      contentState: "removed",
+                    });
+                  else if (change.entry.entry.contentState !== "visible")
+                    notifyEntries([change.entry]);
+                }
+              if (active)
+                status.textContent = labels.limit ?? "Display limit reached";
+              return { status: "stop" };
+            }
+            state = next;
+            if (before !== next && options.onContentChange) {
+              const parsed = validateConversationFrame(frame);
+              if (parsed.ok && parsed.value.kind === "conversation_delta") {
+                for (const change of parsed.value.changes) {
+                  if (change.type === "remove")
+                    options.onContentChange({
+                      entryId: change.entryId,
+                      projectionVersion: null,
+                      contentState: "removed",
+                    });
+                  else notifyEntries([change.entry]);
+                }
+              }
+            }
+            if (
+              !active ||
+              c.signal.aborted ||
+              epoch !== generation ||
+              state !== next
+            )
+              return { status: "stop" };
+            for (const change of next.sync.overlay)
+              if (change.type === "remove") {
+                const row = rows.get(change.entryId);
+                if (row) {
+                  destroyRow(row);
+                  rows.delete(change.entryId);
+                }
+              }
+            attempts = 0;
+            render();
+            return {
+              status: before === next ? "duplicate" : "applied",
+              checkpoint: next.sync.checkpoint,
+            };
+          },
+        })
+        .then(() => {
+          if (active && streamAbort === c) {
+            streamAbort = null;
+            reconnect();
+          }
+        })
+        .catch((e) => {
+          if (!active || streamAbort !== c) return;
+          streamAbort = null;
+          if (denied(e)) {
+            revoke();
+            return;
+          }
+          if (
+            typeof e === "object" &&
+            e !== null &&
+            "code" in e &&
+            e.code === "CONTRACT_INVALID"
+          ) {
+            hardReset();
+            return;
+          }
+          reconnect();
+        });
+    };
+    const reconnect = () => {
+      if (!active || document.hidden || !state || state.phase !== "live")
+        return;
+      if (attempts >= 6) {
+        status.textContent =
+          labels.degraded ?? "Live updates unavailable. Refresh manually.";
+        return;
+      }
+      const delay =
+        Math.min(30000, 500 * 2 ** attempts++) * (0.8 + Math.random() * 0.4);
+      timer = setTimeout(() => {
+        timer = null;
+        connect();
+      }, delay);
+    };
+    const olderPage = async () => {
+      if (
+        !active ||
+        !state ||
+        state.phase !== "live" ||
+        !state.sync.nextCursor ||
+        pageAbort ||
+        loadAbort
+      )
+        return;
+      const cursor = state.sync.nextCursor,
+        epoch = generation,
+        c = new AbortController();
+      pageAbort = c;
+      older.disabled = true;
+      try {
+        const raw = await options.transport.page(surface, cursor, c.signal);
+        if (!active || c.signal.aborted || epoch !== generation || !state)
+          return;
+        const parsed = validateConversationPage(raw);
+        if (!parsed.ok) throw Error("Invalid page");
+        const before = new Set(
+          visibleConversation(state)?.entries.map((x) => x.entry.id) ?? [],
+        );
+        const next = applyConversationPage(
+          state,
+          parsed.value,
+          state.generation,
+          cursor,
+        );
+        if (next.phase === "revoked") {
+          revoke();
+          return;
+        }
+        if (next.phase !== "live") {
+          hardReset();
+          return;
+        }
+        if (!reserve(next)) {
+          hardReset();
+          notifyEntries(
+            parsed.value.page.page.entries.filter(
+              (item) => item.entry.contentState !== "visible",
+            ),
+          );
+          if (active)
+            status.textContent = labels.limit ?? "Display limit reached";
+          return;
+        }
+        state = next;
+        notifyEntries(
+          parsed.value.page.page.entries.filter(
+            (item) => !before.has(item.entry.id),
+          ),
+        );
+        if (surface.kind === "thread") {
+          const added = parsed.value.page.page.entries
+            .map((x) => x.entry.id)
+            .filter((id) => !before.has(id));
+          threadOrder = [...added, ...threadOrder];
+        }
+        render();
+      } catch (e) {
+        if (active && !c.signal.aborted) {
+          fail(e);
+          if (
+            active &&
+            typeof e === "object" &&
+            e !== null &&
+            "code" in e &&
+            e.code === "CURSOR_EXPIRED"
+          ) {
+            hardReset();
+            void start(null);
+          } else if (active)
+            status.textContent =
+              labels.degraded ?? "Unable to load older items";
+        }
+      } finally {
+        if (pageAbort === c) {
+          pageAbort = null;
+          older.disabled = false;
+        }
+      }
+    };
+    refresh.onclick = () => void start(null);
+    latest.onclick = () => void start(null);
+    older.onclick = () => void olderPage();
+    jump.onclick = () => {
+      const entryId = readValue()?.firstUnreadEntryId;
+      if (!entryId || focusEntry(entryId)) return;
+      if (!options.onNavigate) {
+        void start(entryId);
+        return;
+      }
+      options.onNavigate(
+        surface.kind === "thread"
+          ? { entryId, parentEntryId: surface.rootId }
+          : { entryId },
+      );
+    };
+    readCheck.onclick = () => void readRun(true);
+    readContinue.onclick = () => void readRun(false);
+    readRetry.onclick = () => {
+      const op = readOp;
+      if (!op || op.status !== "unknown") return;
+      void (async () => {
+        await readRun(true);
+        if (active && readOp === op && op.status === "unknown")
+          await readRun(false);
+      })();
+    };
+    const visibility = () => {
+      if (document.hidden) {
+        cancelStream();
+        loadAbort?.abort();
+        pageAbort?.abort();
+        pageAbort = null;
+        older.disabled = false;
+        for (const task of tasks) task.abort();
+        tasks.clear();
+        readBusy = false;
+        if (readOp?.busy) {
+          readOp.busy = false;
+          readOp.status = "unknown";
+        }
+        for (const row of rows.values())
+          if (row.reactionOp?.busy) {
+            row.reactionOp.busy = false;
+            row.reactionOp.status = "unknown";
+          }
+        render();
+      } else if (state?.phase === "live") connect();
+      else void start();
+    };
+    document.addEventListener("visibilitychange", visibility);
+    const originalDestroy = destroy;
+    void start();
+    return Object.freeze({
+      destroy: () => {
+        document.removeEventListener("visibilitychange", visibility);
+        originalDestroy();
+      },
+      disableReply: disabled,
+      openThread: (rootId: string, audience: Audience, anchor?: string) => {
+        const row = rows.get(rootId);
+        if (
+          !row?.details ||
+          !row.threadHost ||
+          row.li.dataset.audience !== audience ||
+          row.li.dataset.contentState === "redacted"
+        )
+          return false;
+        if (
+          !row.thread &&
+          [...rows.values()].filter((value) => value.thread).length >= 3
+        ) {
+          status.textContent =
+            labels.limit ?? "Close a thread before opening another";
+          return false;
+        }
+        if (row.thread) {
+          row.thread.destroy();
+          row.thread = null;
+        }
+        row.details.open = true;
+        row.thread = makeSurface(
+          row.threadHost,
+          { kind: "thread", rootId, audience },
+          anchor ?? null,
+        );
+        if (row.li.dataset.contentState === "deleted")
+          row.thread.disableReply();
+        return true;
+      },
+    });
+  };
+  main = makeSurface(app, { kind: "main" }, null);
+  return Object.freeze({
+    budget,
+    openThread: (rootId: string, audience: Audience, anchorId?: string) =>
+      alive && main.openThread(rootId, audience, anchorId),
+    registerSensitive: (handle: Handle, entryId?: string) => {
+      if (!alive) {
+        handle.destroy();
+        return () => {};
+      }
+      sensitive.set(handle, entryId);
+      return () => sensitive.delete(handle);
+    },
+    updateAccessVersion: (version: string) => {
+      if (version !== options.accessVersion) revoke();
+    },
+    destroy: () => {
+      if (!alive) {
+        app.remove();
+        return;
+      }
+      alive = false;
+      main.destroy();
+      disposeSensitive();
+      options.transport.clear?.();
+      app.remove();
+    },
+  });
+}

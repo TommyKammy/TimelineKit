@@ -300,6 +300,532 @@
           "PROJECTION_CONFLICT"
         ]
       }
+    },
+    {
+      "path": "v2/valid-edit.json",
+      "kind": "v2",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "v2/valid-delete.json",
+      "kind": "v2",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "v2/valid-lookup.json",
+      "kind": "v2",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "v2/valid-committed.json",
+      "kind": "v2",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "v2/valid-pending.json",
+      "kind": "v2",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "v2/valid-rejected.json",
+      "kind": "v2",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "v2/valid-unknown.json",
+      "kind": "v2",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "v2/valid-expired.json",
+      "kind": "v2",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "v2/valid-cursor-expired.json",
+      "kind": "v2",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "v2/valid-error.json",
+      "kind": "v2",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "v2/valid-page.json",
+      "kind": "v2",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "v2/invalid-principal.json",
+      "kind": "v2",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "v2/invalid-structured.json",
+      "kind": "v2",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "v2/invalid-missing_revision.json",
+      "kind": "v2",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "v2/invalid-unknown_error.json",
+      "kind": "v2",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "v2/invalid-unscoped_commit.json",
+      "kind": "v2",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "v2/invalid-wrong_version.json",
+      "kind": "v2",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "rich/body.json",
+      "kind": "rich",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "rich/submission.json",
+      "kind": "rich",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "rich/lookup.json",
+      "kind": "rich",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "rich/capabilities.json",
+      "kind": "rich",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "rich/pending.json",
+      "kind": "rich",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "rich/invalid-format.json",
+      "kind": "rich",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "rich/invalid-unsafe-link.json",
+      "kind": "rich",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "rich/invalid-unexpected-field.json",
+      "kind": "rich",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "attachments/valid-create.json",
+      "kind": "attachments",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "attachments/valid-request.json",
+      "kind": "attachments",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "attachments/valid-awaiting.json",
+      "kind": "attachments",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "attachments/valid-scanning.json",
+      "kind": "attachments",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "attachments/valid-ready.json",
+      "kind": "attachments",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "attachments/valid-download.json",
+      "kind": "attachments",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "attachments/valid-candidate-request.json",
+      "kind": "attachments",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "attachments/valid-candidate-response.json",
+      "kind": "attachments",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "attachments/valid-submission.json",
+      "kind": "attachments",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "attachments/valid-attachment-only.json",
+      "kind": "attachments",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "attachments/valid-projection.json",
+      "kind": "attachments",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "attachments/invalid-executable.json",
+      "kind": "attachments",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "attachments/invalid-url-in-body.json",
+      "kind": "attachments",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "attachments/invalid-oversize.json",
+      "kind": "attachments",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "edits/edit.json",
+      "kind": "edits",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "edits/delete.json",
+      "kind": "edits",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "edits/visible.json",
+      "kind": "edits",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "edits/restricted.json",
+      "kind": "edits",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "edits/unknown.json",
+      "kind": "edits",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "edits/invalid-extra.json",
+      "kind": "edits",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "sync/snapshot.json",
+      "kind": "sync",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "sync/page.json",
+      "kind": "sync",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "sync/delta.json",
+      "kind": "sync",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "sync/reset.json",
+      "kind": "sync",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "sync/invalid-reset.json",
+      "kind": "sync",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "search/valid-request.json",
+      "kind": "search",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "search/valid-results.json",
+      "kind": "search",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "search/valid-restart.json",
+      "kind": "search",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "search/valid-unavailable.json",
+      "kind": "search",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "search/invalid-extra-count.json",
+      "kind": "search",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "search/invalid-long-query.json",
+      "kind": "search",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "search/invalid-extra-status.json",
+      "kind": "search",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "conversation/delta.json",
+      "kind": "conversation",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "conversation/invalid-reset.json",
+      "kind": "conversation",
+      "expect": {
+        "schema": "invalid"
+      }
+    },
+    {
+      "path": "conversation/main.json",
+      "kind": "conversation",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "conversation/mark-read.json",
+      "kind": "conversation",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "conversation/marker-request.json",
+      "kind": "conversation",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "conversation/marker-response.json",
+      "kind": "conversation",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "conversation/page.json",
+      "kind": "conversation",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "conversation/reaction-command.json",
+      "kind": "conversation",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "conversation/reaction-result.json",
+      "kind": "conversation",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "conversation/reply.json",
+      "kind": "conversation",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
+    },
+    {
+      "path": "conversation/thread.json",
+      "kind": "conversation",
+      "expect": {
+        "schema": "valid",
+        "semantics": "valid"
+      }
     }
   ]
 }
