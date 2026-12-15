@@ -4,7 +4,7 @@ TimelineKit renders the conversation and activity history of a business record â
 
 The host owns authentication, authorization, persistence, and paging cursors. TimelineKit renders the authorized projections it is given; the included Node/SQLite reference host is an evaluation example, not production infrastructure.
 
-> **npm status:** not published. Both packages are `private: true`, version `0.0.0`, MIT, and are consumed from this repository or from local `pnpm pack` tarballs. Source: [github.com/TommyKammy/TimelineKit](https://github.com/TommyKammy/TimelineKit).
+> **npm status:** not published. Both packages are `private: true`, version `0.2.1`, MIT, and are consumed from this repository or from local `pnpm pack` tarballs. Source: [github.com/TommyKammy/TimelineKit](https://github.com/TommyKammy/TimelineKit).
 
 ## Packages
 
@@ -71,6 +71,12 @@ timeline.entryActions = (entry) =>
 
 `hostProvider`, `hostScope`, `hostSessionKey`, `render`, `hostCanEdit`, `openEditDialog`, and `confirmDelete` are supplied by your host. See the [provider implementation guide](docs/provider-implementation-guide.md) and the [memory provider example](examples/memory-provider/README.md) for a non-persistent demo. For the Web Component, import `@timelinekit/element/define` once to register `<timeline-kit>`.
 
+In v0.2.1, both the element and the handle returned by `createTimeline` expose
+`findVisibleEntry(entryId)`. This returns the mounted row for an authorized,
+visible entry, or `null` for missing, unloaded, deleted or redacted entries.
+It does not fetch data. Look up the row again after a refresh or scope change.
+See the [v0.2.1 release notes](docs/release-notes-v0.2.1.md).
+
 ## Development
 
 ```sh
@@ -92,7 +98,7 @@ Cumulative production fixture totals (combined gzip of emitted JS/CSS), not inst
 |---|---:|---:|---|
 | A pure core | 6,135 B | 10 KiB | PASS (4,105 B under) |
 | B core + controller | 15,604 B | 20 KiB | PASS (4,876 B under) |
-| C element + plain composer | 36,546 B | 45 KiB | PASS (9,534 B under) |
+| C element + plain composer | 36,675 B | 45 KiB | PASS (9,405 B under) |
 
 `pnpm verify:bundles` compares gzip and Brotli bytes, so it needs the official nodejs.org Node 26.13.0 build; the measurement files record the zlib and Brotli versions it requires.
 

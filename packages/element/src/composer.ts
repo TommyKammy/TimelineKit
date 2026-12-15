@@ -112,6 +112,7 @@ export class TimelineComposer {
   private lastAccessGeneration = Number.NaN;
   private lastCanComment = false;
   private lastDraftSignature = '';
+  private announcedUnsaved = false;
   private lastCommittedSubmissionId: string | null = null;
   private lastAnnounceKey = '';
   private announcement: string | null = null;
@@ -808,7 +809,9 @@ export class TimelineComposer {
     if (this.destroyed) {
       return;
     }
-    if (!this.settings.canComment && state.submission.phase === 'editing') {
+    // A readonly host normally gets no draft events. Balance an earlier dirty
+    // notification once after resetDrafts(), including synchronous re-entry.
+    if (!this.settings.canComment && state.submission.phase === 'editing' && !this.announcedUnsaved) {
       return;
     }
     const submission = state.submission;
@@ -827,6 +830,7 @@ export class TimelineComposer {
       return;
     }
     this.lastDraftSignature = signature;
+    this.announcedUnsaved = hasDraft || frozen;
     this.dispatch('timeline-draft-state', detail);
   }
 

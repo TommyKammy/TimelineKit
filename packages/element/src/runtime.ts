@@ -290,6 +290,10 @@ export class TimelineRuntime {
     return true;
   }
 
+  findVisibleEntry(entryId: string): HTMLElement | null {
+    return this.destroyed ? null : this.view.findVisibleEntry(entryId);
+  }
+
   refresh(): void {
     if (this.destroyed || !this.controller) {
       return;

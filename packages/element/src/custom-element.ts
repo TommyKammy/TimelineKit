@@ -421,6 +421,10 @@ export function createTimelineElementClass(): CustomElementConstructor {
       this.#scheduleStart();
     }
 
+    findVisibleEntry(entryId: string): HTMLElement | null {
+      return this.#runtime?.findVisibleEntry(entryId) ?? null;
+    }
+
     refresh(): void {
       this.#runtime?.refresh();
     }

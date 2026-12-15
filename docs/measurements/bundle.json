@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "phase": "T4-P02",
-  "measuredAt": "2026-12-03T22:41:31.297Z",
+  "measuredAt": "2026-12-15T22:46:57.471Z",
   "command": "pnpm measure:bundles",
   "toolchain": {
     "node": "v26.13.0",
@@ -56,11 +56,11 @@
     "consumer": "empty temp directory outside the workspace",
     "install": "pnpm install --ignore-scripts --offline",
     "runtimeResolution": "packed @timelinekit/core and @timelinekit/element tarballs only",
-    "coreOverrideReason": "Both packages remain private/unpublished, so the element tarball declares @timelinekit/core at 0.0.0 and the consumer maps it to the local core tarball with pnpm.overrides.",
+    "coreOverrideReason": "Both packages remain private/unpublished, so the element tarball declares @timelinekit/core at the packed version and the consumer maps it to the local core tarball with pnpm.overrides.",
     "externalRuntimeDependencies": [],
     "installedVersions": {
-      "core": "0.0.0",
-      "element": "0.0.0"
+      "core": "0.2.1",
+      "element": "0.2.1"
     },
     "runtimeDependencies": {
       "core": [],
@@ -217,9 +217,9 @@
       "withinBudget": true,
       "sizes": {
         "js": {
-          "rawBytes": 163728,
-          "gzipBytes": 36546,
-          "brotliBytes": 31121
+          "rawBytes": 164293,
+          "gzipBytes": 36675,
+          "brotliBytes": 31195
         },
         "css": {
           "present": false,
@@ -228,19 +228,19 @@
           "brotliBytes": 0
         },
         "combined": {
-          "rawBytes": 163728,
-          "gzipBytes": 36546,
-          "brotliBytes": 31121
+          "rawBytes": 164293,
+          "gzipBytes": 36675,
+          "brotliBytes": 31195
         },
-        "artifactSha256": "e6af2ccec9d6c4428b3225ab4ce03c951bf3882f5229dbf284f124a01a9fc7fe",
-        "artifactSetSha256": "5152ee0460863ee9679b0dc9a672c76f6f8b73d23f6df16e2ae610b220f4f1c2",
+        "artifactSha256": "cd72589823f36612375292719c982d95e2150222b37e68abd83cbcd4cccce1f2",
+        "artifactSetSha256": "d64c6ed53fe8a1f6905142d772e3dd8ac98df4fbc851949c176a42cb2b0905b9",
         "artifacts": [
           {
             "path": "bundle.js",
-            "bytes": 163728,
-            "sha256": "e6af2ccec9d6c4428b3225ab4ce03c951bf3882f5229dbf284f124a01a9fc7fe",
-            "gzipBytes": 36546,
-            "brotliBytes": 31121
+            "bytes": 164293,
+            "sha256": "cd72589823f36612375292719c982d95e2150222b37e68abd83cbcd4cccce1f2",
+            "gzipBytes": 36675,
+            "brotliBytes": 31195
           }
         ],
         "jsFiles": [

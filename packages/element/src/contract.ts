@@ -344,6 +344,8 @@ export type TimelineKitElement = HTMLElement & {
   readonly submissionController: TimelineSubmissionHandle | null;
   configure(config: TimelineElementConfig): void;
   setContext(context: TimelineContext): void;
+  /** Currently mounted, visible-content row only. No fetch or exposure of restricted entries. */
+  findVisibleEntry(entryId: string): HTMLElement | null;
   refresh(): void;
   destroy(): void;
 };
@@ -358,6 +360,7 @@ export type TimelineKitElement = HTMLElement & {
 export type TimelineInstance = {
   readonly controller: TimelineController;
   readonly element: HTMLElement;
+  findVisibleEntry(entryId: string): HTMLElement | null;
   destroy(): void;
 };
 

@@ -108,6 +108,7 @@ export function createTimeline(
   return {
     controller,
     element: mount,
+    findVisibleEntry: (entryId) => runtime.findVisibleEntry(entryId),
     destroy,
   };
 }

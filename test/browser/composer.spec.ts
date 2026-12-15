@@ -29,6 +29,26 @@ function receipt(id: string) {
 }
 
 test.describe('T3 plain composer', () => {
+  test('readonly clears a previously announced draft exactly once', async ({ page }) => {
+    await openFixture(page);
+    await setupHarness(page, 'setupElement', { commenting: true, commentAudiences: ['participants'] });
+    const input = page.locator('#timeline-0 textarea.composer-text');
+    await input.fill('unsaved');
+    const changes = await page.evaluate(() => {
+      const el = document.querySelector('#timeline-0')!;
+      const values: boolean[] = [];
+      el.addEventListener('timeline-draft-state', (event) => {
+        values.push((event as CustomEvent).detail.hasDraft);
+      });
+      el.setAttribute('readonly', '');
+      el.setAttribute('theme', 'dark');
+      return values;
+    });
+    expect(changes).toEqual([false]);
+    await page.locator('#timeline-0').evaluate(el => el.removeAttribute('readonly'));
+    await expect(input).toHaveValue('');
+  });
+
   test('shows a labelled internal-note composer and posts only from the button', async ({ page }) => {
     await openFixture(page);
     await setupHarness(page, 'setupFunctional', {

@@ -297,6 +297,59 @@ try {
   await page.evaluate(() => view.destroy());
   if (await page.locator("#app").innerText())
     throw Error("destroy retained content");
+  // An expired receipt cannot be retried. Only a fresh authorized snapshot
+  // can unlock the next explicit command, and it must not replay the old one.
+  await page.evaluate((snapshot) => {
+    let n = 0, loads = 0;
+    globalThis.expiredCalls = [];
+    const expire = async ({ operationId }) => {
+      expiredCalls.push(operationId);
+      return { schemaVersion: 2, status: "expired", operationId };
+    };
+    globalThis.expiryView = api.mountConversationView(document.querySelector("#app"), {
+      scope: snapshot.sync.page.scope,
+      accessVersion: "access1",
+      attachments: () => ({}),
+      newOperationId: () => "exp" + ++n,
+      transport: {
+        snapshot: async () => {
+          if (++loads === 2) await new Promise(resolve => { globalThis.releaseSnapshot = resolve; });
+          if (loads === 3) throw Error("offline");
+          return snapshot;
+        },
+        stream: async (_, __, { onOpen, signal }) => {
+          onOpen();
+          await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
+        },
+        marker: async request => ({ ...request, accessVersion: "access1", marker: "marker1" }),
+        markRead: expire,
+        reaction: expire,
+      },
+    });
+  }, fixture);
+  const expiryMark = page.getByRole("button", { name: "Mark through here" });
+  const refreshMain = page.getByRole("button", { name: "Refresh", exact: true });
+  const expired = page.getByText("Result expired. Refresh to check the current state.", { exact: true });
+  await refreshMain.click();
+  await reaction.click();
+  await expiryMark.click();
+  await expired.nth(1).waitFor();
+  await page.evaluate(() => releaseSnapshot());
+  await page.getByText("Live", { exact: true }).waitFor();
+  if (await reaction.isEnabled() || await expiryMark.isEnabled()) throw Error("stale refresh unlocked retry");
+  await refreshMain.click();
+  await page.getByText("Live", { exact: true }).waitFor();
+  if (await reaction.isEnabled() || await expiryMark.isEnabled()) throw Error("failed refresh unlocked retry");
+  await refreshMain.click();
+  await page.getByText("Live", { exact: true }).waitFor();
+  if (await reaction.isDisabled() || await expiryMark.isDisabled() || await expired.count())
+    throw Error("expired operations survived reconciliation");
+  if (await page.evaluate(() => expiredCalls.length !== 2)) throw Error("automatic retry");
+  await reaction.click();
+  await expiryMark.click();
+  if (await page.evaluate(() => expiredCalls.join() !== "exp1,exp2,exp3,exp4"))
+    throw Error("new operations reused expired ids");
+  await page.evaluate(() => expiryView.destroy());
   await page.evaluate((snapshot) => {
     let latest = structuredClone(snapshot);
     globalThis.identityThreadStarts = 0;

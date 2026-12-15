@@ -693,6 +693,13 @@ export class TimelineView {
     this.updateComposerVisibility();
   }
 
+  findVisibleEntry(entryId: string): HTMLElement | null {
+    const entry = this.controller?.getState().entries.find(item => item.id === entryId);
+    if (entry?.contentState !== 'visible') return null;
+    const row = this.rows.get(`${entry.id}\u0000${entry.projectionVersion}`);
+    return row && this.listEl.contains(row.li) ? row.li : null;
+  }
+
   private renderFilter(state: TimelineControllerState): void {
     const t = this.translate;
     const types = [...this.knownTypes].sort();

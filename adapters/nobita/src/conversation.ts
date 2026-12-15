@@ -150,6 +150,7 @@ type Row = {
 };
 type SurfaceHandle = Handle & {
   openThread(rootId: string, audience: Audience, anchorId?: string): boolean;
+  navigate(anchor?: string): void;
   disableReply(): void;
 };
 const equalScope = (a: ReadonlyScope, b: ReadonlyScope) =>
@@ -412,8 +413,8 @@ export function mountConversationView(
       replyEditor = null;
       composer.replaceChildren();
     };
-    const statusText = (value: string) =>
-      labels[value as keyof Labels] ?? value;
+    const statusText = (value: keyof Labels) =>
+      labels[value] ?? (value === "expired" ? "Result expired. Refresh to check the current state." : value);
     const ensureReply = () => {
       if (
         !active ||
@@ -979,7 +980,9 @@ export function mountConversationView(
         const aggregate = reactionValue(id);
         if (row.aggregate !== aggregate || row.reactionOp) {
           buildReaction(row, id);
-          row.aggregate = aggregate;
+          // A pending/expired action also changes the buttons without a
+          // change to the server aggregate. Rebuild once when it clears.
+          row.aggregate = row.reactionOp ? null : aggregate;
         }
         row.readButton.hidden =
           item.entry.family !== "comment" || item.entry.contentState !== "visible";
@@ -1060,6 +1063,12 @@ export function mountConversationView(
     const start = async (anchor: string | null = anchorId) => {
       if (!active || !alive) return;
       const epoch = ++generation;
+      // Reconcile only receipts already expired when this request started.
+      // A late snapshot must not unlock an operation that expired in flight.
+      const expiredRead = readOp?.status === "expired" ? readOp : null;
+      const expiredRows = [...rows.values()].filter(
+        row => row.reactionOp?.status === "expired",
+      );
       cancelStream();
       loadAbort?.abort();
       pageAbort?.abort();
@@ -1105,6 +1114,11 @@ export function mountConversationView(
           return;
         }
         state = result.value;
+        if (expiredRead && readOp === expiredRead) {
+          readOp = null;
+          readStatus.textContent = "";
+        }
+        for (const row of expiredRows) row.reactionOp = null;
         notifyEntries(result.value.sync.baseline);
         if (
           !active ||
@@ -1423,6 +1437,10 @@ export function mountConversationView(
         originalDestroy();
       },
       disableReply: disabled,
+      navigate: (anchor) => {
+        if (anchor && !loadAbort && focusEntry(anchor)) return;
+        void start(anchor ?? null);
+      },
       openThread: (rootId: string, audience: Audience, anchor?: string) => {
         const row = rows.get(rootId);
         if (
@@ -1440,11 +1458,12 @@ export function mountConversationView(
             labels.limit ?? "Close a thread before opening another";
           return false;
         }
-        if (row.thread) {
-          row.thread.destroy();
-          row.thread = null;
-        }
         row.details.open = true;
+        if (row.thread) {
+          // Keep the same editor, attachment handles and pending submission.
+          row.thread.navigate(anchor);
+          return true;
+        }
         row.thread = makeSurface(
           row.threadHost,
           { kind: "thread", rootId, audience },
