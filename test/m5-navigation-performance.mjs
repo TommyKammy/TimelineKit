@@ -16,7 +16,7 @@ const bundle = await build({
     import { createHttpTimelineProvider } from './examples/host/src/http-provider.ts';
     globalThis.mount = ({scope,viewerKey}) => createTimeline(document.querySelector('main'), {
       context: {scope,viewerKey}, pageSize: 20, createSubmissionId: () => crypto.randomUUID(),
-      provider: createHttpTimelineProvider({baseUrl:location.origin})
+      provider: createHttpTimelineProvider({baseUrl:location.origin,newer:true})
     });` },
   platform: 'browser', format: 'esm', bundle: true, write: false,
 });
@@ -108,6 +108,44 @@ try {
         position: id === latest ? 'latest' : id === oldest ? 'oldest' : 'middle',
         p95: Number(times.sort((a,b) => a-b)[28].toFixed(1)), requests: forward.length / 35,
         listRows: forward[0] ?? 0 }));
+    }
+    // Measure the forward read only. Setup and return-to-origin use the
+    // existing direct-navigation path, counted separately from /newer.
+    const newer = [];
+    page.on('request', r => {
+      const url = new URL(r.url());
+      if (url.pathname === '/api/timeline/newer') newer.push(url.searchParams.get('entryId'));
+    });
+    for (const id of [latest, 'row-' + count / 2, oldest]) {
+      newer.length = rows.length = 0;
+      const times = await page.evaluate(async ({ id, latest }) => {
+        const times = [];
+        for (let i = 0; i < 35; i++) {
+          if ((await view.revealEntry({ entryId: id })).status !== 'shown') throw Error('anchor');
+          const state = view.controller.getState();
+          const start = performance.now();
+          const result = await view.showNewer();
+          if (i >= 5) times.push(performance.now() - start);
+          const after = view.controller.getState();
+          if (id === latest) {
+            if (result.status !== 'end' || after !== state) throw Error('end must retain the range');
+          } else if (result.status !== 'shown' || after.entries.length !== 20 ||
+                     after.entries.at(-1).id !== id || !view.findVisibleEntry(id)?.matches(':focus')) {
+            throw Error('unexpected forward range');
+          }
+          if ((await view.restorePosition()).status !== 'shown') throw Error('origin');
+        }
+        return times;
+      }, {id, latest});
+      // Restore opens an anchored window even when the saved position was latest.
+      assert.ok(newer.every(key => key === id));
+      assert.equal(newer.length, 35);
+      assert.equal(rows.length, id === latest ? 70 : 105);
+      const selected = rows.filter((_, i) => id === latest ? i % 2 === 0 : i % 3 === 1);
+      assert.ok(selected.every(n => n === (id === latest ? 1 : 21)));
+      console.log(JSON.stringify({ chrome: browser.version(), count, operation: 'showNewer',
+        position: id === latest ? 'latest' : id === oldest ? 'oldest' : 'middle',
+        p95: Number(times.sort((a,b) => a-b)[28].toFixed(1)), requests: newer.length / 35, listRows: selected[0] }));
     }
     await page.close();
   }

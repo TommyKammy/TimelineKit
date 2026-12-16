@@ -1,5 +1,4 @@
-// M0/M1 interaction prototype. The host supplies deterministic, already authorized
-// rows. No network contract or production paging changes are assumed here.
+// Real M2 navigation with deterministic rows. The M3 summary is still simulated.
 import { createTimeline } from '@timelinekit/element';
 import { historyFeatures } from '@timelinekit/core/controller/history';
 
@@ -17,17 +16,10 @@ globalThis.startHistory = (first, legacy) => {
     ...first, viewId: 'window-' + calls.length, nextCursor: null,
     entries: rows.slice(start, start + 3),
   });
-  let boundary;
   const provider = {
-    async list(request) {
-      // Use refresh only to render the selected mock window with v0.3.
-      if (boundary) {
-        const entryId = boundary;
-        boundary = undefined;
-        return (await provider.listNewer({ ...request, entryId })).page;
-      }
+    async list() {
       calls.push('list');
-      return page(4);
+      return page(legacy ? 4 : 0);
     },
   };
   if (!legacy) Object.assign(provider, {
@@ -50,6 +42,7 @@ globalThis.startHistory = (first, legacy) => {
     },
   });
   const view = createTimeline(document.querySelector('main'), {
+    dictionary: { 'timeline.newer': 'この後の履歴' },
     provider, context: { scope, viewerKey: 'demo' }, pageSize: 3,
     createSubmissionId: () => crypto.randomUUID(),
   });
@@ -64,12 +57,11 @@ globalThis.startHistory = (first, legacy) => {
   };
   const ids = () => view.controller.getState().entries.map(row => row.id);
   if (features.newer) {
-    const next = button(actions, 'この後の履歴', async () => {
-      if (!ids().length) return;
-      next.disabled = true;
-      boundary = ids()[0];
-      await view.controller.refresh();
-      next.disabled = ids()[0] === rows[0].id;
+    // Start from a deep link after the first authorized page is available.
+    const stop = view.controller.subscribe(state => {
+      if (state.phase !== 'ready') return;
+      stop();
+      void view.revealEntry({ entryId: 'row-50' });
     });
   }
   let disposed = false, cleanup, active;
@@ -83,7 +75,6 @@ globalThis.startHistory = (first, legacy) => {
     if (current.signal.aborted) return;
     button(result, 'コメント ' + bucket.count, async () => {
       await view.revealEntry(bucket.first);
-      actions.firstElementChild.disabled = ids()[0] === rows[0].id;
     });
   }
   if (features.summary) {

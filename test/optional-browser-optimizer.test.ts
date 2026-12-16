@@ -171,6 +171,10 @@ describe('static property sharing', () => {
   it('skips modules with static dependencies or observable lexical bindings', async () => {
     const { sharePropertyKeys } = await optimizer();
     const accesses = 'a.repeatedProperty();'.repeat(30);
+    const entry = 'import { a } from "./dependency.js";' + accesses;
+    const optimized = sharePropertyKeys(entry, { entryWithoutImporters: true });
+    expect(optimized).toContain('from "./dependency.js"');
+    expect(optimized.length).toBeLessThan(entry.length);
     for (const prefix of ['import "./other.js";', 'export * from "./other.js";', 'eval("aa");']) {
       expect(sharePropertyKeys(prefix + accesses)).toBe(prefix + accesses);
     }

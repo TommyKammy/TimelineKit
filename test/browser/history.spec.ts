@@ -11,6 +11,11 @@ test('history mock loads the period selector only on demand and supports keyboar
   const next = page.getByRole('button', { name: 'この後の履歴' });
   await next.press('Enter');
   await expect(main.getByText('Comment 52', { exact: true })).toBeVisible();
+  await expect(main.locator('li.entry:focus')).toContainText('Comment 50');
+  await page.keyboard.press('ArrowUp');
+  await expect(main.locator('li.entry:focus')).toContainText('Comment 51');
+  await page.keyboard.press('ArrowDown');
+  await expect(main.locator('li.entry:focus')).toContainText('Comment 50');
   expect(requests).toHaveLength(0);
   await page.getByRole('button', { name: '最近の変更' }).press('Enter');
   await page.getByRole('button', { name: '7日間' }).press('Space');

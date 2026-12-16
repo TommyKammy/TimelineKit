@@ -1,6 +1,6 @@
 import { actionButton, createElement } from "./dom.js";
 import { codeOf, sameScope as equalScope, authError as denied } from "./access.js";
-import { createEntryNavigation, resolveEntryUrl, type CreateEntryUrl, type EntryTarget, type RevealOptions, type RevealResult } from "@timelinekit/core/controller";
+import { createEntryNavigation, resolveEntryUrl, type CreateEntryUrl, type NewerOptions, type NewerResult, type EntryTarget, type RevealOptions, type RevealResult } from "@timelinekit/core/controller";
 import type { ReadonlyScope, Audience } from "@timelinekit/core";
 import {
   initializeConversation,
@@ -44,6 +44,11 @@ import { adoptStyles, timeFormat } from "./styles.js";
 import type { SyncFrameDecision } from "./sync.js";
 
 export interface ConversationTransport {
+  newer?: {
+    limit: number;
+    load(surface: ConversationSurface, anchorId: string, checkpoint: string, signal: AbortSignal):
+      Promise<{ page: ConversationPage; hasNewer: boolean }>;
+  };
   snapshot(
     surface: ConversationSurface,
     anchorId: string | null,
@@ -97,7 +102,7 @@ type Labels = Partial<
   Record<
     | "refresh"
     | "older"
-    | "latest"
+    | "latest" | "newer" | "newerEnd" | "newerFailed"
     | "draftBlocked"
     | "unread"
     | "copy" | "copied" | "copyFailed"
@@ -164,6 +169,7 @@ type Row = {
   reactionOp: ReactionOp | null;
 };
 type SurfaceHandle = Handle & {
+  advance(options: NewerOptions & { signal: AbortSignal }): Promise<NewerResult>;
   position(): Position | undefined;
   move(target: EntryTarget, options: MoveOptions, restore?: Position): Promise<RevealResult>;
   openThread(rootId: string, audience: Audience, anchorId?: string): boolean;
@@ -234,6 +240,7 @@ export function mountConversationView(
   const navigation = createEntryNavigation<Position>(
     () => main.position(),
     (target, opts, restore) => main.move(target, opts, restore),
+    opts => main.advance(opts),
   );
   const revoke = () => {
     if (!alive) return;
@@ -279,6 +286,10 @@ export function mountConversationView(
     status.setAttribute("role", "status");
     const refresh = actionButton(labels.refresh ?? "Refresh");
     const older = actionButton(labels.older ?? "Load older");
+    const forward = options.transport.newer;
+    const newer = actionButton(labels.newer ?? "Show newer activity");
+    newer.hidden = true;
+    let atEnd = false;
     const latest = actionButton(labels.latest ?? "Show new content");
     const unread = createElement("span", "tkc-n");
     const jump = actionButton(labels.jump ?? "Jump to unread");
@@ -291,6 +302,7 @@ export function mountConversationView(
       refresh,
       latest,
       older,
+      newer,
       unread,
       jump,
       readStatus,
@@ -371,7 +383,7 @@ export function mountConversationView(
       state = null;
       lease.replace([], 0);
       status.textContent = labels.reset ?? "Updates need a refresh";
-      older.hidden = latest.hidden = true;
+      newer.hidden = older.hidden = latest.hidden = true;
     };
     const fail = (error: unknown) => {
       if (active && denied(error)) revoke();
@@ -860,6 +872,7 @@ export function mountConversationView(
       readContinue.hidden = readOp?.status !== "pending";
       if (readOp) readStatus.textContent = statusText(readOp.status);
       older.hidden = current.nextCursor === null;
+      newer.hidden = !forward || !Number.isSafeInteger(forward.limit) || forward.limit < 2 || !current.anchorId || atEnd;
       latest.hidden = current.anchorId === null && current.newEntries.length === 0;
       const latestLabel = labels.latest ?? "Show new content";
       latest.textContent = current.newEntries.length
@@ -1000,6 +1013,13 @@ export function mountConversationView(
       target.focus({ preventScroll: true });
       return true;
     };
+    list.onkeydown = event => {
+      const row = event.target as HTMLElement;
+      if (row.parentElement !== list || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const adjacent = event.key === "ArrowUp" ? row.previousElementSibling :
+        event.key === "ArrowDown" ? row.nextElementSibling : null;
+      if (adjacent && focusEntry((adjacent as HTMLElement).dataset.entryId!)) event.preventDefault();
+    };
     const dirty = (except?: string, retained?: readonly import("@timelinekit/core/v2/sync").SyncEntry[]) =>
       [...rows].some(([id, row]) => id !== except && row.thread?.hasDraft?.() &&
         !retained?.some(item => item.entry.id === id)) ||
@@ -1084,6 +1104,7 @@ export function mountConversationView(
           return;
         }
         commitView?.();
+        atEnd = false;
         state = result.value;
         if (expiredRead && readOp === expiredRead) {
           readOp = null;
@@ -1509,10 +1530,83 @@ export function mountConversationView(
         (focus?.isConnected ? focus : li).focus({ preventScroll: true });
       return { status: "shown", changed: !!projectionVersion && version() > projectionVersion };
     };
+    const advance: SurfaceHandle["advance"] = async ({ signal, parentEntryId }) => {
+      if (!active || signal.aborted) return { status: "cancelled" };
+      if (parentEntryId && surface.kind === "main") {
+        const child = rows.get(parentEntryId)?.thread;
+        return child ? child.advance({ signal }) : { status: "unavailable" };
+      }
+      if (!forward || !Number.isSafeInteger(forward.limit) || forward.limit < 2) return { status: "unsupported" };
+      if (atEnd) return { status: "end" };
+      if (pageAbort || loadAbort || readOp || readBusy) return { status: "blocked" };
+      if (state?.phase !== "live" || !state.anchorId) return { status: "unavailable" };
+      const base = state;
+      const thread = surface.kind === "thread";
+      const id = (thread ? list.lastElementChild : list.firstElementChild)?.getAttribute("data-entry-id");
+      if (!id || rows.get(id)?.li.dataset.contentState !== "visible") return { status: "unavailable" };
+      const blocked = () => dirty(id) || readOp || readBusy || [...rows.values()].some(row => row.reactionOp);
+      if (blocked()) {
+        status.textContent = labels.draftBlocked ?? "Finish your draft before leaving.";
+        return { status: "blocked" };
+      }
+      const c = new AbortController();
+      pageAbort = c;
+      newer.disabled = true;
+      const cancel = () => {
+        c.abort();
+        if (pageAbort === c) {
+          pageAbort = null;
+          newer.disabled = false;
+        }
+      };
+      signal.addEventListener("abort", cancel, { once: true });
+      const stale = () => !active || c.signal.aborted || state !== base;
+      try {
+        const reply = await forward.load(surface, id, base.sync.checkpoint, c.signal);
+        if (stale()) return { status: "cancelled" };
+        const next = applyConversationPage(base, reply.page, base.generation,
+          { newerFrom: id, limit: forward.limit, hasNewer: reply.hasNewer });
+        if (next.phase === "revoked") {
+          revoke();
+          return { status: "unavailable" };
+        }
+        if (next.phase !== "live") throw Error();
+        if (blocked()) return { status: "blocked" };
+        if (next === base) {
+          if (!replyEditor?.hasDraft()) focusEntry(id);
+          atEnd = newer.hidden = true;
+          status.textContent = labels.newerEnd ?? "No newer activity.";
+          return { status: "end" };
+        }
+        if (!reserve(next)) {
+          status.textContent = labels.limit ?? "Display limit reached";
+          return { status: "blocked" };
+        }
+        state = next;
+        atEnd = !reply.hasNewer;
+        if (thread) threadOrder = next.sync.baseline.map(item => item.entry.id);
+        render();
+        notifyEntries(next.sync.baseline);
+        if (!active || c.signal.aborted || state !== next) return { status: "cancelled" };
+        if (!replyEditor?.hasDraft() && !rows.get(id)?.thread?.hasDraft?.()) focusEntry(id);
+        status.textContent = atEnd ? labels.newerEnd ?? "No newer activity." : "";
+        return { status: "shown", changed: false };
+      } catch (error) {
+        if (stale()) return { status: "cancelled" };
+        fail(error);
+        if (active) status.textContent = labels.newerFailed ?? "Unable to continue. Refresh the timeline.";
+        return { status: !active || (error as {targetUnavailable?: boolean})?.targetUnavailable ? "unavailable" : "failed" };
+      } finally {
+        signal.removeEventListener("abort", cancel);
+        if (pageAbort === c) pageAbort = null;
+        if (!pageAbort) newer.disabled = false;
+      }
+    };
+    newer.onclick = () => void navigation.showNewer(surface.kind === "thread" ? { parentEntryId: surface.rootId } : {});
     const originalDestroy = destroy;
     if (!defer) void start();
     return Object.freeze({
-      position, move,
+      position, move, advance,
       hasDraft: () => !!replyEditor?.hasDraft(),
       destroy: () => {
         document.removeEventListener("visibilitychange", visibility);
@@ -1537,6 +1631,7 @@ export function mountConversationView(
       return () => latestListeners.delete(listener);
     },
     revealEntry: navigation.revealEntry,
+    showNewer: navigation.showNewer,
     restorePosition: navigation.restorePosition,
     openThread: (rootId: string, audience: Audience, anchorId?: string) =>
       alive && main.openThread(rootId, audience, anchorId),

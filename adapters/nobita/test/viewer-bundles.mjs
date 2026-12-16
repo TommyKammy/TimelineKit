@@ -99,7 +99,11 @@ export async function buildViewerBundles(build, temp) {
     gzipBest[name] = empty();
     for (const path of all) {
       const file = result.outputFiles.find(item => item.path === resolve(path));
-      const code = await optimizeOptionalBrowser(file.text);
+      // Only the closed graph's entry can opt in. No static or dynamic edge
+      // may import it before its lexical constants are initialized.
+      const entryWithoutImporters = path === root &&
+        !Object.values(outputs).some(output => output.imports.some(edge => edge.path === path));
+      const code = await optimizeOptionalBrowser(file.text, { entryWithoutImporters });
       const encoded = precompressBrowserAsset(code);
       const phase = initial.has(path) ? 'initial' : onReply.has(path) ? 'reply' : 'other';
       // The historical budget always uses the default gzip level, including in CI.

@@ -243,3 +243,75 @@ for (const missing of [false, true]) {
       phase: 'ready', ids: [missing ? 'two' : 'one'], focus: true });
   });
 }
+
+for (const kind of ['setupElement', 'setupFunctional'] as const) {
+  test(kind + ': a late newer window cannot replace a restored origin or resurrect revoked rows', async ({page}) => {
+    await openFixture(page);
+    await setupHarness(page, kind);
+    await waitForLoadedEntries(page, kind === 'setupElement' ? '#timeline-0' : '#host-0');
+    const result = await page.evaluate(async () => {
+      const h = window.__tk!;
+      const view = h.instance ?? h.element as TimelineKitElement;
+      const first = h.entries[0]!;
+      const statuses: string[] = [];
+      const pageAt = (viewId: string, ...ids: string[]) => ({
+        scope: first.scope, accessVersion: 'access-t2', viewId, nextCursor: null,
+        entries: ids.map(id => ({ ...first, id })),
+        capabilities: { commentAudiences: [], maxCommentBytes: 0 },
+      });
+      statuses.push((await view.showNewer()).status);
+      h.provider.listAround = async ({entryId}) => pageAt('at-' + entryId, entryId);
+      let release!: () => void;
+      let request!: AbortSignal;
+      h.provider.listNewer = ({ signal, entryId }) => new Promise(resolve => {
+        request = signal;
+        release = () => resolve({page: pageAt('next', 'late', entryId), hasNewer: true});
+      });
+      statuses.push((await view.revealEntry({entryId: 'anchor'})).status);
+      const pending = view.showNewer();
+      statuses.push((await view.restorePosition()).status);
+      release();
+      statuses.push((await pending).status);
+      const aborted = request.aborted;
+      const restored = !!view.findVisibleEntry(first.id);
+      await view.revealEntry({entryId: 'anchor'});
+      h.provider.listNewer = async () => { throw { code: 'ACCESS_DENIED' }; };
+      await view.showNewer();
+      return { statuses, aborted, restored, anchor: !!view.findVisibleEntry('anchor'), late: !!view.findVisibleEntry('late') };
+    });
+    expect(result).toEqual({statuses: ['unsupported','shown','shown','cancelled'], aborted: true, restored: true,
+      anchor: false, late: false});
+  });
+}
+
+for (const missing of [false, true]) {
+  test('showNewer supersedes a fallback for a ' + (missing ? 'lost anchor' : 'previously empty list'), async ({page}) => {
+    await openFixture(page);
+    await setupHarness(page, 'setupFunctional', { manual: true, ignoreAbort: true });
+    await page.evaluate(() => window.__tk!.release());
+    await waitForLoadedEntries(page);
+    const result = await page.evaluate(async missing => {
+      const h = window.__tk!, view = h.instance!, first = h.entries[0]!;
+      const setup = view.controller.setFilter({ eventTypes: [missing ? first.eventType : 'none'] });
+      h.release();
+      await setup;
+      const pageAt = (viewId: string, ...ids: string[]) => ({
+        scope: first.scope, accessVersion: 'access-t2', viewId, nextCursor: null,
+        entries: ids.map(id => ({...first, id})), capabilities: {commentAudiences: [], maxCommentBytes: 0},
+      });
+      h.provider.listAround = async ({entryId}) => pageAt('at-' + entryId, ...(entryId === first.id ? [] : [entryId]));
+      h.provider.listNewer = async ({entryId}) => ({page: pageAt('next', 'two', entryId), hasNewer: true});
+      await view.revealEntry({ entryId: 'one' }, { clearFilter: true });
+      const count = h.calls.length;
+      const restore = view.restorePosition();
+      for (let i = 0; i < 30 && h.calls.length === count; i++) await Promise.resolve();
+      if (h.calls.length !== count + 1) throw Error('missing fallback');
+      const next = await view.showNewer();
+      h.release();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      return [(await restore).status, next.status, view.controller.getState().entries.map(row => row.id),
+        view.controller.getState().filter.eventTypes ?? [], view.findVisibleEntry('one')?.matches(':focus')];
+    }, missing);
+    expect(result).toEqual(['cancelled', 'shown', ['two', 'one'], [], true]);
+  });
+}

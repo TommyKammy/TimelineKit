@@ -1,6 +1,6 @@
 /** Optional v1 history contracts. Existing pages and cursors are unchanged. */
-import type { ReadonlyScope, TimelinePage } from '../model.js';
-import type { EntryTarget, TimelineAroundRequest, TimelineProvider } from './types.js';
+import type { ReadonlyScope } from '../model.js';
+import type { EntryTarget, TimelineProvider } from './types.js';
 
 export type HistoryPeriod = 24 | 168;
 
@@ -19,12 +19,6 @@ export type ActivitySummary = {
 };
 
 export interface HistoryProvider extends TimelineProvider {
-  /** Fresh series, nearest newer rows first selected, then newest first, anchor last. */
-  listNewer?(request: TimelineAroundRequest): Promise<{
-    readonly page: TimelinePage;
-    readonly hasNewer: boolean;
-  }>;
-
   getActivitySummary?(request: {
     readonly scope: ReadonlyScope;
     readonly periodHours: HistoryPeriod;

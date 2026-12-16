@@ -24,14 +24,14 @@ export async function minifyWithTerser(source) {
   return result.code;
 }
 
-// In self-contained ESM bundles only, share long property names as string
+// For self-contained bundles or a verified entry with no importers, share long keys as string
 // constants. obj.field becomes obj[key] with key === "field". No key is
 // renamed. Avoid cyclic imports (bindings might be used before initialization)
 // and eval (which can observe new bindings). Input is already minified ASCII.
-export function sharePropertyKeys(code) {
+export function sharePropertyKeys(code, { entryWithoutImporters = false } = {}) {
   if (code.startsWith('#!') || /[^\x00-\x7f]/.test(code)) return code;
   const program = parseAst(code);
-  if (program.body.some(node => node.type === 'ImportDeclaration' || node.source)) return code;
+  if (!entryWithoutImporters && program.body.some(node => node.type === 'ImportDeclaration' || node.source)) return code;
   const used = new Set(['do', 'if', 'in']);
   const accesses = new Map();
   function record(key, start, end, literal = false) {
@@ -100,7 +100,7 @@ export function sharePropertyKeys(code) {
   return result + code.slice(offset);
 }
 
-export async function optimizeOptionalBrowser(source) {
+export async function optimizeOptionalBrowser(source, options) {
   const code = await minifyWithTerser(source);
   // Oxc can further simplify the bundled editor. Keep the smaller gzip
   // representation per file, with public keys and chunk URLs untouched.
@@ -111,7 +111,7 @@ export async function optimizeOptionalBrowser(source) {
   }).code;
   const size = gzipSync(code).length, compactSize = gzipSync(compact).length;
   const best = compactSize < size ? compact : code;
-  const shared = sharePropertyKeys(best);
+  const shared = sharePropertyKeys(best, options);
   return shared !== best && gzipSync(shared).length < Math.min(size, compactSize) ? shared : best;
 }
 

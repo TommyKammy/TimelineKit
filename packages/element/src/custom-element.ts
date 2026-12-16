@@ -21,7 +21,7 @@
 
 import type {
   TimelineContext,
-  EntryTarget, RevealOptions, RevealResult,
+  EntryTarget, RevealOptions, RevealResult, NewerOptions, NewerResult,
   TimelineController,
   TimelineSubmissionScheduler,
   CreateEntryUrl,
@@ -476,6 +476,10 @@ export function createTimelineElementClass(): CustomElementConstructor {
 
     async revealEntry(target: EntryTarget, options?: RevealOptions): Promise<RevealResult> {
       return this.#runtime?.navigation.revealEntry(target, options) ?? { status: 'cancelled' };
+    }
+
+    async showNewer(options?: NewerOptions): Promise<NewerResult> {
+      return this.#runtime?.navigation.showNewer(options) ?? { status: 'cancelled' };
     }
 
     async restorePosition(options?: { signal?: AbortSignal }): Promise<RevealResult> {

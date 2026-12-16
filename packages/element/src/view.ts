@@ -240,9 +240,33 @@ export class TimelineView {
   #controller: TimelineController | null = null;
   readonly #rows = new Map<string, Row>();
   readonly #expand = new WeakMap<HTMLElement, () => void>();
+  readonly #newer = createElement('button', 'load-newer');
   readonly navigation = createEntryNavigation<Position>(
     () => this.#position(),
     (target, options, restore) => this.#move(target, options, restore),
+    async options => {
+      const controller = this.#controller;
+      if (!controller) return { status: 'cancelled' };
+      const anchor = controller.getState().entries[0]?.id;
+      const result = await controller.showNewer(options);
+      if (this.#destroyed || options.signal.aborted || this.#controller !== controller)
+        return { status: 'cancelled' };
+      if ((result.status === 'shown' || result.status === 'end') && anchor) {
+        const row = this.findVisibleEntry(anchor);
+        if (row) {
+          row.tabIndex = -1;
+          row.scrollIntoView({ block: 'nearest' });
+          if (!this.#composerHost.contains(this.#deepActiveElement())) row.focus({ preventScroll: true });
+        }
+      }
+      if (result.status === 'end' || (result.status === 'shown' && !controller.canShowNewer())) {
+        this.#newer.hidden = true;
+        this.#announcer.textContent = this.#statusEl.textContent = this.#lastStatusText = this.#translate('timeline.newerEnd');
+      } else if (result.status === 'unavailable' || result.status === 'failed') {
+        this.#announcer.textContent = this.#statusEl.textContent = this.#lastStatusText = this.#translate('timeline.newerFailed');
+      }
+      return result;
+    },
   );
   #groups: HTMLElement[] = [];
   #contextKey = '';
@@ -307,6 +331,18 @@ export class TimelineView {
 
     this.#listEl = createElement('div', 'list');
     this.#listEl.setAttribute('part', 'list');
+    this.#listEl.onkeydown = event => {
+      if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const step = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+      if (!step) return;
+      const rows = [...this.#listEl.querySelectorAll<HTMLElement>('li.entry')];
+      const index = rows.indexOf(event.target as HTMLElement);
+      const row = rows[index + step];
+      if (index < 0 || !row) return;
+      event.preventDefault();
+      row.tabIndex = -1;
+      row.focus();
+    };
 
     this.#emptyEl = createElement('div', 'empty');
     this.#emptyEl.hidden = true;
@@ -322,7 +358,10 @@ export class TimelineView {
     this.#loadOlderButton.type = 'button';
     this.#latestButton = createElement('button', 'latest');
     this.#latestButton.type = 'button';
-    this.#paginationEl.append(this.#loadOlderButton, this.#latestButton);
+    this.#newer.type = 'button';
+    this.#newer.hidden = true;
+    this.#newer.onclick = () => this.#run(() => this.navigation.showNewer());
+    this.#paginationEl.append(this.#loadOlderButton, this.#newer, this.#latestButton);
 
     this.#composerRegion = createElement('div', 'composer');
     this.#composerRegion.setAttribute('part', 'composer');
@@ -559,6 +598,7 @@ export class TimelineView {
     this.#filterHint.textContent = t('timeline.filterHint');
     this.#refreshButton.textContent = t('timeline.refresh');
     this.#loadOlderButton.textContent = t('timeline.loadOlder');
+    this.#newer.textContent = t('timeline.newer');
     this.#latestButton.textContent = t('timeline.latest');
     this.#emptyFallback.textContent = t('timeline.empty.title');
     const allOption = this.#filterSelect.querySelector('option[data-all]');
@@ -866,6 +906,8 @@ export class TimelineView {
     const cursorExpired = state.error?.code === 'CURSOR_EXPIRED';
     const showLatest =
       state.pagination.displayWindow === 'older' || cursorExpired;
+    this.#newer.hidden = !this.#controller?.canShowNewer();
+    this.#newer.disabled = loading || state.pagination.loadingMore;
     this.#latestButton.hidden = !showLatest;
     this.#latestButton.disabled = loading;
     this.#paginationEl.hidden = !hasCursor && !showLatest;

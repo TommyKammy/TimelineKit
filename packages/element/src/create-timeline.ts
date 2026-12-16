@@ -110,6 +110,7 @@ export function createTimeline(
     element: mount,
     getDraftState: () => runtime.getDraftState(),
     revealEntry: runtime.navigation.revealEntry,
+    showNewer: runtime.navigation.showNewer,
     restorePosition: runtime.navigation.restorePosition,
     findVisibleEntry: (entryId) => runtime.findVisibleEntry(entryId),
     destroy,

@@ -252,6 +252,7 @@ host.close();
 
 ### 11.7 HTTP adapter とログ
 
+- v0.4開発版で追加した `GET /api/timeline/newer` と `GET /api/v2/timeline/conversation-newer` は[後続履歴の取得契約](measurements/v0.4-m2.md)に従う。HTTPクライアントはホストの対応を確認後、`newer: true` で有効化する。
 - ルートは `GET /api/timeline`、`POST /api/timeline/comments`、`GET /api/timeline/submissions/:id`、opt-in `POST /demo/session` です。`port: 0` でテスト所有のポートに bind し、`close()` は keep-alive 接続も閉じます。DSH GUI（56022）は使用しません。
 - Node の HTTP parser が受理しても WHATWG URL として解釈できない request-target（例: `GET http://[ HTTP/1.1`）は、認証・route の前に固定 `CONTRACT_INVALID` の 400 で拒否します。parse 失敗を request handler の外へ投げないため、同一 server は後続の正常要求を処理し続けます。応答・ログに raw target や stack は含めず、ログの `path` は `<invalid-target>` です。
 - POST / demo login の raw body が不正 UTF-8 の場合も、decode 失敗を handler・DB 変更の前に固定 `CONTRACT_INVALID` の 400 にします。`Buffer#toString('utf8')` の U+FFFD 置換で投稿を成立させません。BOM は decode で除去せず、従来どおり JSON parse の 422 に残します。

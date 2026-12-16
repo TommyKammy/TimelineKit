@@ -664,3 +664,35 @@ describe('reference host: notification and no-read-side-effects contract', () =>
     expect(JSON.stringify(notifications)).not.toContain('activity 1');
   });
 });
+
+it('seeks visible newer rows before limiting and builds an independent older cursor', () => {
+  const reader = openSession(host, viewerA, accessFor(scopeA.subject, {read: ['participants']}));
+  const ids = Array.from({length: 10}, (_, i) => host.ingestSourceEvent(activity(i, {
+    occurredAt: '2026-01-01T00:00:00.000Z',
+    ...(i === 3 && {audience: 'internal'}),
+    ...(i === 5 && {eventType: 'ignored'}),
+  })).entryId);
+  host.redactEntry({scope: scopeA, entryId: ids[4]!, mode: 'redacted'});
+  const filter = { eventTypes: ['record.created'] };
+  const query = {scope: scopeA, entryId: ids[2]!, filter, limit: 3};
+  const first = host.listNewer(reader, query);
+  expect(first.page.entries.map(row => row.id)).toEqual([ids[7], ids[6], ids[2]]);
+  expect(first.hasNewer).toBe(true);
+  const older = host.listPage(reader, {scope: scopeA, cursor: first.page.nextCursor!, filter, limit: 3});
+  expect(older.entries.map(row => row.id)).toEqual([ids[1], ids[0]]);
+  expect(older.viewId).toBe(first.page.viewId);
+  const next = host.listNewer(reader, {...query, entryId: ids[7]!});
+  expect(next.page.entries.map(row => row.id)).toEqual([ids[9], ids[8], ids[7]]);
+  expect(next.page.viewId).not.toBe(older.viewId);
+  expect(next.hasNewer).toBe(false);
+  for (const entryId of [ids[3]!, ids[4]!, ids[5]!, 'missing']) {
+    const result = host.listNewer(reader, {...query, entryId});
+    expect(result.page.entries).toEqual([]);
+    expect(result.page.nextCursor).toBeNull();
+    expect(result.hasNewer).toBe(false);
+  }
+  expect(() => host.listNewer(reader, {...query, limit: 1})).toThrow();
+  expect(() => host.listNewer(reader, {...query, cursor: 'old'})).toThrow();
+  host.redactEntry({scope: scopeA, entryId: ids[7]!, mode: 'redacted'});
+  expect(host.listNewer(reader, {...query, entryId: ids[7]!}).page.entries).toEqual([]);
+});

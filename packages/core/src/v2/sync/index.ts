@@ -536,10 +536,12 @@ export function applySyncPage(
   state: SyncState,
   input: unknown,
   generation: number,
-  requestedCursor: string,
+  requestedCursor: string | { readonly newerFrom: string },
 ): SyncState {
   if (state.phase !== 'live' || generation !== state.generation) return state;
-  if (!token(requestedCursor) || requestedCursor !== state.nextCursor)
+  const replacing = typeof requestedCursor === 'object' && requestedCursor !== null;
+  if (replacing ? !state.baseline.some(row => row.entry.id === requestedCursor.newerFrom)
+    : !token(requestedCursor) || requestedCursor !== state.nextCursor)
     return state;
   const parsed = validateSyncPage(input);
   if (!parsed.ok) return reset(generation, 'invalid');
@@ -547,8 +549,10 @@ export function applySyncPage(
   if (!sameScope(page.scope, state.scope) || page.viewId !== state.viewId)
     return reset(generation, 'gap');
   if (page.accessVersion !== state.accessVersion) return revoked(generation);
-  if (page.nextCursor === requestedCursor) return reset(generation, 'gap');
-  const byId = new Map(state.baseline.map((item) => [item.entry.id, item]));
+  if (page.nextCursor && page.nextCursor === state.nextCursor) return reset(generation, 'gap');
+  if (replacing && page.entries.at(-1)?.entry.id !== requestedCursor.newerFrom)
+    return reset(generation, 'gap');
+  const byId = new Map((replacing ? [] : state.baseline).map((item) => [item.entry.id, item]));
   const overlays = new Map(state.overlay.map((item) => [item.entryId, item]));
   const fences = new Map(
     state.fences.map((item) => [item.entryId, item.version]),
@@ -556,6 +560,10 @@ export function applySyncPage(
   const companions = new Map(
     state.companions.map((item) => [item.entryId, item]),
   );
+  // Replace just the baseline. Keep pending stream changes, fences and deduplication history.
+  if (replacing) for (const key of companions.keys()) {
+    if (!overlays.has(key)) companions.delete(key);
+  }
   const incomingCompanions = new Map(
     parsed.value.companions.map((item) => [item.entryId, item]),
   );

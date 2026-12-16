@@ -48,3 +48,79 @@ describe('conversation HTTP stream',()=>{
     } finally {controllers.forEach(controller=>controller.abort());await server.close();host.close();removeTempDir(dir);}
   });
 });
+
+it('replaces a main or thread range without consuming the live checkpoint, read marker or overlay', () => {
+  const dir = makeTempDir();
+  const host = createHost({databasePath: databasePath(dir), conversationValidators, v2Validators, editValidators});
+  try {
+    const user = openSession(host);
+    const post = (submissionId: string) => {
+      const result = host.submitComment(user, {scope: scopeA, submissionId, audience: 'participants',
+        body: {format: 'plain', text: 'same text'}});
+      if (result.status !== 'committed') throw Error('post failed');
+      return result.receipt.entryId;
+    };
+    const main = {kind: 'main'} as const;
+    const roots = [post('a'), post('b'), post('c'), post('d')];
+    const thread = {kind: 'thread', rootId: roots[0]!, audience: 'participants'} as const;
+    const replies = ['one', 'two', 'three', 'four'].map(submissionId => {
+      const command = {schemaVersion: 2, scope: scopeA, rootId: thread.rootId, audience: thread.audience,
+        submissionId, body: {format: 'plain', text: 'reply'}, attachments: [], mentions: []};
+      host.reserveReply(user, command);
+      const result = host.commitReply(user, command);
+      if (result.status.status !== 'committed') throw Error('reply failed');
+      return result.status.receipt.entryId;
+    });
+    for (const [surface, ids] of [[thread, replies], [main, roots]] as const) {
+      const request = {scope: scopeA, surface, limit: 3, anchorId: ids[1]!};
+      const snapshot = host.conversationSnapshot(user, request);
+      const initialized = conversationValidators.initializeConversation(snapshot, 1);
+      if (!initialized.ok || initialized.value.phase !== 'live') throw Error('invalid fixture');
+      const state = initialized.value;
+      const checkpoint = state.sync.checkpoint;
+      const after = surface.kind === 'main' ? post('after-snapshot') : undefined;
+      const result = host.conversationNewer(user, {...request, checkpoint});
+      expect(result.hasNewer).toBe(false);
+      expect(result.page.page.page.entries.map(row => row.entry.id)).toEqual(ids.slice(1).reverse());
+      const params = {newerFrom: request.anchorId, limit: 3, hasNewer: false};
+      const apply = (page: unknown) => conversationValidators.applyConversationPage(state, page, 1, params);
+      const next = apply(result.page);
+      if (next.phase !== 'live') throw Error('unexpected reset');
+      expect(next.sync.checkpoint).toBe(checkpoint);
+      expect(next.read).toEqual(state.read);
+      expect(next.sync.baseline.map(row => row.entry.id)).toEqual(
+        surface.kind === 'thread' ? ids.slice(1) : ids.slice(1).reverse());
+      expect(next.sync.nextCursor).toBeTruthy();
+      const end = host.conversationNewer(user, {...request, checkpoint, anchorId: ids[3]!});
+      expect(end.hasNewer).toBe(false);
+      const atEnd = { ...params, newerFrom: ids[3]! };
+      expect(conversationValidators.applyConversationPage(next, end.page, 1, atEnd)).toBe(next);
+      expect(conversationValidators.applyConversationPage(next, end.page, 1, {...atEnd, hasNewer: true}).phase)
+        .toBe('reset_required');
+      const older = host.conversationPage(user, {scope: scopeA, surface, limit: 3, cursor: next.sync.nextCursor!});
+      expect(older.page.page.entries.map(row => row.entry.id)).toEqual([ids[0]]);
+      const wrong = {...result.page, parents: result.page.parents.map(p => ({...p, parentId: 'wrong'}))};
+      expect(apply(wrong).phase).toBe('reset_required');
+      const denied = {...result.page, page: {...result.page.page,
+        companions: result.page.page.companions.map(item => ({...item, accessVersion: 'changed'})), page: {...result.page.page.page, accessVersion: 'changed'}}};
+      expect(apply(denied).phase).toBe('revoked');
+      expect(() => host.conversationNewer(user, {...request, checkpoint, anchorId:
+        surface.kind === 'main' ? replies[0]! : roots[0]!})).toThrow();
+      expect(() => host.conversationNewer(user, {...request, checkpoint, surface:
+        surface.kind === 'main' ? thread : main})).toThrow();
+      if (surface.kind === 'thread') expect(() => host.conversationNewer(user, {...request, checkpoint, limit: 31})).toThrow();
+      if (after) {
+        const frame = host.publishConversation(user, scopeA, surface, checkpoint, () => {});
+        const live = conversationValidators.applyConversationFrame(next, frame, 1);
+        expect(conversationValidators.visibleConversation(live)?.newEntries.map(row => row.entry.id)).toEqual([after]);
+        // A pre-existing overlay must also survive the same range change.
+        const updated = conversationValidators.applyConversationFrame(state, frame, 1);
+        const moved = conversationValidators.applyConversationPage(updated, result.page, 1, params);
+        expect(conversationValidators.visibleConversation(moved)?.newEntries.map(row => row.entry.id)).toEqual([after]);
+      }
+    }
+  } finally {
+    host.close();
+    removeTempDir(dir);
+  }
+});

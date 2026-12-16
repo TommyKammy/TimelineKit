@@ -50,6 +50,12 @@ let server;
 try {
   const ids = Array.from({ length: 32 }, (_, i) => comment('承認 item ' + i));
   const previous = ids.splice(1, 1)[0];
+  const replies = Array.from({length: 6}, (_, i) => {
+    const command = { schemaVersion: 2, scope, submissionId: 'forward-' + i, rootId: ids[10],
+      audience: 'participants', body: { format: 'plain', text: 'next reply ' + i }, attachments: [], mentions: [] };
+    host.reserveReply(session, command);
+    return host.commitReply(session, command).status.receipt.entryId;
+  });
   const edit = {
     schemaVersion: 2, scope, operationId: 'previous', targetId: previous,
     expectedWriteRevision: host.editProjection(session, scope, previous).writeRevision,
@@ -111,6 +117,8 @@ try {
       await page.setContent('<div id="plain"></div><div id="conversation"></div>');
       await page.addScriptTag({ type: 'module', content: bundle.outputFiles[0].text });
       await page.waitForFunction(() => globalThis.api);
+      await verifyNewer(page, { scope, accessVersion: version, csrfToken: session.csrfToken }, ids, replies, newest);
+      assert.deepEqual(writes, []);
       await page.evaluate(({ scope, version, csrfToken }) => {
         globalThis.standard = api.createTimeline(document.querySelector('#plain'), {
           provider: api.createHttpTimelineProvider({ baseUrl: location.origin }),
@@ -323,4 +331,77 @@ async function verifyRecovery(page, options, visible) {
     assert.equal(await editor.textContent(), 'keep this draft');
   }
   await page.evaluate(() => { links.destroy(); view.destroy(); });
+}
+
+async function verifyNewer(page, options, ids, replies, newest) {
+  const calls = [];
+  const count = request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/')) calls.push(path);
+  };
+  await page.evaluate(options => {
+    const transport = api.createConversationHttpClient({ ...options, limit: 3, newer: true });
+    globalThis.standard = api.createTimeline(document.querySelector('#plain'), {
+      provider: api.createHttpTimelineProvider({ baseUrl: location.origin, newer: true }),
+      context: { scope: options.scope, viewerKey: 'writer' }, pageSize: 3, createSubmissionId: () => crypto.randomUUID(),
+    });
+    globalThis.view = api.mountConversationView(document.querySelector('#conversation'), {
+      ...options, transport, attachments: () => ({}), newOperationId: () => crypto.randomUUID(),
+    });
+  }, options);
+  const main = page.locator('#conversation .tkc > div > ol > li');
+  const rows = locator => locator.evaluateAll(items => items.map(item => item.dataset.entryId));
+  const plain = () => page.evaluate(() => standard.controller.getState().entries.map(item => item.id));
+  const navigate = (target, name = 'view') => page.evaluate(({ target, name }) =>
+    globalThis[name].revealEntry(target), { target, name });
+  await page.waitForFunction(id => standard.findVisibleEntry(id) && document.querySelector('#conversation [data-entry-id]'), newest);
+  const draft = page.locator('#plain textarea').first();
+  await draft.fill('standard draft');
+  assert.equal((await navigate({entryId: ids[5]}, 'standard')).status, 'shown');
+  // Browser engines can buffer the SSE open event. Count from the point
+  // the anchored subscription was actually requested.
+  const subscribed = page.waitForRequest('**/conversation-stream?*');
+  assert.equal((await navigate({entryId: ids[5]})).status, 'shown');
+  await subscribed;
+  page.on('request', count);
+  for (const i of [7, 9]) {
+    assert.equal((await page.evaluate(() => standard.showNewer())).status, 'shown');
+    assert.equal((await page.evaluate(() => view.showNewer())).status, 'shown');
+    assert.deepEqual(await plain(), ids.slice(i-2,i+1).reverse());
+    assert.deepEqual(await rows(main), await plain());
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.entryId), ids[i-2]);
+  }
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.entryId), ids[8]);
+  assert.deepEqual(calls, Array(2).fill(['/api/timeline/newer', '/api/v2/timeline/conversation-newer']).flat());
+  assert.equal(await draft.inputValue(), 'standard draft');
+  await page.locator('#plain .load-older').click();
+  await page.locator('#conversation').getByRole('button', { name: 'Load older' }).click();
+  await page.waitForFunction(() => standard.controller.getState().entries.length === 6 &&
+    document.querySelectorAll('#conversation .tkc > div > ol > li').length === 6);
+  assert.deepEqual(await plain(), ids.slice(4,10).reverse());
+  assert.deepEqual(await rows(main), await plain());
+  for (const name of ['standard', 'view'])
+    assert.equal((await page.evaluate(n => globalThis[n].restorePosition(), name)).status, 'shown');
+  assert.equal((await plain())[0], newest);
+  assert.equal((await rows(main))[0], newest);
+  const parentEntryId = ids[10];
+  assert.equal((await navigate({parentEntryId, entryId: replies[0]})).status, 'shown');
+  const thread = page.locator('#conversation details ol > li');
+  const editor = page.locator('#conversation [contenteditable=true]:visible').first();
+  await editor.click();
+  await page.keyboard.insertText('保持する下書き');
+  for (const i of [2, 4, 5]) {
+    const result = await page.evaluate(parentEntryId => view.showNewer({ parentEntryId }), parentEntryId);
+    assert.equal(result.status, 'shown');
+    assert.deepEqual(await rows(thread), replies.slice(i === 5 ? 4 : i-2,i+1));
+    assert.equal(await editor.evaluate(e => e.matches(':focus') && e.textContent.includes('保持する下書き')), true);
+  }
+  const n = calls.length;
+  assert.equal((await page.evaluate(parentEntryId => view.showNewer({ parentEntryId }), parentEntryId)).status, 'end');
+  assert.equal(calls.length, n);
+  assert.equal(calls.filter(path => path.endsWith('conversation-newer')).length, 5);
+  assert.equal((await page.evaluate(() => view.restorePosition())).status, 'blocked');
+  page.off('request', count);
+  await page.evaluate(() => { view.destroy(); standard.destroy(); });
 }

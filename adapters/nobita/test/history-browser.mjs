@@ -66,8 +66,8 @@ export async function verifyHistoryBrowser(build, temp) {
           await expectRows([52, 51, 50]);
           await click('この後の履歴');
           await expectRows([54, 53, 52]);
-          assert(await page.getByRole('button', { name: 'この後の履歴' }).isDisabled());
-          assert.deepEqual(await page.evaluate(() => demo.calls), ['list', 'newer', 'newer']);
+          assert(await page.getByRole('button', { name: 'この後の履歴' }).isHidden());
+          assert.deepEqual(await page.evaluate(() => demo.calls), ['list', 'around', 'newer', 'newer']);
         }
         assert.deepEqual(requests.sort(), [...initial].map(path => '/' + basename(path)).sort());
         if (!legacy) {
@@ -76,7 +76,7 @@ export async function verifyHistoryBrowser(build, temp) {
           await click('7日間');
           await click('コメント 7');
           await expectRows([48]);
-          assert.deepEqual(await page.evaluate(() => demo.calls), ['list', 'newer', 'newer', 24, 168, 'around']);
+          assert.deepEqual(await page.evaluate(() => demo.calls), ['list', 'around', 'newer', 'newer', 24, 168, 'around']);
           // Resolve a stale result after its replacement and another after disposal.
           await page.evaluate(() => {
             const original = demo.provider.getActivitySummary;

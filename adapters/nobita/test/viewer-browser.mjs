@@ -41,7 +41,28 @@ function mount({ main, thread, results, projection, first, mode }) {
     ...options, scope: main.sync.page.scope, accessVersion: main.sync.page.accessVersion,
     attachments: () => ({}),
     transport: {
-      snapshot: async surface => surface.kind === 'main' ? main : thread,
+      snapshot: async (surface, anchor) => {
+        if (surface.kind === 'main') return main;
+        if (!anchor) return thread;
+        const state = structuredClone(thread);
+        state.anchorId = state.parents[0].entryId = state.sync.page.entries[0].entry.id =
+          state.reactions[0].targetId = anchor;
+        return state;
+      },
+      ...(mode === 'view' && {newer: {
+        limit: 2,
+        async load(surface, id, token) {
+          if (surface.rootId !== rootId || id !== 'reply0' || token !== thread.sync.checkpoint) throw Error('wrong boundary');
+          const item = structuredClone(thread.sync.page.entries[0]);
+          item.entry.id = id;
+          return {hasNewer: false, page: {
+            schemaVersion: 2, kind: 'conversation_page', surface,
+            page: {schemaVersion: 2, kind: 'page', companions: [],
+              page: {...thread.sync.page, entries: [thread.sync.page.entries[0], item], nextCursor: null}},
+            parents: [...thread.parents, {entryId: id, parentId: rootId}], summaries: [], reactions: [],
+          }};
+        },
+      }}),
       stream: (_s, _c, { signal, onOpen }) => {
         onOpen?.();
         return new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
@@ -101,6 +122,16 @@ async function check(browser, origin, files, mode, encoding) {
     if (mode === 'view') {
       assert.equal(await reply.count(), 0);
       assert.equal(await edit.count(), 0);
+      const moved = await page.evaluate(async () => {
+        const parentEntryId = document.querySelector('#conversation [data-entry-id]').dataset.entryId;
+        const start = await view.revealEntry({parentEntryId, entryId: 'reply0'});
+        const next = await view.showNewer({parentEntryId});
+        const end = await view.showNewer({parentEntryId});
+        return [start.status, next.status, end.status,
+          [...document.querySelectorAll('#conversation details [data-entry-id]')].map(row => row.dataset.entryId)];
+      });
+      assert.deepEqual(moved, ['shown', 'shown', 'end', ['reply0', 'reply1']]);
+      assert.deepEqual([...requests].sort(), initial.sort());
     } else if (mode === 'edit-retry') {
       await edit.click();
       await page.getByText('Editor unavailable. Try again.').waitFor();
