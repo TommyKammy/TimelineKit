@@ -22,6 +22,7 @@ export async function verifyHistoryBrowser(build, temp) {
   const summary = modules.get('@timelinekit/element/dist/history.js');
   assert(summary && !initial.has(summary), 'expected lazy history controls');
   assert(initial.has(modules.get('@timelinekit/core/dist/controller/history.js')));
+  assert.equal(modules.get('@timelinekit/core/dist/controller/activity-summary.js'), summary, 'expected lazy summary validator');
   for (const id of modules.keys()) assert(!id.includes('nobita'), id);
   const files = new Map();
   const sizes = { initial: 0, summary: 0, total: 0 };
@@ -46,9 +47,14 @@ export async function verifyHistoryBrowser(build, temp) {
         await page.route('**/*', route => {
           const path = new URL(route.request().url()).pathname;
           if (path === '/') return route.fulfill({ contentType: 'text/html',
+            headers: { 'content-security-policy': "default-src 'self'; script-src 'self'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'" },
             body: '<!doctype html><meta charset="utf-8"><nav></nav><output></output><main></main><script type="module" src="/stdin.js"></script>' });
           requests.push(path);
           return files.has(path) ? route.fulfill({ contentType: 'application/javascript', body: files.get(path) }) : route.abort();
+        });
+        await page.addInitScript(() => {
+          globalThis.violations = [];
+          addEventListener('securitypolicyviolation', event => violations.push(event.violatedDirective));
         });
         await page.goto('https://history.test/');
         await page.evaluate(args => globalThis.startHistory(...args), [first, legacy]);
@@ -86,12 +92,13 @@ export async function verifyHistoryBrowser(build, temp) {
           await click('24時間');
           await click('7日間');
           await page.evaluate(() => demo.release());
-          assert.equal(await page.locator('output').textContent(), 'コメント 7');
+          assert.equal(await page.locator('output [role=status] button').textContent(), 'コメント 7');
           await click('24時間');
           await page.evaluate(() => { demo.dispose(); demo.release(); });
           assert.equal(await page.locator('output').textContent(), '');
           assert.deepEqual(requests.sort(), [...files.keys()].sort());
         }
+        assert.deepEqual(await page.evaluate(() => violations), []);
         assert.deepEqual(errors, []);
         await page.close();
       }

@@ -1,3 +1,4 @@
+import type { HistoryProvider, ActivitySummary, ConversationSummary, SummaryRequest } from '@timelinekit/core/controller/history';
 /**
  * Public types for the T3 reference persistent host.
  *
@@ -82,7 +83,7 @@ export type HostSession = {
   /** ISO UTC timestamp. */
   expiresAt: string;
   /** In-process provider bound to this authenticated session. */
-  provider: CommentingTimelineProvider;
+  provider: CommentingTimelineProvider & HistoryProvider;
 };
 
 export type ReferenceHostFaults = {
@@ -255,7 +256,7 @@ export interface ReferenceTimelineHost {
   ): HostSession;
 
   /** In-process `TimelineProvider` bound to one authenticated session. */
-  createProvider(session: HostSession | string): CommentingTimelineProvider;
+  createProvider(session: HostSession | string): CommentingTimelineProvider & HistoryProvider;
 
   /**
    * Trusted server-side session read. Returns `null` for an unknown/expired
@@ -264,6 +265,8 @@ export interface ReferenceTimelineHost {
    */
   getSession(token: string): HostSession | null;
 
+  getActivitySummary(session: HostSession | string, input: Omit<SummaryRequest, 'signal'>): ActivitySummary;
+  conversationSummary(session: HostSession | string, input: Omit<SummaryRequest, 'signal'>): ConversationSummary;
   listNewer(session: HostSession | string, input: HostListInput & { entryId: string }): { page: TimelinePage; hasNewer: boolean };
   listPage(session: HostSession | string, input: HostListInput): TimelinePage;
 

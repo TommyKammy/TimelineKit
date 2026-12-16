@@ -124,3 +124,50 @@ it('replaces a main or thread range without consuming the live checkpoint, read 
     removeTempDir(dir);
   }
 });
+
+it('keeps reply targets separate, enforces parent disclosure and rejects filter or period overrides', async () => {
+  const dir = makeTempDir();
+  let now = Date.now();
+  const host = createHost({ databasePath: databasePath(dir), conversationValidators, v2Validators, editValidators, now: () => now });
+  const server = await createServer({ host, port: 0 });
+  try {
+    const user = openSession(host);
+    const root = host.submitComment(user, { scope: scopeA, submissionId: 'root', audience: 'participants',
+      body: { format: 'plain', text: 'private root' } });
+    if (root.status !== 'committed') throw Error('post failed');
+    const rootId = root.receipt.entryId;
+    const reply = { schemaVersion: 2, scope: scopeA, rootId, audience: 'participants',
+      submissionId: 'reply', body: { format: 'plain', text: 'private reply' }, attachments: [], mentions: [] };
+    host.reserveReply(user, reply);
+    const { status } = host.commitReply(user, reply);
+    if (status.status !== 'committed') throw Error('reply failed');
+    now++;
+    const input = { scope: scopeA, periodHours: 24 } as const;
+    const target = { family: 'reply', count: 1, first: { parentEntryId: rootId, entryId: status.receipt.entryId } };
+    const query = new URLSearchParams({ tenantId: scopeA.tenantId, subjectId: scopeA.subject.id,
+      subjectType: scopeA.subject.type, periodHours: '24' });
+    for (const v2 of [false, true]) {
+      const url = new URL((v2 ? '/api/v2' : '/api') + '/timeline/summary?' + query, server.url);
+      const headers = { cookie: cookieHeader(user) };
+      const response = await fetch(url, { headers });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      const summary = await response.json();
+      expect(summary).toEqual(v2 ? host.conversationSummary(user, input) : host.getActivitySummary(user, input));
+      expect(summary.buckets[0].count).toBe(1);
+      expect(summary.buckets[3]).toEqual(v2 ? target : undefined);
+      expect(JSON.stringify(summary)).not.toContain('private');
+      for (const extra of ['&eventType=secret', '&periodHours=168', '0'])
+        expect((await fetch(url + extra, { headers })).status).toBeGreaterThanOrEqual(400);
+      expect((await fetch(url)).status).toBe(401);
+    }
+    host.redactEntry({ scope: scopeA, entryId: rootId, mode: 'deleted' });
+    expect(host.conversationSummary(user, input).buckets[3]).toEqual(target);
+    host.redactEntry({ scope: scopeA, entryId: rootId, mode: 'redacted' });
+    expect(host.conversationSummary(user, input).buckets[3]).toEqual({ family: 'reply', count: 0, first: null });
+  } finally {
+    await server.close();
+    host.close();
+    removeTempDir(dir);
+  }
+});

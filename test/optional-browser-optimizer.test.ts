@@ -131,6 +131,18 @@ describe('optional browser ESM optimizer', () => {
 describe('static property sharing', () => {
   const optimizer = () => import(new URL('../scripts/optimize-optional-browser.mjs', import.meta.url).href);
 
+  it('preserves public keys after allocating aliases with local bindings', async () => {
+    const { optimizeOptionalBrowser } = await optimizer();
+    const fields = Array.from({length: 50}, (_, i) => 'activitySummaryBinding' + i);
+    const source = 'export function summary(aa){return [' + fields.map(key =>
+      '{' + key + ':aa?.' + key + '??aa.defaultValue,' + ' tag:"' + key + '"}').join(',') + ']}';
+    const code = await optimizeOptionalBrowser(source);
+    const url = 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
+    const { summary } = await import(/* @vite-ignore */ url);
+    const input = { defaultValue: 'unset', activitySummaryBinding7: 42 };
+    expect(summary(input)).toEqual(fields.map(key => ({ [key]: key === 'activitySummaryBinding7' ? 42 : 'unset', tag: key })));
+  });
+
   it('keeps receivers, property spelling, optional chains and shadowed locals intact', async () => {
     const { sharePropertyKeys } = await optimizer();
     const source = [

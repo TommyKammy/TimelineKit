@@ -87,6 +87,11 @@ Pass `createEntryUrl` to enable link copying for host-approved entries, includin
 Use `mountSearchView` with `navigation` to step through results and restore focus to the selected hit.
 The [M3 integration and size report](docs/measurements/v0.3-m3.md) includes the reference host's history adapter.
 
+The v0.4 development branch adds [forward history](docs/measurements/v0.4-m2.md) and
+[recent changes](docs/measurements/v0.4-m3.md). Opt in after checking host support.
+The optional panel loads counts for the last 24 hours or 7 days and rechecks access
+when opening the earliest entry in each category.
+
 ### Embedding in a task pane
 
 Use `density: 'compact'` and `controls: { filter: false, refresh: false, details: false }`
@@ -116,7 +121,7 @@ Cumulative production fixture totals (combined gzip of emitted JS/CSS), not inst
 |---|---:|---:|---|
 | A pure core | 6,135 B | 10 KiB | PASS (4,105 B under) |
 | B core + controller | 16,547 B | 20 KiB | PASS (3,933 B under) |
-| C element + plain composer | 39,332 B | 45 KiB | PASS (6,748 B under) |
+| C element + plain composer | 39,361 B | 45 KiB | PASS (6,719 B under) |
 
 `pnpm verify:bundles` compares gzip and Brotli bytes, so it needs the official nodejs.org Node 26.13.0 build; the measurement files record the zlib and Brotli versions it requires.
 

@@ -816,7 +816,7 @@ export class TimelineView {
     const find = () => controller.getState().entries.find(e => e.id === entryId);
     let entry = find();
     if (entry && entry.contentState !== 'visible') return restore ? firstPage(restore) : { status: 'unavailable' };
-    if (!entry || current.stale || (projectionVersion && entry.projectionVersion < projectionVersion) ||
+    if (options.revalidate || !entry || current.stale || (projectionVersion && entry.projectionVersion < projectionVersion) ||
         restore || (options.clearFilter && current.filter.eventTypes?.length)) {
       const filter = restore?.filter ?? (options.clearFilter ? {} : current.filter);
       const status = await controller.loadAround({ ...target, entryId }, filter, options.signal);

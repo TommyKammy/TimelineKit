@@ -13,10 +13,13 @@ const { build } = createRequire(join(process.env.NOBITA_DIR ?? resolve(root, '..
 const bundle = await build({
   stdin: { resolveDir: root, contents: `
     import { createTimeline } from './packages/element/dist/index.js';
+    import { mountActivitySummary } from './packages/element/dist/history.js';
     import { createHttpTimelineProvider } from './examples/host/src/http-provider.ts';
+    const provider = createHttpTimelineProvider({baseUrl:location.origin,newer:true,summary:true});
+    globalThis.summarize = () => mountActivitySummary(document.querySelector('button'),document.querySelector('aside'),{view,provider});
     globalThis.mount = ({scope,viewerKey}) => createTimeline(document.querySelector('main'), {
       context: {scope,viewerKey}, pageSize: 20, createSubmissionId: () => crypto.randomUUID(),
-      provider: createHttpTimelineProvider({baseUrl:location.origin,newer:true})
+      provider
     });` },
   platform: 'browser', format: 'esm', bundle: true, write: false,
 });
@@ -43,10 +46,15 @@ try {
   await context.addCookies([{ name: 'tk_session', value: session.token, url: server.url, httpOnly: true }]);
   // Count rows delivered by the list SELECT including its one-row lookahead.
   // This is distinct from physical reads or the cost of ACL checks.
-  const rows = [];
+  const rows = [], groups = [];
+  let summaryQuery;
   StatementSync.prototype.all = function (...args) {
     const result = original.apply(this, args);
     if (/SELECT entry_id, position, family, event_type/.test(this.sourceSQL)) rows.push(result.length);
+    if (this.sourceSQL.includes('WITH counts AS')) {
+      groups.push(result.length);
+      summaryQuery = {sql: this.sourceSQL, args};
+    }
     return result;
   };
   let previous = 1;
@@ -69,7 +77,7 @@ try {
     }
     const page = await context.newPage();
     await page.goto(server.url);
-    await page.setContent('<main></main>');
+    await page.setContent('<button>Summary</button><aside></aside><main></main>');
     await page.addScriptTag({ type: 'module', content: bundle.outputFiles[0].text });
     await page.waitForFunction(() => globalThis.mount);
     const requests = [];
@@ -146,6 +154,52 @@ try {
       console.log(JSON.stringify({ chrome: browser.version(), count, operation: 'showNewer',
         position: id === latest ? 'latest' : id === oldest ? 'oldest' : 'middle',
         p95: Number(times.sort((a,b) => a-b)[28].toFixed(1)), requests: newer.length / 35, listRows: selected[0] }));
+    }
+    let summaries = 0;
+    page.on('request', r => { if (new URL(r.url()).pathname === '/api/timeline/summary') summaries++; });
+    for (const hours of [24, 168]) {
+      summaries = 0;
+      groups.length = 0;
+      requests.length = 0;
+      const times = await page.evaluate(async ({count, hours}) => {
+        const times = [];
+        const panel = summarize();
+        const loaded = () => new Promise((resolve, reject) => {
+          const timeout = setTimeout(() => { observer.disconnect(); reject(Error('missing summary')); }, 5000);
+          const observer = new MutationObserver(() => {
+            if (document.querySelector('aside [role=status] button')?.textContent !== 'Comments ' + count) return;
+            clearTimeout(timeout);
+            observer.disconnect();
+            resolve();
+          });
+          observer.observe(document.querySelector('aside'), { childList: true, subtree: true });
+        });
+        await loaded();
+        const button = document.querySelectorAll('aside button')[hours === 24 ? 0 : 1];
+        for (let i = 0; i < 35; i++) {
+          const start = performance.now();
+          button.click();
+          await loaded();
+          if (i >= 5) times.push(performance.now() - start);
+        }
+        panel.destroy();
+        return times;
+      }, {count, hours});
+      assert.equal(summaries, 36); // open plus 5 warmups and 30 samples
+      assert.equal(requests.length, 0);
+      assert.equal(groups.length, summaries);
+      assert.ok(groups.every(n => n === 1));
+      // Capture the actual host statement outside the timing window. All N
+      // registrations are visible and in range, including the first row.
+      const explain = new DatabaseSync(path, {readOnly: true});
+      let plan;
+      try {
+        const statement = explain.prepare('EXPLAIN QUERY PLAN ' + summaryQuery.sql);
+        plan = original.apply(statement, summaryQuery.args).map(row => row.detail);
+      } finally { explain.close(); }
+      console.log(JSON.stringify({chrome: browser.version(), count, operation: 'summary', hours,
+        matched: count, groups: groups[0], plan,
+        p95: Number(times.sort((a,b) => a-b)[28].toFixed(1)), requests: summaries / 36}));
     }
     await page.close();
   }

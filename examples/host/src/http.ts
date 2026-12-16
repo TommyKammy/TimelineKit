@@ -503,6 +503,17 @@ export async function createReferenceHostServer(
     const method = request.method ?? 'GET';
     const path = url.pathname;
 
+    if ((path === '/api/timeline/summary' || path === '/api/v2/timeline/summary') && method === 'GET') {
+      const session = authenticate(request);
+      requireSameOriginRead(request);
+      assertAllowedQuery(url.searchParams, new Set(['tenantId', 'subjectType', 'subjectId', 'periodHours']));
+      const scope = queryScope(url.searchParams);
+      const hours = singleParam(url.searchParams, 'periodHours');
+      if (hours !== '24' && hours !== '168') invalid('invalid history period');
+      const summarize = path.startsWith('/api/v2/') ? host.conversationSummary : host.getActivitySummary;
+      sendJson(response, 200, summarize(session.token, { scope, periodHours: hours === '24' ? 24 : 168 }));
+      return;
+    }
     if (path === '/api/v2/timeline/search' && method === 'POST') {
       const session=authenticate(request); requireOrigin(request); requireCsrf(request,session);
       const contentType=request.headers['content-type'];

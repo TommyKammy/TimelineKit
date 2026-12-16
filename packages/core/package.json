@@ -26,6 +26,10 @@
       "types": "./dist/controller/history.d.ts",
       "import": "./dist/controller/history.js"
     },
+    "./controller/activity-summary": {
+      "types": "./dist/controller/activity-summary.d.ts",
+      "import": "./dist/controller/activity-summary.js"
+    },
     "./v2": {
       "types": "./dist/v2/index.d.ts",
       "import": "./dist/v2/index.js"

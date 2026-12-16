@@ -16,6 +16,10 @@ export default defineConfig({
         replacement: fromRoot('./packages/core/src/controller/history.ts'),
       },
       {
+        find: '@timelinekit/core/controller/activity-summary',
+        replacement: fromRoot('./packages/core/src/controller/activity-summary.ts'),
+      },
+      {
         find: '@timelinekit/core/controller',
         replacement: fromRoot('./packages/core/src/controller/index.ts'),
       },

@@ -1,4 +1,6 @@
 /** Same-origin negotiated conversation transport. Browser bundlers resolve core .js imports to TypeScript. */
+import { readActivitySummary } from '../../../packages/core/src/controller/activity-summary.js';
+import type { ConversationHistory, SummaryRequest } from '../../../packages/core/src/controller/history.js';
 import type { ReadonlyScope } from '@timelinekit/core';
 import {
   validateConversationSnapshot,
@@ -47,6 +49,7 @@ type Options = {
   limit?: number;
   /** Enable only for a host advertising conversation-newer. */
   newer?: boolean;
+  summary?: boolean;
 };
 type Context = {
   surface: ConversationSurface;
@@ -66,7 +69,7 @@ const surfaceKey = (s: ConversationSurface) =>
   s.kind === 'main' ? 'main' : JSON.stringify(['thread', s.rootId, s.audience]);
 const sameSurface = (a: ConversationSurface, b: ConversationSurface) =>
   surfaceKey(a) === surfaceKey(b);
-export interface ConversationHttpClient {
+export interface ConversationHttpClient extends ConversationHistory {
   newer?: {
     limit: number;
     load(surface: ConversationSurface, anchorId: string, checkpoint: string, signal: AbortSignal):
@@ -669,6 +672,22 @@ export function createConversationHttpClient(
     return { page: parsed.value, hasNewer: raw.hasNewer };
   }
   return Object.freeze({
+    ...(options.newer && limit >= 2 && options.summary && {
+      async getActivitySummary(input: SummaryRequest) {
+        if (!sameScope(input.scope, scope)) throw error('CONTRACT_INVALID');
+        const surface = { kind: 'main' } as const;
+        const context = ctx(surface);
+        const raw = await request(url('/api/v2/timeline/summary', {
+          ...scopeQuery(), periodHours: String(input.periodHours),
+        }), 'GET', input.signal, () => current(context), surface, undefined, 'UNAVAILABLE');
+        const summary = readActivitySummary(raw, input, true);
+        if (summary.accessVersion !== context.accessVersion) {
+          revoke(context);
+          throw error('VIEW_CHANGED');
+        }
+        return summary;
+      },
+    }),
     ...(options.newer && limit >= 2 && { newer: { limit, load: newer } }),
     snapshot,
     page,

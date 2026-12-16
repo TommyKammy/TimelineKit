@@ -1,6 +1,7 @@
 import { actionButton, createElement } from "./dom.js";
 import { codeOf, sameScope as equalScope, authError as denied } from "./access.js";
 import { createEntryNavigation, resolveEntryUrl, type CreateEntryUrl, type NewerOptions, type NewerResult, type EntryTarget, type RevealOptions, type RevealResult } from "@timelinekit/core/controller";
+import type { ConversationHistory } from "@timelinekit/core/controller/history";
 import type { ReadonlyScope, Audience } from "@timelinekit/core";
 import {
   initializeConversation,
@@ -43,7 +44,7 @@ import { renderTimelineEntry } from "./entry-renderer.js";
 import { adoptStyles, timeFormat } from "./styles.js";
 import type { SyncFrameDecision } from "./sync.js";
 
-export interface ConversationTransport {
+export interface ConversationTransport extends ConversationHistory {
   newer?: {
     limit: number;
     load(surface: ConversationSurface, anchorId: string, checkpoint: string, signal: AbortSignal):
@@ -236,6 +237,8 @@ export function mountConversationView(
   container.append(app);
   adoptStyles(app);
   let main: SurfaceHandle;
+  const historyListeners = new Set<() => void>();
+  const historyChanged = () => historyListeners.forEach(listener => listener());
   const latestListeners = new Set<() => void>();
   const navigation = createEntryNavigation<Position>(
     () => main.position(),
@@ -246,6 +249,7 @@ export function mountConversationView(
     if (!alive) return;
     alive = false;
     navigation.reset();
+    historyListeners.clear();
     latestListeners.clear();
     main.destroy();
     disposeSensitive();
@@ -365,6 +369,7 @@ export function mountConversationView(
     };
     const hardReset = (purgeSensitive = true) => {
       if (!active) return;
+      historyChanged();
       if (purgeSensitive) disposeSensitive();
       generation++;
       cancelStream();
@@ -1191,11 +1196,12 @@ export function mountConversationView(
               return { status: "stop" };
             }
             const retained = reserve(next);
-            const parsed = options.onContentChange && (!retained || before !== next)
+            const parsed = (options.onContentChange || historyListeners.size) && (!retained || before !== next)
               ? validateConversationFrame(frame) : undefined;
             if (retained) state = next;
             else hardReset();
             if (parsed?.ok && parsed.value.kind === "conversation_delta") {
+              if (parsed.value.changes.length || parsed.value.summaries.length) historyChanged();
               for (const change of parsed.value.changes) {
                 if (change.type === "remove")
                   options.onContentChange?.({
@@ -1350,6 +1356,7 @@ export function mountConversationView(
       }
     };
     refresh.onclick = latest.onclick = async () => {
+      historyChanged();
       if (await start(null) !== "ready" || !active || surface.kind !== "main") return;
       navigation.reset();
       for (const listener of latestListeners) listener();
@@ -1464,7 +1471,7 @@ export function mountConversationView(
       let row = rows.get(id);
       if (!restore && row && row.li.dataset.contentState !== "visible" &&
           !(parent && row.li.dataset.contentState === "deleted")) return { status: "unavailable" };
-      const needsPage = !row || !!restore || (!parent && version() < (projectionVersion ?? 0));
+      const needsPage = opts.revalidate || !row || !!restore || (!parent && version() < (projectionVersion ?? 0));
       if (surface.kind === "main" && dirty(needsPage ? undefined : parentEntryId))
         return { status: "blocked" };
       if (needsPage) {
@@ -1626,6 +1633,10 @@ export function mountConversationView(
   main = makeSurface(app, { kind: "main" }, null);
   return Object.freeze({
     budget,
+    onHistoryChange(listener: () => void) {
+      if (alive) historyListeners.add(listener);
+      return () => historyListeners.delete(listener);
+    },
     onLatest(listener: () => void) {
       if (alive) latestListeners.add(listener);
       return () => latestListeners.delete(listener);
@@ -1643,6 +1654,7 @@ export function mountConversationView(
       sensitive.set(handle, entryId);
       return () => sensitive.delete(handle);
     },
+    revokeAccess: revoke,
     updateAccessVersion: (version: string) => {
       if (version !== options.accessVersion) revoke();
     },
@@ -1653,6 +1665,7 @@ export function mountConversationView(
       }
       alive = false;
       navigation.reset();
+      historyListeners.clear();
       latestListeners.clear();
       main.destroy();
       disposeSensitive();

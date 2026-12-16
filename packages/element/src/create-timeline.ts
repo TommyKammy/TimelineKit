@@ -72,11 +72,13 @@ export function createTimeline(
   const runtime = new TimelineRuntime(mount, shadow, { ...options });
   container.append(mount);
   let destroyStarted = false;
+  const lifetime = new AbortController();
   const destroy = (): void => {
     if (destroyStarted) {
       return;
     }
     destroyStarted = true;
+    lifetime.abort();
     runtime.destroy();
     mount.remove();
   };
@@ -107,6 +109,7 @@ export function createTimeline(
 
   return {
     controller,
+    signal: lifetime.signal,
     element: mount,
     getDraftState: () => runtime.getDraftState(),
     revealEntry: runtime.navigation.revealEntry,

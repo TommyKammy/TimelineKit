@@ -1,3 +1,4 @@
+import type { HistoryProvider, ActivitySummary, ConversationSummary, SummaryRequest } from '@timelinekit/core/controller/history';
 /**
  * T3 reference persistent host (TK-11/TK-12/TK-13).
  *
@@ -1018,6 +1019,59 @@ export function createReferenceTimelineHost(
         capabilities,
       }),
     );
+  }
+
+  // Classify only authorized rows. A reply remains readable under a deleted
+  // parent, but never under a redacted or inaccessible one. The unique scope
+  // position orders even registrations sharing the same millisecond.
+  function activitySummary(
+    sessionInput: HostSession | string, input: Omit<SummaryRequest, 'signal'>, conversation: boolean,
+  ): ConversationSummary {
+    const session = resolveSession(sessionInput);
+    const request = readClosedRecord(input, 'summary', ['scope', 'periodHours']);
+    const scope = readScope(prop(request, 'scope'));
+    const hours = prop(request, 'periodHours');
+    if (hours !== 24 && hours !== 168) invalid('invalid history period');
+    return readTransaction(db, () => {
+      const { key, acl, clause, accessVersion: version } = v2Context(session, scope);
+      const row = readScopeRow(key);
+      if (!row) throw new HostError('ACCESS_DENIED');
+      verifyScopeRow(row, scope);
+      const accessVersion = conversation ? version :
+        computeAccessVersion(key, session.viewerKey, acl, row.last_position, clause);
+      const now = nowMs();
+      const from = isoFromMs(now - hours * 3600000), until = isoFromMs(now);
+      const replies = conversation ? `OR (r.audience=e.audience AND EXISTS (
+        SELECT 1 FROM timeline_entry p WHERE p.scope_key=e.scope_key AND p.entry_id=r.root_id
+        AND p.family='comment' AND p.audience=e.audience AND p.content_state IN ('visible','deleted')
+      ))` : '';
+      const rows = db.prepare(`WITH counts AS (
+          SELECT CASE WHEN r.root_id IS NULL THEN e.family ELSE 'reply' END AS category,
+            count(*) AS total, min(e.position) AS first_position
+          FROM timeline_entry e LEFT JOIN timeline_reply r
+            ON r.scope_key=e.scope_key AND r.entry_id=e.entry_id
+          WHERE e.scope_key=? AND e.recorded_at>=? AND e.recorded_at<? AND e.${clause}
+            AND e.content_state='visible' AND (r.entry_id IS NULL ${replies})
+          GROUP BY category
+        )
+        SELECT category,total,e.entry_id,r.root_id FROM counts
+          JOIN timeline_entry e ON e.scope_key=? AND e.position=first_position
+          LEFT JOIN timeline_reply r ON r.scope_key=e.scope_key AND r.entry_id=e.entry_id`)
+        .all(key, from, until, key) as {category:string; total:number; entry_id:string; root_id:string|null}[];
+      const families: Array<'comment' | 'change' | 'activity' | 'reply'> = ['comment', 'change', 'activity'];
+      if (conversation) families.push('reply');
+      const buckets: ConversationSummary['buckets'] = families.map(family => {
+        const found = rows.find(item => item.category === family);
+        return found ? { family, count: found.total, first: {
+          entryId: found.entry_id, ...(found.root_id && { parentEntryId: found.root_id }),
+        } } : { family, count: 0, first: null };
+      });
+      return { scope, accessVersion, from, until, buckets };
+    });
+  }
+
+  function getActivitySummary(session: HostSession | string, input: Omit<SummaryRequest, 'signal'>) {
+    return activitySummary(session, input, false) as ActivitySummary;
   }
 
   function listPage(session: HostSession | string, input: HostListInput): TimelinePage {
@@ -3365,8 +3419,16 @@ export function createReferenceTimelineHost(
     }));
   }
 
-  function createProviderForToken(token: string): CommentingTimelineProvider {
+  function createProviderForToken(token: string): CommentingTimelineProvider & HistoryProvider {
     return {
+      async getActivitySummary({ scope, periodHours, signal }) {
+        if (signal.aborted) throw abortError();
+        try {
+          return getActivitySummary(token, { scope, periodHours });
+        } catch (error) {
+          throw toProviderError(error);
+        }
+      },
       async listNewer({ scope, filter, entryId, limit, signal }) {
         if (signal.aborted) throw abortError();
         try {
@@ -3430,7 +3492,7 @@ export function createReferenceTimelineHost(
     };
   }
 
-  function createProvider(session: HostSession | string): CommentingTimelineProvider {
+  function createProvider(session: HostSession | string): CommentingTimelineProvider & HistoryProvider {
     const resolved = resolveSession(session);
     return createProviderForToken(resolved.token);
   }
@@ -3461,6 +3523,8 @@ export function createReferenceTimelineHost(
     createProvider,
     getSession,
     listPage,
+    getActivitySummary,
+    conversationSummary: (session, input) => activitySummary(session, input, true),
     listNewer: (session, input) => listWindow(session, input, true),
     submitComment,
     getSubmissionStatus,

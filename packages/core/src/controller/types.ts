@@ -106,6 +106,8 @@ export type RevealOptions = {
   highlight?: boolean;
   /** Explicitly allow a lookup outside the current v1 filter. */
   clearFilter?: boolean;
+  /** Require a fresh authorized lookup even if the row is already visible. */
+  revalidate?: boolean;
 };
 
 export type NewerResult = RevealResult | { readonly status: 'end' };

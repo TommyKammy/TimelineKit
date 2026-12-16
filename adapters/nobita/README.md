@@ -98,3 +98,13 @@ Share one retention budget with every concurrent `mountConversationView`, `mount
 ### Newer history (v0.4 development)
 
 Enable `newer: true` on the reference HTTP client only for a supporting host. After direct navigation, call `view.showNewer()` for the main conversation or `view.showNewer({ parentEntryId })` for an open thread. The optional transport supplies `newer.limit` and `newer.load(surface, anchorId, checkpoint, signal)`. Each call returns `{ page: ConversationPage, hasNewer }`. Keep the stream view ID and applied checkpoint stable. The nearest newer rows precede the anchor in newest-first wire order. See the [M2 contract and tests](../../docs/measurements/v0.4-m2.md).
+
+### Recent changes (v0.4 development)
+
+For a host supporting newer history and summaries, set both `newer` and `summary` to true
+on the conversation HTTP client. On user request, import `@timelinekit/element/history` and
+call `mountActivitySummary(trigger, container, { view, transport, scope, accessVersion, locale, timeZone })`.
+Use the same authenticated main scope and version as the mounted viewer.
+The panel listens for changes and registers for synchronous disposal. A reply uses both
+its ID and the parent ID. Viewing it through the lazy viewer keeps the editor unloaded.
+See the [summary guide and measurements](../../docs/measurements/v0.4-m3.md).

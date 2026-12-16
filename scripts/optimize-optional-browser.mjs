@@ -104,15 +104,21 @@ export async function optimizeOptionalBrowser(source, options) {
   const code = await minifyWithTerser(source);
   // Oxc can further simplify the bundled editor. Keep the smaller gzip
   // representation per file, with public keys and chunk URLs untouched.
-  const compact = minifySync('bundle.mjs', code, {
+  const compactBundle = input => minifySync('bundle.mjs', input, {
     module: true,
     compress: { target: 'es2022' },
     codegen: { asciiOnly: true },
   }).code;
+  const compact = compactBundle(code);
   const size = gzipSync(code).length, compactSize = gzipSync(compact).length;
   const best = compactSize < size ? compact : code;
   const shared = sharePropertyKeys(best, options);
-  return shared !== best && gzipSync(shared).length < Math.min(size, compactSize) ? shared : best;
+  if (shared === best) return best;
+  // Let the minifier allocate the new aliases together with local bindings.
+  // Keep the public property names and use the smallest actual wire payload.
+  const remangled = compactBundle(shared);
+  const candidate = gzipSync(remangled).length < gzipSync(shared).length ? remangled : shared;
+  return gzipSync(candidate).length < Math.min(size, compactSize) ? candidate : best;
 }
 
 // Generate both representations from the exact bytes used for the identity response.

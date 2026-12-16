@@ -385,6 +385,8 @@ export type TimelineKitElement = HTMLElement & TimelineNavigation & NewerNavigat
  * `@timelinekit/element/define` explicitly.
  */
 export type TimelineInstance = TimelineNavigation & NewerNavigation & {
+  /** Aborted synchronously when this mount is destroyed. */
+  readonly signal: AbortSignal;
   readonly controller: TimelineController;
   readonly element: HTMLElement;
   getDraftState(): TimelineDraftState;

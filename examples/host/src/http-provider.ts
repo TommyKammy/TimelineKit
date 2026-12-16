@@ -1,3 +1,4 @@
+import type { HistoryProvider, ActivitySummary, SummaryRequest } from '@timelinekit/core/controller/history';
 /**
  * Browser-safe HTTP `TimelineProvider` adapter for the reference host.
  *
@@ -42,6 +43,8 @@ import { messageForCode, type HostErrorCode } from './errors.ts';
 export type HttpTimelineProviderOptions = {
   /** Set only after the host has advertised the newer endpoint. */
   newer?: boolean;
+  /** Requires newer and explicit host support. */
+  summary?: boolean;
   /** Origin only, e.g. `http://127.0.0.1:43210`. */
   baseUrl: string;
   /** Node/service cookie mode. Omit for browser-managed cookies. */
@@ -287,7 +290,7 @@ function readTimelinePage(value: unknown): TimelinePage {
  */
 export function createHttpTimelineProvider(
   options: HttpTimelineProviderOptions,
-): CommentingTimelineProvider {
+): CommentingTimelineProvider & HistoryProvider {
   if (options === null || typeof options !== 'object') {
     throw new TypeError('options must be an object');
   }
@@ -635,6 +638,17 @@ export function createHttpTimelineProvider(
   return {
     list,
     listAround: list,
+    ...(options.newer && options.summary && {
+      async getActivitySummary({ scope, periodHours, signal }: SummaryRequest) {
+        const target = url('api/timeline/summary');
+        target.searchParams.set('tenantId', scope.tenantId);
+        target.searchParams.set('subjectType', scope.subject.type);
+        target.searchParams.set('subjectId', scope.subject.id);
+        target.searchParams.set('periodHours', String(periodHours));
+        // Like list(), the SDK validates the bounded JSON before use.
+        return await requestJson(target, { method: 'GET', headers: baseHeaders() }, signal, 32768) as ActivitySummary;
+      },
+    }),
     ...(options.newer && {
       async listNewer(request: TimelineListRequest & { entryId: string }) {
         const value = await fetchWindow(request, true);

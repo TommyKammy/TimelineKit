@@ -1,5 +1,6 @@
-// Real M2 navigation with deterministic rows. The M3 summary is still simulated.
+// Deterministic in-memory provider for the optional navigation and summary UI.
 import { createTimeline } from '@timelinekit/element';
+import { ja } from '@timelinekit/element/locales/ja';
 import { historyFeatures } from '@timelinekit/core/controller/history';
 
 globalThis.startHistory = (first, legacy) => {
@@ -42,7 +43,7 @@ globalThis.startHistory = (first, legacy) => {
     },
   });
   const view = createTimeline(document.querySelector('main'), {
-    dictionary: { 'timeline.newer': 'この後の履歴' },
+    dictionary: ja, locale: 'ja', timeZone: 'Asia/Tokyo',
     provider, context: { scope, viewerKey: 'demo' }, pageSize: 3,
     createSubmissionId: () => crypto.randomUUID(),
   });
@@ -64,32 +65,31 @@ globalThis.startHistory = (first, legacy) => {
       void view.revealEntry({ entryId: 'row-50' });
     });
   }
-  let disposed = false, cleanup, active;
-  async function show(periodHours) {
-    active?.abort();
-    const current = active = new AbortController();
-    result.replaceChildren();
-    const { buckets: [bucket] } = await provider.getActivitySummary({
-      scope, periodHours, signal: current.signal,
-    });
-    if (current.signal.aborted) return;
-    button(result, 'コメント ' + bucket.count, async () => {
-      await view.revealEntry(bucket.first);
-    });
-  }
+  let panel;
   if (features.summary) {
     const open = button(actions, '最近の変更', async () => {
+      if (open.getAttribute('aria-expanded') === 'true') return panel.close();
+      const { generations, accessVersion } = view.controller.getState();
+      if (!accessVersion) return;
+      const current = () => !view.signal.aborted &&
+        generations.access === view.controller.getState().generations.access;
       open.disabled = true;
-      const { mountHistoryPeriods } = await import('@timelinekit/element/history');
-      if (disposed) return;
-      cleanup = mountHistoryPeriods(actions, { 24: '24時間', 168: '7日間' }, show);
-      await show(24);
+      result.replaceChildren();
+      try {
+        const { mountActivitySummary } = await import('@timelinekit/element/history');
+        if (current()) panel = mountActivitySummary(open, result, {
+          provider, view, locale: 'ja', timeZone: 'Asia/Tokyo',
+        });
+      } catch {
+        if (current()) result.textContent = '読み込めません。もう一度開いてください。';
+      } finally {
+        open.disabled = false;
+      }
     });
+    open.setAttribute('aria-expanded', 'false');
+    button(actions, '元の表示に戻る', () => view.restorePosition());
   }
   globalThis.demo = { calls, ids, view, provider, dispose() {
-    disposed = true;
-    active?.abort();
-    cleanup?.();
     actions.replaceChildren();
     result.replaceChildren();
     view.destroy();

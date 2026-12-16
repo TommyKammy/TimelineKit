@@ -57,6 +57,7 @@ const EXPECTED_RUNTIME_EXPORTS = {
       'resolveEntryUrl',
     ],
     './controller/history': ['historyFeatures'],
+    './controller/activity-summary': ['readActivitySummary'],
     './v2': [
       'validateV2Error',
       'validateV2OperationCommand',
@@ -148,7 +149,7 @@ const EXPECTED_RUNTIME_EXPORTS = {
       'createTimeline',
     ],
     './define': [],
-    './history': ['mountHistoryPeriods'],
+    './history': ['mountHistoryPeriods', 'mountActivitySummary'],
     './locales/ja': ['ja'],
   },
 };

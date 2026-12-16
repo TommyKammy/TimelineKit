@@ -1,17 +1,23 @@
 /** Optional v1 history contracts. Existing pages and cursors are unchanged. */
-import type { ReadonlyScope } from '../model.js';
+import type { EntryFamily, ReadonlyScope } from '../model.js';
 import type { EntryTarget, TimelineProvider } from './types.js';
 
 export type HistoryPeriod = 24 | 168;
 
-export type ActivitySummary = {
+export type SummaryRequest = {
+  readonly scope: ReadonlyScope;
+  readonly periodHours: HistoryPeriod;
+  readonly signal: AbortSignal;
+};
+
+export type ActivitySummary<Family extends string = EntryFamily> = {
   readonly scope: ReadonlyScope;
   readonly accessVersion: string;
   /** UTC recordedAt interval, inclusive start and exclusive snapshot time. */
   readonly from: string;
   readonly until: string;
   readonly buckets: readonly ({
-    readonly family: 'comment' | 'activity' | 'change';
+    readonly family: Family;
   } & (
     | { readonly count: 0; readonly first: null }
     | { readonly count: number; readonly first: EntryTarget }
@@ -19,11 +25,13 @@ export type ActivitySummary = {
 };
 
 export interface HistoryProvider extends TimelineProvider {
-  getActivitySummary?(request: {
-    readonly scope: ReadonlyScope;
-    readonly periodHours: HistoryPeriod;
-    readonly signal: AbortSignal;
-  }): Promise<ActivitySummary>;
+  getActivitySummary?(request: SummaryRequest): Promise<ActivitySummary>;
+}
+
+export type ConversationSummary = ActivitySummary<EntryFamily | 'reply'>;
+
+export interface ConversationHistory {
+  getActivitySummary?(request: SummaryRequest): Promise<ConversationSummary>;
 }
 
 /** Inspect the authenticated host's advertised methods without issuing probes.
