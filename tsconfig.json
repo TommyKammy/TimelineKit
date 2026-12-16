@@ -28,6 +28,9 @@
       "@timelinekit/core/controller/activity-summary": [
         "./packages/core/src/controller/activity-summary.ts"
       ],
+      "@timelinekit/core/v2/search": [
+        "./packages/core/src/v2/search/index.ts"
+      ],
       "@timelinekit/core": [
         "./packages/core/src/index.ts"
       ],

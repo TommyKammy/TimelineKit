@@ -41,6 +41,10 @@ export default defineConfig({
         replacement: `${root}/packages/core/src/controller/index.ts`,
       },
       {
+        find: '@timelinekit/core/v2/search',
+        replacement: `${root}/packages/core/src/v2/search/index.ts`,
+      },
+      {
         find: '@timelinekit/core',
         replacement: `${root}/packages/core/src/index.ts`,
       },

@@ -77,8 +77,10 @@ function renderKeys(code, index, minSavings, spread = false, lastUse = false) {
   const declarations = [], edits = [];
   const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ$_0123456789';
   let i = 0;
-  const position = lastUse ? -1 : 0;
-  const ordered = [...accesses].sort((a, b) => a[1].at(position).start - b[1].at(position).start);
+  // Cache both orderings for this parsed module. Rendering never mutates them.
+  const ordered = lastUse
+    ? index.last ??= [...accesses].sort((a, b) => a[1].at(-1).start - b[1].at(-1).start)
+    : index.first ??= [...accesses].sort((a, b) => a[1][0].start - b[1][0].start);
   for (const [key, refs] of ordered) {
     // Closely clustered keys often compress well as-is. Discount them over
     // half a DEFLATE window in the spread candidates (input is ASCII).
@@ -124,13 +126,19 @@ export async function optimizeOptionalBrowser(source, options) {
   const compact = compactBundle(code);
   const size = gzipSync(code).length, compactSize = gzipSync(compact).length;
   const best = compactSize < size ? compact : code;
-  // Parse once. Keep the two historical candidates and try locality-aware
-  // variants ordered by first and last use for full and split bundles.
+  // Parse once and retain every previous candidate. Medium-size viewer
+  // chunks benefit from a middle threshold and dense last-use ordering.
+  // Avoid the extra minification passes on monoliths and tiny controls.
   let output = best, bytes = Math.min(size, compactSize);
   const index = indexPropertyKeys(best, options);
   if (!index) return best;
   const seen = new Set([best]);
-  for (const args of [[30], [60], [21, true], [45, true, true]]) {
+  const candidates = [[30], [60], [21, true], [45, true, true]];
+  if (best.length >= 32768 && best.length <= 262144) {
+    candidates.push([40], [30, false, true]);
+    if (options?.entryWithoutImporters) candidates.push([40, false, true]);
+  }
+  for (const args of candidates) {
     const shared = renderKeys(best, index, ...args);
     if (seen.has(shared)) continue;
     seen.add(shared);

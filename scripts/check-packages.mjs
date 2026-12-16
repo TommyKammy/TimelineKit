@@ -151,7 +151,7 @@ const EXPECTED_RUNTIME_EXPORTS = {
       'createTimeline',
     ],
     './define': [],
-    './navigation': ['captureEntryFocus'],
+    './navigation': ['bindHostNavigation', 'captureEntryFocus'],
     './bookmark': ['bookmarkAction'],
     './history': ['mountHistoryPeriods', 'mountActivitySummary'],
     './locales/ja': ['ja'],

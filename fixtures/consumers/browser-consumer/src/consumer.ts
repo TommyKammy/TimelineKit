@@ -12,7 +12,7 @@
 
 import { TIMELINE_ELEMENT_TAG, createTimeline } from '@timelinekit/element';
 import { ja } from '@timelinekit/element/locales/ja';
-import type { captureEntryFocus } from '@timelinekit/element/navigation';
+import type { bindHostNavigation, captureEntryFocus } from '@timelinekit/element/navigation';
 import type { bookmarkAction } from '@timelinekit/element/bookmark';
 import type { TimelineEntryAction } from '@timelinekit/element';
 import type {
@@ -47,6 +47,10 @@ type Expect<T extends true> = T;
 type HasKey<T, K extends PropertyKey> = K extends keyof T ? true : false;
 type KeysOfUnion<T> = T extends unknown ? keyof T : never;
 
+export type OptionalNavigation = Expect<Equal<
+  Pick<ReturnType<typeof bindHostNavigation>, 'revealEntry' | 'restorePosition' | 'showNewer'>,
+  Pick<TimelineInstance, 'revealEntry' | 'restorePosition' | 'showNewer'>
+>>;
 export type OptionalFocusTarget = Expect<Equal<
   Parameters<typeof captureEntryFocus>[0], TimelineKitElement | TimelineInstance
 >>;

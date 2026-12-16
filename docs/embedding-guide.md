@@ -1,8 +1,41 @@
 # タスクペインへの組み込みガイド
 
-対象は v0.4 の `<timeline-kit>` と、ホストが「コメントのみ」「すべての活動」を切り替える画面です。Prood では、集計から最初の活動に移動した直後にホストが辞書を差し替え、フォーカスのある行が DOM から外れました。**移動の成功と、ホストの描画完了後のフォーカスを別々に確認します。**
+対象は `<timeline-kit>` または `createTimeline` を使い、ホストが「コメントのみ」「すべての活動」を切り替える画面です。Prood では、集計から最初の活動に移動した直後にホストが辞書を差し替え、フォーカスのある行が DOM から外れました。**移動の成功と、ホストの描画完了後のフォーカスを別々に確認します。**
 
-[動作例のソース](../examples/task-pane/discussion-mode.ts) はホスト側の実装例です。SDK の公開 API だけを使います。`createTimeline` を使う場合は [関数 API の例](measurements/v0.4-m3.md) も参照してください。
+[動作例](../examples/task-pane/discussion-mode.ts) は v0.5 開発版の任意入口 `@timelinekit/element/navigation` を使います。公開済みの v0.4.0 を使用中の場合は [v0.4 向けの例](https://github.com/TommyKammy/TimelineKit/blob/9a6eba03233a1b532bac6743fc06dd319ab36b32/examples/task-pane/discussion-mode.ts) を参照してください。従来のホスト側のフォーカス復元は共通ヘルパーと二重に実行しないでください。
+
+## 複数の操作で移動元を共有する
+
+開いたパネルごとに作り直すと、最初の表示モードを失います。接続済みのビューごとに `bindHostNavigation` を1回呼び、検索、集計、しおり、後続取得、復帰で同じ戻り値を使用します。必要なホストだけがこの入口を読み込みます。
+
+```ts
+import { bindHostNavigation } from '@timelinekit/element/navigation';
+
+// view は初期化済みの TimelineInstance または TimelineKitElement。
+const connection = new AbortController();
+const navigation = bindHostNavigation(view, {
+  signal: connection.signal,
+  getMode: () => tabs.current, // 文字列、数値、真偽値のいずれか
+  modeFor: target => tabs.modeFor(target),
+  async applyMode(mode, signal) {
+    const labels = await loadLabels(mode, signal);
+    if (signal.aborted) return;
+    // この関数は表示の更新だけを行い、DOM の反映後に完了する。
+    await tabs.render(mode, labels, signal);
+  },
+  fallbackFocus: () => document.querySelector<HTMLButtonElement>('#open-history'),
+});
+
+// 検索には navigation をそのまま、集計には navigation.revealEntry を渡す。
+await navigation.revealEntry(target, { revalidate: true, clearFilter: true });
+await navigation.showNewer();
+await navigation.restorePosition();
+```
+
+- **表示を切り替える条件**　`shown` のときだけ移動を確定し、現在と異なるモードだけを描画します。後続取得はモードを変えません。元の行が消えたときは SDK が元の絞り込みの先頭を再取得し、`unavailable` を返します。このときも復帰点を消費して表示を戻します。`blocked`、通信失敗、中断では次の移動に備えて復帰点を保ちます。
+- **描画を中断する条件**　操作ごとの `signal` は、後発の移動、呼出側のキャンセル、接続の終了やアクセス世代の変更で中断されます。ホストは非同期の書き込み直前に毎回この信号を確認します。既に確定した SDK の移動は、描画待ちの中断だけでは巻き戻りません。
+- **接続を終える条件**　手動タブ変更、閲覧者変更、要素の切断前には `connection.abort()` を呼びます。接続の中断で購読を解除し、同じ接続の移動元を破棄します。接続を維持して移動元だけを消す場合は `navigation.resetNavigation()` を使います。`createTimeline` では `view.destroy()` でも中断します。
+- **v2 の会話ビュー**　親と返信を持つ[会話ビュー](../adapters/nobita/src/conversation-view.ts)は固有の移動・復帰 API を使います。標準ビューのコントローラーや `findVisibleEntry` を仮定するヘルパーは直接適用しません。[検索パネル](../adapters/nobita/src/search.ts)から標準ビューの行に移動するときは上記のバインドを使用できます。
 
 ## 「最近の変更」から移動して戻る
 
@@ -20,7 +53,7 @@ import { discussionNavigation } from './discussion-mode.js';
 
 const connection = new AbortController();
 const { signal } = connection;
-const navigation = discussionNavigation(timeline, signal, dictionaryFor);
+const navigation = discussionNavigation(timeline, signal, dictionaryFor, () => trigger);
 
 // 対応するホストで、利用者がパネルを開いたときだけ呼ぶ。
 async function openSummary() {
@@ -54,7 +87,7 @@ async function openSummary() {
 | 操作 | ホストが行う処理 |
 | --- | --- |
 | 集計を閉じる、機能フラグをオフにする | パネルだけを閉じる、または破棄する。移動元を残す |
-| 利用者が手動でタブを変更する | 接続を中断し、`resetNavigation()` を呼んでから新しい絞り込みを適用する。次の移動には新しい接続と `discussionNavigation` を作る |
+| 利用者が手動でタブを変更する | 接続を中断して移動元を破棄してから新しい絞り込みを適用する。次の移動には新しい接続と `discussionNavigation` を作る |
 | 閲覧者や対象が変わる | 古い接続を中断してホストの保持情報を消す。同じレコードでも `viewerKey` を更新して `setContext()` を呼ぶ。Provider が変わる場合は要素を作り直す |
 | 失権、集計の `accessVersion` 不一致 | パネル、一覧、下書き、移動元を破棄する。改めて認可された情報で再開する |
 
@@ -62,13 +95,14 @@ async function openSummary() {
 
 再描画直前に `timeline.shadowRoot?.activeElement` が行そのものか確認します。`document.activeElement` だけでは Shadow DOM 内の行と入力欄を区別できません。行がフォーカスされていた場合だけ、`findVisibleEntry(id)` と照合して ID を控えます。
 
-再描画後、古い行が切断され、他の操作先にフォーカスが移っていないときに限り、同じ ID を再検索します。新しい行があれば `tabIndex = -1` と `focus({ preventScroll: true })` で復元します。非表示・削除済みの行や別の行には移しません。入力欄、行内の編集ボタン、集計ボタンからフォーカスを奪わないでください。非同期描画を使うホストでは描画完了後に接続と閲覧者も再確認します。
+再描画後、古い行が切断され、他の操作先にフォーカスが移っていないときに限り、同じ ID を再検索します。新しい行があれば `tabIndex = -1` と `focus({ preventScroll: true })` で復元します。非表示・削除済みの行や別の行には移しません。入力欄、行内の編集ボタン、集計ボタンからフォーカスを奪わないでください。非同期描画を使うホストでは描画完了後に接続と閲覧者も再確認します。復帰時に元の操作ボタンが消えていれば、`fallbackFocus` で指定した常設の起動ボタンに戻します。
 
 ## ホストの受け入れ試験
 
 | 観点 | 手順と期待結果 |
 | --- | --- |
 | 移動と復帰 | 幅 390px で下書きの一部を選択し、Enter で「最近の変更」→「活動」を開く。活動行にフォーカスがある。復帰後に元の絞り込み、本文、選択範囲が戻り、集計ボタンにフォーカスがある。Escape で起動ボタンへ戻る |
+| パネルを閉じて復帰 | 集計を閉じて起点のボタンが DOM から消えても、復帰後は常設の起動ボタンにフォーカスが戻る |
 | 同一モード | 「すべての活動」から同じ操作を行う。復帰時にホストが辞書やコントロールを再設定しない |
 | 閲覧者変更・失権 | 公開範囲ごとに下書きを作り、集計を開いたまま閲覧者を切り替える。前の一覧、集計、両方の下書きが残らない。再集計でアクセス世代が変わった場合も確認する |
 | 編集の拒否 | 閲覧専用に切り替えた後、同じコメントが見えても旧編集ボタンから処理が呼ばれない。ホストの編集 API でも拒否と本文の不変を検証する |

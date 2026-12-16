@@ -1,60 +1,24 @@
 import type { TimelineDictionary, TimelineKitElement } from '@timelinekit/element';
+import { bindHostNavigation } from '@timelinekit/element/navigation';
 
-/** The host has already configured the initial mode and data-comments-only.
- * The SDK owns the filter during navigation. Only update the host presentation. */
-function applyDiscussionMode(
-  timeline: TimelineKitElement,
-  commentsOnly: boolean,
-  dictionaryFor: (commentsOnly: boolean) => TimelineDictionary,
-) {
-  if (timeline.hasAttribute('data-comments-only') === commentsOnly) return;
-
-  // Switching dictionaries can replace rows. Never transfer focus from a
-  // descendant action, the composer or an external toolbar to the row.
-  const active = timeline.shadowRoot?.activeElement;
-  const focused = active?.matches('[part~="entry"]')
-    ? timeline.submissionController?.getState().entries.find(
-        entry => timeline.findVisibleEntry(entry.id) === active,
-      )
-    : undefined;
-
-  timeline.controls = { filter: !commentsOnly, refresh: false, details: false };
-  timeline.dictionary = dictionaryFor(commentsOnly);
-  timeline.toggleAttribute('data-comments-only', commentsOnly);
-
-  if (!focused || active?.isConnected) return;
-  const row = timeline.findVisibleEntry(focused.id);
-  if (row && timeline.ownerDocument.activeElement === timeline.ownerDocument.body) {
-    row.tabIndex = -1;
-    row.focus({ preventScroll: true });
-  }
-}
-
-/** Create once per navigation sequence, not once per panel opening.
- * Abort the sequence and call resetNavigation() before a manual tab switch. */
+/** Share this binding across summary, search and bookmark panels.
+ * Abort the connection before changing tabs or replacing the viewer. */
 export function discussionNavigation(
   timeline: TimelineKitElement,
   signal: AbortSignal,
   dictionaryFor: (commentsOnly: boolean) => TimelineDictionary,
+  fallbackFocus?: () => HTMLElement | null,
 ) {
-  let origin: boolean | undefined;
-  const revealEntry: TimelineKitElement['revealEntry'] = async (target, options) => {
-    if (signal.aborted) return { status: 'cancelled' };
-    const commentsOnly = timeline.hasAttribute('data-comments-only');
-    const result = await timeline.revealEntry(target, options);
-    if (result.status === 'shown' && !signal.aborted && !options?.signal?.aborted) {
-      origin ??= commentsOnly;
-      applyDiscussionMode(timeline, false, dictionaryFor);
-    }
-    return result;
-  };
-  async function restorePosition() {
-    const result = await timeline.restorePosition({ signal });
-    if (result.status === 'shown' && !signal.aborted && origin !== undefined) {
-      applyDiscussionMode(timeline, origin, dictionaryFor);
-      origin = undefined;
-    }
-    return result;
-  }
-  return { revealEntry, restorePosition };
+  return bindHostNavigation(timeline, {
+    signal,
+    getMode: () => timeline.hasAttribute('data-comments-only'),
+    modeFor: () => false,
+    applyMode(commentsOnly) {
+      // The SDK owns the filter. This callback only changes presentation.
+      timeline.controls = { filter: !commentsOnly, refresh: false, details: false };
+      timeline.dictionary = dictionaryFor(commentsOnly);
+      timeline.toggleAttribute('data-comments-only', commentsOnly);
+    },
+    ...(fallbackFocus && { fallbackFocus }),
+  });
 }
