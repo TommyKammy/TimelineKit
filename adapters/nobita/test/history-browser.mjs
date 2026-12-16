@@ -21,6 +21,7 @@ export async function verifyHistoryBrowser(build, temp) {
   const { initial, all, modules } = traceOutputs(outputs, main);
   const summary = modules.get('@timelinekit/element/dist/history.js');
   assert(summary && !initial.has(summary), 'expected lazy history controls');
+  const initialPaths = [...initial].map(path => '/' + basename(path)).sort();
   assert(initial.has(modules.get('@timelinekit/core/dist/controller/history.js')));
   assert.equal(modules.get('@timelinekit/core/dist/controller/activity-summary.js'), summary, 'expected lazy summary validator');
   for (const id of modules.keys()) assert(!id.includes('nobita'), id);
@@ -57,6 +58,10 @@ export async function verifyHistoryBrowser(build, temp) {
           addEventListener('securitypolicyviolation', event => violations.push(event.violatedDirective));
         });
         await page.goto('https://history.test/');
+        // The shell has evaluated the packed entry, but no viewer or provider
+        // is bound yet. Check actual requests before and after binding.
+        assert.equal(await page.locator('nav button, output section').count(), 0);
+        assert.deepEqual([...requests].sort(), initialPaths);
         await page.evaluate(args => globalThis.startHistory(...args), [first, legacy]);
         const expectRows = async numbers => {
           await page.waitForFunction(expected => demo.ids().join() === expected, numbers.map(n => 'row-' + n).join(), { timeout: 5000 });
@@ -75,7 +80,7 @@ export async function verifyHistoryBrowser(build, temp) {
           assert(await page.getByRole('button', { name: 'この後の履歴' }).isHidden());
           assert.deepEqual(await page.evaluate(() => demo.calls), ['list', 'around', 'newer', 'newer']);
         }
-        assert.deepEqual(requests.sort(), [...initial].map(path => '/' + basename(path)).sort());
+        assert.deepEqual([...requests].sort(), initialPaths);
         if (!legacy) {
           await click('最近の変更');
           await page.getByText('コメント 3', { exact: true }).waitFor({ timeout: 5000 });
@@ -83,6 +88,9 @@ export async function verifyHistoryBrowser(build, temp) {
           await click('コメント 7');
           await expectRows([48]);
           assert.deepEqual(await page.evaluate(() => demo.calls), ['list', 'around', 'newer', 'newer', 24, 168, 'around']);
+          await click('元の表示に戻る');
+          await expectRows([54, 53, 52]);
+          assert.deepEqual(await page.evaluate(() => demo.calls.slice(5)), [168, 'around', 'around']);
           // Resolve a stale result after its replacement and another after disposal.
           await page.evaluate(() => {
             const original = demo.provider.getActivitySummary;
