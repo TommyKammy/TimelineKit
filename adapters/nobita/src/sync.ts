@@ -1,3 +1,5 @@
+import { actionButton, createElement } from "./dom.js";
+import { codeOf, sameScope, authError as denied } from "./access.js";
 import {
   initializeSync,
   applySyncFrame,
@@ -40,21 +42,7 @@ type Row = {
   companion: EditProjection | undefined;
   disposable: Disposable | null;
 };
-const sameScope = (a: ReadonlyScope, b: ReadonlyScope) =>
-  a.tenantId === b.tenantId &&
-  a.subject.type === b.subject.type &&
-  a.subject.id === b.subject.id;
-const denied = (e: unknown) =>
-  typeof e === "object" &&
-  e !== null &&
-  "code" in e &&
-  [
-    "FORBIDDEN",
-    "UNAUTHENTICATED",
-    "ACCESS_DENIED",
-    "SESSION_EXPIRED",
-    "VIEW_CHANGED",
-  ].includes(String(e.code));
+
 
 /** One authorized timeline generation. Call destroy on scope or viewer changes. */
 export function mountSyncView(
@@ -65,11 +53,7 @@ export function mountSyncView(
     attachments?: AttachmentComposerTransport;
     budget?: RetentionBudget;
     onAccessLost?(): void;
-    onContentChange?(change: {
-      entryId: string;
-      projectionVersion: number | null;
-      contentState: "visible" | "deleted" | "redacted" | "removed";
-    }): void;
+    onContentChange?(change: import("./search.js").SearchChange): void;
     labels?: Partial<
       Record<
         | "refresh"
@@ -104,24 +88,14 @@ export function mountSyncView(
     sensitive = new Map<Disposable, string | undefined>();
   const lease = options.budget?.lease();
   const labels = options.labels ?? {};
-  const wrapper = document.createElement("div"),
-    controls = document.createElement("div"),
-    list = document.createElement("ol"),
-    status = document.createElement("div");
-  wrapper.className = "tkc";
-  controls.className = "tkc-bar";
-  status.className = "tkc-st";
-  list.className = "tkc-list";
+  const wrapper = createElement("div", "tkc"),
+    controls = createElement("div", "tkc-bar"),
+    list = createElement("ol", "tkc-list"),
+    status = createElement("div", "tkc-st");
   status.setAttribute("role", "status");
-  const refresh = document.createElement("button");
-  refresh.type = "button";
-  refresh.textContent = labels.refresh ?? "Refresh";
-  const older = document.createElement("button");
-  older.type = "button";
-  older.textContent = labels.older ?? "Load older";
-  const latest = document.createElement("button");
-  latest.type = "button";
-  latest.textContent = labels.latest ?? "Show new content";
+  const refresh = actionButton(labels.refresh ?? "Refresh");
+  const older = actionButton(labels.older ?? "Load older");
+  const latest = actionButton(labels.latest ?? "Show new content");
   older.hidden = latest.hidden = true;
   controls.append(refresh, latest, older);
   wrapper.append(controls, status, list);
@@ -188,6 +162,7 @@ export function mountSyncView(
         if (e.projectionVersion > 1 || e.contentState !== "visible")
           options.onContentChange({
             entryId: e.id,
+            snapshot: true,
             projectionVersion: e.projectionVersion,
             contentState: e.contentState,
           });
@@ -259,7 +234,7 @@ export function mountSyncView(
       let row = rows.get(id);
       if (!row) {
         row = {
-          element: document.createElement("li"),
+          element: createElement("li"),
           entry: null,
           companion: undefined,
           disposable: null,
@@ -450,10 +425,7 @@ export function mountSyncView(
           revoke();
           return;
         }
-        const code =
-          typeof error === "object" && error !== null && "code" in error
-            ? error.code
-            : undefined;
+        const code = codeOf(error);
         if (code === "CONTRACT_INVALID" || code === "CURSOR_EXPIRED") {
           recover();
           return;
@@ -582,10 +554,7 @@ export function mountSyncView(
         revoke();
         return;
       }
-      const code =
-        typeof error === "object" && error !== null && "code" in error
-          ? error.code
-          : undefined;
+      const code = codeOf(error);
       if (code === "CURSOR_EXPIRED") {
         recover();
         return;

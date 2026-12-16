@@ -1,6 +1,6 @@
 {
   "name": "@timelinekit/nobita-adapter",
-  "version": "0.0.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -34,12 +34,16 @@
     "./conversation": {
       "types": "./dist/conversation.d.ts",
       "import": "./dist/conversation.js"
+    },
+    "./viewer": {
+      "types": "./dist/viewer.d.ts",
+      "import": "./dist/viewer.js"
     }
   },
   "peerDependencies": {
     "@nobita/core": "0.1.0",
     "@nobita/element": "0.1.0",
-    "@timelinekit/core": "0.0.0"
+    "@timelinekit/core": "0.3.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

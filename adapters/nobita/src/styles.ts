@@ -7,6 +7,7 @@
  * attribute or Trusted Types sink is involved.
  */
 const CSS =
+  ".tkc-r [aria-current],.tkc .tkc-target{outline:2px solid var(--a);outline-offset:-2px}" +
   ".tkc{--a:var(--timeline-accent,LinkText);--b:var(--timeline-border,#8886);color:var(--timeline-text);font-family:var(--timeline-font-family);line-height:1.5;overflow-wrap:anywhere}" +
   ".tkc *{min-width:0;box-sizing:border-box}.tkc :disabled{opacity:.6}" +
   ".tkc button,.tkc input{font:inherit;font-size:.875em;color:inherit;background:none;border:1px solid var(--b);border-radius:6px}.tkc input{flex:1 1 8em;max-width:100%}" +

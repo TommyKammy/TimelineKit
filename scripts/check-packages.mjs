@@ -53,6 +53,8 @@ const EXPECTED_RUNTIME_EXPORTS = {
       'TIMELINE_LOAD_PHASES',
       'TimelineSubmissionUnavailableError',
       'createTimelineController',
+      'createEntryNavigation',
+      'resolveEntryUrl',
     ],
     './v2': [
       'validateV2Error',

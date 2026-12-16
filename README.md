@@ -4,7 +4,9 @@ TimelineKit renders the conversation and activity history of a business record â
 
 The host owns authentication, authorization, persistence, and paging cursors. TimelineKit renders the authorized projections it is given; the included Node/SQLite reference host is an evaluation example, not production infrastructure.
 
-> **npm status:** not published. Both packages are `private: true`, version `0.0.0`, MIT, and are consumed from this repository or from local `pnpm pack` tarballs. Source: [github.com/TommyKammy/TimelineKit](https://github.com/TommyKammy/TimelineKit).
+> **npm status:** not published. Both packages are `private: true`, version `0.3.0`, MIT, and are consumed from this repository or from local `pnpm pack` tarballs. Source: [github.com/TommyKammy/TimelineKit](https://github.com/TommyKammy/TimelineKit).
+
+[v0.3.0 release notes](docs/release-notes-v0.3.0.md) Â· [RC checks and Prood rollback results](docs/measurements/v0.3-m5-5.md) (Japanese)
 
 ## Packages
 
@@ -71,6 +73,28 @@ timeline.entryActions = (entry) =>
 
 `hostProvider`, `hostScope`, `hostSessionKey`, `render`, `hostCanEdit`, `openEditDialog`, and `confirmDelete` are supplied by your host. See the [provider implementation guide](docs/provider-implementation-guide.md) and the [memory provider example](examples/memory-provider/README.md) for a non-persistent demo. For the Web Component, import `@timelinekit/element/define` once to register `<timeline-kit>`.
 
+In v0.2.1, both the element and the handle returned by `createTimeline` expose
+`findVisibleEntry(entryId)`. This returns the mounted row for an authorized,
+visible entry, or `null` for missing, unloaded, deleted or redacted entries.
+It does not fetch data. Look up the row again after a refresh or scope change.
+See the [v0.2.1 release notes](docs/release-notes-v0.2.1.md).
+
+Version 0.3.0 adds `revealEntry({ entryId, parentEntryId?, projectionVersion? })`
+and `restorePosition()` to both standard APIs and the conversation view. Unloaded
+v1 targets require the optional `provider.listAround`. See the [M2 navigation guide and measurements](docs/measurements/v0.3-m2.md).
+
+Pass `createEntryUrl` to enable link copying for host-approved entries, including in readonly views.
+Use `mountSearchView` with `navigation` to step through results and restore focus to the selected hit.
+The [M3 integration and size report](docs/measurements/v0.3-m3.md) includes the reference host's history adapter.
+
+### Embedding in a task pane
+
+Use `density: 'compact'` and `controls: { filter: false, refresh: false, details: false }`
+when the host supplies these controls. A trusted host can bind mentions in
+`onComposerMount({ textarea, container, signal })` and release them on abort.
+Check both `hasDraft` and `frozen` from `getDraftState()` before closing the pane.
+See the [M4 Prood integration and measurements](docs/measurements/v0.3-m4.md) and the [subsequent regression fixes and sizes](docs/measurements/v0.3-review-fixes.md). The [M5-1 size comparison](docs/measurements/v0.3-m5-1.md) covers optional precompression and browser checks. The [M5-2 measurements](docs/measurements/v0.3-m5-2.md) compare the lightweight Nobita editor with the standard entry and describe the new source pin. See the [M5-3 fixes and size comparison](docs/measurements/v0.3-m5-3.md) for navigation recovery, draft preservation and further bundle optimization. The [M5-4 verification report](docs/measurements/v0.3-m5-4.md) covers sustained use, offline recovery, access loss, Japanese input and VoiceOver.
+
 ## Development
 
 ```sh
@@ -91,8 +115,8 @@ Cumulative production fixture totals (combined gzip of emitted JS/CSS), not inst
 | Fixture | Combined gzip | Budget | Result |
 |---|---:|---:|---|
 | A pure core | 6,135 B | 10 KiB | PASS (4,105 B under) |
-| B core + controller | 15,604 B | 20 KiB | PASS (4,876 B under) |
-| C element + plain composer | 36,546 B | 45 KiB | PASS (9,534 B under) |
+| B core + controller | 16,002 B | 20 KiB | PASS (4,478 B under) |
+| C element + plain composer | 38,269 B | 45 KiB | PASS (7,811 B under) |
 
 `pnpm verify:bundles` compares gzip and Brotli bytes, so it needs the official nodejs.org Node 26.13.0 build; the measurement files record the zlib and Brotli versions it requires.
 

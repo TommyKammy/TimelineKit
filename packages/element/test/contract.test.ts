@@ -89,6 +89,9 @@ describe('element G0 constants', () => {
       'pagination',
       'entry-actions',
       'entry-action',
+      'content',
+      'meta',
+      'composer-text',
     ]);
     expect(TIMELINE_CSS_VARIABLES).toEqual([
       '--timeline-background',
@@ -102,6 +105,9 @@ describe('element G0 constants', () => {
       '--timeline-surface',
       '--timeline-on-accent',
       '--timeline-control-border',
+      '--timeline-content-font-size',
+      '--timeline-meta-font-size',
+      '--timeline-composer-min-height',
     ]);
     expect(TIMELINE_DOM_EVENTS).toEqual([
       'timeline-ready',

@@ -85,6 +85,34 @@ export type TimelineListRequest = {
   readonly signal: AbortSignal;
 };
 
+/** A fresh series starting at the authorized target, followed by older rows. */
+export type TimelineAroundRequest = Omit<TimelineListRequest, 'cursor'> & {
+  readonly entryId: string;
+};
+
+export type EntryTarget = {
+  readonly entryId: string;
+  readonly parentEntryId?: string;
+  readonly projectionVersion?: number;
+};
+
+export type RevealResult =
+  | { readonly status: 'shown'; readonly changed: boolean }
+  | { readonly status: 'unavailable' | 'unsupported' | 'cancelled' | 'blocked' | 'failed' };
+
+export type RevealOptions = {
+  signal?: AbortSignal;
+  focus?: boolean;
+  highlight?: boolean;
+  /** Explicitly allow a lookup outside the current v1 filter. */
+  clearFilter?: boolean;
+};
+
+export interface TimelineNavigation {
+  revealEntry(target: EntryTarget, options?: RevealOptions): Promise<RevealResult>;
+  restorePosition(options?: { signal?: AbortSignal }): Promise<RevealResult>;
+}
+
 /**
  * Request to commit one logical comment submission.
  *
@@ -120,6 +148,9 @@ export type GetSubmissionStatusRequest = {
  */
 export interface TimelineProvider {
   list(request: TimelineListRequest): Promise<TimelinePage>;
+
+  /** Optional. Apply the same authorization and filters as list. */
+  listAround?(request: TimelineAroundRequest): Promise<TimelinePage>;
 
   submitComment?(request: SubmitCommentRequest): Promise<SubmissionStatus>;
 
@@ -450,6 +481,10 @@ export interface TimelineController {
 
   /** New first page; on success replaces the current display range. */
   refresh(): Promise<void>;
+
+  /** Navigate atomically to an anchor, or to the filtered first page for a null anchor. */
+  loadAround(target: EntryTarget | null, filter: TimelineFilter, signal: AbortSignal):
+    Promise<'ready' | Exclude<RevealResult['status'], 'shown'>>;
 
   /** Next page from the current cursor; at most one request at a time. */
   loadMore(): Promise<void>;

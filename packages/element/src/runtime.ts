@@ -128,82 +128,82 @@ function isValidTheme(value: unknown): value is TimelineTheme {
 }
 
 export class TimelineRuntime {
-  private readonly host: HTMLElement;
-  private readonly shadow: ShadowRoot;
-  private readonly view: TimelineView;
-  private readonly styles: TimelineStyleHandle;
-  private readonly dispatch: TimelineDispatch;
-  private config: TimelineRuntimeConfig;
-  private settings: TimelineDisplaySettings;
-  private controller: TimelineController | null = null;
-  private unsubscribe: (() => void) | null = null;
-  private rendererRegistry: TimelineRuntimeConfig['renderers'] = undefined;
-  private rendererSnapshot: ReadonlyMap<string, EntryRenderer> = new Map();
+  readonly #host: HTMLElement;
+  readonly #shadow: ShadowRoot;
+  readonly #view: TimelineView;
+  readonly #styles: TimelineStyleHandle;
+  readonly #dispatch: TimelineDispatch;
+  #config: TimelineRuntimeConfig;
+  #settings: TimelineDisplaySettings;
+  #controller: TimelineController | null = null;
+  #unsubscribe: (() => void) | null = null;
+  #rendererRegistry: TimelineRuntimeConfig['renderers'] = undefined;
+  #rendererSnapshot: ReadonlyMap<string, EntryRenderer> = new Map();
   /**
    * Stable fallback for an omitted dictionary. `config.dictionary ?? {}` used
    * to allocate a new object on every `setConfig` call, so every theme or
    * readonly change looked like a dictionary change and remounted all rows.
    */
-  private readonly fallbackDictionary: TimelineDictionary = Object.freeze({});
-  private lastErrorKey: string | null = null;
-  private destroyed = false;
-  private started = false;
-  private startError: unknown = null;
-  private lastRefreshedSubmissionId: string | null = null;
+  readonly #fallbackDictionary: TimelineDictionary = Object.freeze({});
+  #lastErrorKey: string | null = null;
+  #destroyed = false;
+  #started = false;
+  #startError: unknown = null;
+  #lastRefreshedSubmissionId: string | null = null;
 
   constructor(host: HTMLElement, shadow: ShadowRoot, config: TimelineRuntimeConfig) {
-    this.host = host;
-    this.shadow = shadow;
-    this.config = config;
-    this.settings = this.buildSettings(config);
-    this.dispatch = (name, detail) => {
-      this.emit(name, detail);
+    this.#host = host;
+    this.#shadow = shadow;
+    this.#config = config;
+    this.#settings = this.#buildSettings(config);
+    this.#dispatch = (name, detail) => {
+      this.#emit(name, detail);
     };
     // Constructed stylesheet (strict-CSP safe); see stylesheet.ts.
-    this.shadow.replaceChildren();
-    this.styles = adoptTimelineStyles(this.shadow);
-    this.view = new TimelineView(this.shadow, this.settings, this.dispatch);
+    this.#shadow.replaceChildren();
+    this.#styles = adoptTimelineStyles(this.#shadow);
+    this.#view = new TimelineView(this.#shadow, this.#settings, this.#dispatch);
   }
 
   get isStarted(): boolean {
-    return this.started;
+    return this.#started;
   }
 
   get isDestroyed(): boolean {
-    return this.destroyed;
+    return this.#destroyed;
   }
 
   getController(): TimelineController | null {
-    return this.controller;
+    return this.#controller;
   }
 
   /** The error thrown while creating the controller, if any. */
   getStartError(): unknown {
-    return this.startError;
+    return this.#startError;
   }
 
   /** Stores newer configuration. Display-only changes re-render without I/O. */
   setConfig(config: TimelineRuntimeConfig): void {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    const previous = this.settings;
-    this.config = config;
-    const next = this.buildSettings(config);
-    this.settings = next;
+    const previous = this.#settings;
+    this.#config = config;
+    const next = this.#buildSettings(config);
+    this.#settings = next;
     const localeChanged =
       previous.locale !== next.locale || previous.timeZone !== next.timeZone;
     const dictionaryChanged = previous.dictionary !== next.dictionary;
     const renderersChanged = previous.renderers !== next.renderers;
     if (localeChanged || dictionaryChanged || renderersChanged) {
-      this.view.setDisplay(next);
+      this.#view.setDisplay(next);
     } else {
-      this.view.replaceSettings(next);
+      this.#view.replaceSettings(next);
     }
-    if (this.host.hasAttribute('theme') || config.theme !== undefined) {
-      const theme: unknown = this.host.getAttribute('theme') ?? config.theme;
+    if (this.#host.hasAttribute('theme') || config.theme !== undefined) {
+      const theme: unknown = this.#host.getAttribute('theme') ?? config.theme;
       if (isValidTheme(theme)) {
-        this.host.setAttribute('theme', theme);
+        this.#host.setAttribute('theme', theme);
       }
     }
   }
@@ -214,16 +214,16 @@ export class TimelineRuntime {
    * that state instead of throwing inside a lifecycle callback.
    */
   start(): boolean {
-    if (this.destroyed || this.started) {
+    if (this.#destroyed || this.#started) {
       return false;
     }
-    const { provider, context, createSubmissionId } = this.config;
+    const { provider, context, createSubmissionId } = this.#config;
     if (
       !isProvider(provider) ||
       !isContext(context) ||
       typeof createSubmissionId !== 'function'
     ) {
-      this.view.showUnconfigured();
+      this.#view.showUnconfigured();
       return false;
     }
     const options: TimelineControllerOptions = {
@@ -237,7 +237,7 @@ export class TimelineRuntime {
       retentionLimit,
       maxRetainedBytes,
       onSubmissionDetached,
-    } = this.config;
+    } = this.#config;
     if (filter !== undefined) {
       options.filter = filter;
     }
@@ -254,80 +254,92 @@ export class TimelineRuntime {
       options.onSubmissionDetached = onSubmissionDetached;
     }
     options.submissionScheduler =
-      this.config.submissionScheduler ?? browserSubmissionScheduler;
-    if (this.config.submissionPollIntervalMs !== undefined) {
-      options.submissionPollIntervalMs = this.config.submissionPollIntervalMs;
+      this.#config.submissionScheduler ?? browserSubmissionScheduler;
+    if (this.#config.submissionPollIntervalMs !== undefined) {
+      options.submissionPollIntervalMs = this.#config.submissionPollIntervalMs;
     }
     let controller: TimelineController;
     try {
       controller = createTimelineController(options);
     } catch (error) {
-      this.startError = error;
-      this.view.showConfigurationProblem();
+      this.#startError = error;
+      this.#view.showConfigurationProblem();
       return false;
     }
-    this.controller = controller;
-    this.started = true;
-    this.view.attach(controller);
-    this.unsubscribe = controller.subscribe((state) => {
-      this.handleState(state);
+    this.#controller = controller;
+    this.#started = true;
+    this.#view.attach(controller);
+    this.#unsubscribe = controller.subscribe((state) => {
+      this.#handleState(state);
     });
     const initial = controller.getState();
-    this.view.render(initial);
-    this.lastErrorKey = this.errorKey(initial);
-    this.emit('timeline-ready', Object.freeze({ scope: copyScope(options.context.scope) }));
+    this.#view.render(initial);
+    this.#lastErrorKey = this.#errorKey(initial);
+    this.#emit('timeline-ready', Object.freeze({ scope: copyScope(options.context.scope) }));
     // A ready listener may synchronously refresh, switch context, invalidate
     // access, or destroy. In that case the host's operation owns the session;
     // do not add a second initial fetch that would overwrite it.
     if (
-      this.destroyed ||
-      this.controller !== controller ||
+      this.#destroyed ||
+      this.#controller !== controller ||
       controller.getState() !== initial
     ) {
       return true;
     }
-    this.run(() => controller.refresh());
+    this.#run(() => controller.refresh());
     return true;
   }
 
+  getDraftState() {
+    return this.#view.getDraftState();
+  }
+
+  get navigation() {
+    return this.#view.navigation;
+  }
+
+  findVisibleEntry(entryId: string): HTMLElement | null {
+    return this.#destroyed ? null : this.#view.findVisibleEntry(entryId);
+  }
+
   refresh(): void {
-    if (this.destroyed || !this.controller) {
+    if (this.#destroyed || !this.#controller) {
       return;
     }
-    this.run(() => this.controller?.refresh());
+    this.#run(() => this.#controller?.refresh());
   }
 
   setContext(context: { scope: Scope; viewerKey: string }): void {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    this.config = { ...this.config, context };
-    if (this.controller) {
-      this.run(() => this.controller?.setContext(context));
+    this.#config = { ...this.#config, context };
+    if (this.#controller) {
+      this.#run(() => this.#controller?.setContext(context));
     }
   }
 
   setFilter(filter: TimelineFilter): void {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    this.config = { ...this.config, filter };
-    if (this.controller) {
-      this.run(() => this.controller?.setFilter(filter));
+    this.#config = { ...this.#config, filter };
+    if (this.#controller) {
+      this.#run(() => this.#controller?.setFilter(filter));
     }
   }
 
   destroy(): void {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    this.destroyed = true;
-    if (this.unsubscribe) {
-      this.unsubscribe();
-      this.unsubscribe = null;
+    this.#destroyed = true;
+    if (this.#unsubscribe) {
+      this.#unsubscribe();
+      this.#unsubscribe = null;
     }
-    const controller = this.controller;
-    this.controller = null;
+    const controller = this.#controller;
+    this.#controller = null;
     if (controller) {
       try {
         controller.destroy();
@@ -335,11 +347,11 @@ export class TimelineRuntime {
         // Controller destroy is idempotent; ignore host defects.
       }
     }
-    this.view.destroy();
-    this.styles.release();
+    this.#view.destroy();
+    this.#styles.release();
   }
 
-  private run(operation: () => Promise<unknown> | undefined): void {
+  #run(operation: () => Promise<unknown> | undefined): void {
     try {
       const result = operation();
       if (result && typeof result.catch === 'function') {
@@ -352,21 +364,21 @@ export class TimelineRuntime {
     }
   }
 
-  private handleState(state: TimelineControllerState): void {
-    if (this.destroyed) {
+  #handleState(state: TimelineControllerState): void {
+    if (this.#destroyed) {
       return;
     }
-    this.view.render(state);
-    if (this.destroyed) {
+    this.#view.render(state);
+    if (this.#destroyed) {
       return;
     }
     // A renderer, event listener, or host callback may have re-entered the
     // controller. The nested notification owns the newer state; do not emit
     // stale events from this one.
-    if (this.controller?.getState() !== state) {
+    if (this.#controller?.getState() !== state) {
       return;
     }
-    this.emit(
+    this.#emit(
       'timeline-state-change',
       Object.freeze({
         scope: copyScope(state.context.scope),
@@ -376,12 +388,12 @@ export class TimelineRuntime {
     );
     // A state-change listener may have changed context, invalidated access, or
     // destroyed the runtime. Never report an error from the superseded state.
-    if (this.destroyed || this.controller?.getState() !== state) {
+    if (this.#destroyed || this.#controller?.getState() !== state) {
       return;
     }
-    const key = this.errorKey(state);
-    if (key !== null && key !== this.lastErrorKey) {
-      this.lastErrorKey = key;
+    const key = this.#errorKey(state);
+    if (key !== null && key !== this.#lastErrorKey) {
+      this.#lastErrorKey = key;
       const code =
         state.error?.code ??
         state.submission.error?.code ??
@@ -395,14 +407,14 @@ export class TimelineRuntime {
       if (diagnosticId !== undefined) {
         detail.diagnosticId = diagnosticId;
       }
-      this.emit('timeline-error', Object.freeze(detail));
+      this.#emit('timeline-error', Object.freeze(detail));
     } else if (key === null) {
-      this.lastErrorKey = null;
+      this.#lastErrorKey = null;
     }
-    if (this.destroyed || this.controller?.getState() !== state) {
+    if (this.#destroyed || this.#controller?.getState() !== state) {
       return;
     }
-    this.maybeRefreshAfterCommit(state);
+    this.#maybeRefreshAfterCommit(state);
   }
 
   /**
@@ -410,24 +422,24 @@ export class TimelineRuntime {
    * insertion. The composer keeps showing the saved result even if the refresh
    * fails or the current filter excludes the new comment.
    */
-  private maybeRefreshAfterCommit(state: TimelineControllerState): void {
+  #maybeRefreshAfterCommit(state: TimelineControllerState): void {
     const submission = state.submission;
     if (
       submission.phase !== 'committed' ||
       submission.submissionId === null ||
-      submission.submissionId === this.lastRefreshedSubmissionId
+      submission.submissionId === this.#lastRefreshedSubmissionId
     ) {
       return;
     }
-    this.lastRefreshedSubmissionId = submission.submissionId;
+    this.#lastRefreshedSubmissionId = submission.submissionId;
     const filterTypes = state.filter.eventTypes ?? [];
     if (filterTypes.length > 0 && !filterTypes.includes('comment.created')) {
       return;
     }
-    this.run(() => this.controller?.refresh());
+    this.#run(() => this.#controller?.refresh());
   }
 
-  private errorKey(state: TimelineControllerState): string | null {
+  #errorKey(state: TimelineControllerState): string | null {
     if (state.contractViolation) {
       return `CONTRACT_INVALID:${state.contractViolation}`;
     }
@@ -440,11 +452,11 @@ export class TimelineRuntime {
     return null;
   }
 
-  private emit<K extends TimelineDomEventName>(
+  #emit<K extends TimelineDomEventName>(
     name: K,
     detail: Record<string, unknown>,
   ): void {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
     const event = new CustomEvent(name, {
@@ -452,17 +464,17 @@ export class TimelineRuntime {
       bubbles: true,
       composed: true,
     });
-    this.host.dispatchEvent(event);
+    this.#host.dispatchEvent(event);
   }
 
-  private buildSettings(config: TimelineRuntimeConfig): TimelineDisplaySettings {
+  #buildSettings(config: TimelineRuntimeConfig): TimelineDisplaySettings {
     const dictionary: TimelineDictionary =
-      config.dictionary ?? this.fallbackDictionary;
+      config.dictionary ?? this.#fallbackDictionary;
     // Reuse the renderer snapshot while the host keeps the same registry object.
     // Otherwise every theme/readonly attribute change would remount every row.
-    if (config.renderers !== this.rendererRegistry) {
-      this.rendererRegistry = config.renderers;
-      this.rendererSnapshot = rendererMap(config.renderers);
+    if (config.renderers !== this.#rendererRegistry) {
+      this.#rendererRegistry = config.renderers;
+      this.#rendererSnapshot = rendererMap(config.renderers);
     }
     const provider = config.provider;
     const supportsCommenting =
@@ -478,7 +490,7 @@ export class TimelineRuntime {
       readonly: config.readonly === true,
       canComment,
       canResolve,
-      renderers: this.rendererSnapshot,
+      renderers: this.#rendererSnapshot,
     };
     const onOpenEntry: TimelineOpenEntryHandler | undefined =
       config.onOpenEntry;
@@ -486,6 +498,10 @@ export class TimelineRuntime {
       typeof config.entryActions === 'function' ? config.entryActions : undefined;
     return {
       ...base,
+      ...(config.density && { density: config.density }),
+      ...(config.controls && { controls: config.controls }),
+      ...(config.onComposerMount && { onComposerMount: config.onComposerMount }),
+      ...(config.createEntryUrl && { createEntryUrl: config.createEntryUrl }),
       ...(onOpenEntry === undefined ? {} : { onOpenEntry }),
       ...(entryActions === undefined ? {} : { entryActions }),
     };

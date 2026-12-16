@@ -1,15 +1,14 @@
-import { richDataFromDoc } from "./rich-doc.js";
-import { allowEditorTab } from "./editor-keyboard.js";
-import { installRetargetedTextInput } from "./editor-input.js";
+import { actionButton, createElement } from "./dom.js";
+import { sameScope, authError } from "./access.js";
+import { draftDoc, richDataFromDoc } from "./rich-doc.js";
+import { installComposerInput } from "./editor-input.js";
 import { adoptRootStyles } from "./styles.js";
-import { createEditor } from "@nobita/element";
+import { createEditor } from "@nobita/element/lite";
 import {
   findBlock,
   setBlockText,
   sliceRuns,
   type Doc,
-  type Block,
-  type InlineRun,
 } from "@nobita/core";
 import {
   validateSubmissionStatus,
@@ -17,19 +16,17 @@ import {
   type ReadonlyScope,
   type ReadonlySubmissionStatus,
 } from "@timelinekit/core";
-import { normalizeRichData, type RichInline } from "@timelinekit/core/v2/rich";
+import { normalizeRichData } from "@timelinekit/core/v2/rich";
 import {
   ATTACHMENT_MIME_TYPES,
   ATTACHMENT_POLICY,
   validateAttachmentSubmission,
-  validateAttachmentProjection,
   validateMentionCandidateResponse,
   validateUploadState,
   type AnnotatedBody,
   type AttachmentMime,
   type AttachmentRef,
   type AttachmentSubmission,
-  type AttachmentView,
   type FileMetadata,
   type Mention,
   type MentionCandidateResponse,
@@ -91,10 +88,6 @@ type Item = {
 };
 type Candidate = MentionCandidateResponse["candidates"][number];
 type Saved = { blockId: string; start: number; end: number; text: string };
-const sameScope = (a: ReadonlyScope, b: ReadonlyScope) =>
-  a.tenantId === b.tenantId &&
-  a.subject.type === b.subject.type &&
-  a.subject.id === b.subject.id;
 function plain(doc: Doc): string {
   return doc.blocks.map((b) => b.text.map((r) => r.text).join("")).join("\n");
 }
@@ -138,95 +131,6 @@ function collectMentions(doc: Doc): Mention[] {
   }
   return result;
 }
-function draftDoc(body: AnnotatedBody, mentions: readonly Mention[]): Doc {
-  let offset = 0,
-    count = 0;
-  const split = (text: string, marks: InlineRun["marks"]): InlineRun[] => {
-    const points = [...text],
-      runs: InlineRun[] = [];
-    let i = 0;
-    while (i < points.length) {
-      const mention = mentions.find((m) => m.start <= offset && offset < m.end);
-      let end = i + 1;
-      while (
-        end < points.length &&
-        mentions.find(
-          (m) => m.start <= offset + end - i && offset + end - i < m.end,
-        ) === mention
-      )
-        end++;
-      const nextMarks: NonNullable<InlineRun["marks"]> = { ...marks };
-      if (mention)
-        nextMarks.mention = { id: mention.userId, label: mention.label };
-      runs.push({ text: points.slice(i, end).join(""), marks: nextMarks });
-      offset += end - i;
-      i = end;
-    }
-    return runs;
-  };
-  const make = (
-    type: "paragraph" | "bulleted",
-    children: readonly RichInline[],
-  ): Block => ({
-    id: `draft-${++count}`,
-    type,
-    props: {},
-    children: [],
-    text: children.flatMap((node) => {
-      if (node.type === "break") {
-        offset++;
-        return [{ text: "\n" }];
-      }
-      const marks: NonNullable<InlineRun["marks"]> = {};
-      for (const mark of node.marks) {
-        if (mark.type === "bold") marks.bold = true;
-        else if (mark.type === "italic") marks.italic = true;
-        else if (mark.type === "link") marks.link = mark.href;
-      }
-      return split(node.text, marks);
-    }),
-  });
-  let blocks: Block[];
-  if (body.format === "plain")
-    blocks = [
-      {
-        id: "draft-1",
-        type: "paragraph",
-        props: {},
-        children: [],
-        text: split(body.text, {}),
-      },
-    ];
-  else {
-    blocks = [];
-    body.data.blocks.forEach((block, index) => {
-      if (index) offset++;
-      if (block.type === "paragraph")
-        blocks.push(make("paragraph", block.children));
-      else
-        block.items.forEach((item, i) => {
-          if (i) offset++;
-          blocks.push(make("bulleted", item.children));
-        });
-    });
-  }
-  return { version: 1, id: "timeline-edit-draft", title: "", blocks };
-}
-function authError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    [
-      "FORBIDDEN",
-      "UNAUTHENTICATED",
-      "SESSION_EXPIRED",
-      "ACCESS_DENIED",
-      "VIEW_CHANGED",
-    ].includes(String(error.code))
-  );
-}
-
 /** Isolated M3 composer. The caller supplies an authorized scope and negotiated access generation. */
 export function mountAttachmentComposer(
   container: HTMLElement,
@@ -285,26 +189,24 @@ export function mountAttachmentComposer(
   const aborts = new Set<AbortController>();
   const items: Item[] = [];
   const labels = options.labels ?? {};
-  const wrapper = document.createElement("div");
-  const surface = document.createElement("div");
-  const status = document.createElement("div");
+  const wrapper = createElement("div");
+  const surface = createElement("div");
+  const status = createElement("div");
   status.setAttribute("role", "status");
-  const fileLabel = document.createElement("label");
+  const fileLabel = createElement("label");
   fileLabel.textContent = labels.files ?? "Attach files";
-  const fileInput = document.createElement("input");
+  const fileInput = createElement("input");
   fileInput.type = "file";
   fileInput.multiple = true;
   fileInput.accept = ATTACHMENT_MIME_TYPES.join(",");
   fileLabel.append(fileInput);
-  const list = document.createElement("ul");
-  const mentionButton = document.createElement("button");
-  mentionButton.type = "button";
-  mentionButton.textContent = labels.mention ?? "Mention";
-  const picker = document.createElement("div");
+  const list = createElement("ul");
+  const mentionButton = actionButton(labels.mention ?? "Mention");
+  const picker = createElement("div");
   picker.hidden = true;
-  const queryLabel = document.createElement("label");
+  const queryLabel = createElement("label");
   queryLabel.textContent = labels.query ?? "Find a person";
-  const query = document.createElement("input");
+  const query = createElement("input");
   query.type = "text";
   query.setAttribute("role", "combobox");
   query.setAttribute("aria-autocomplete", "list");
@@ -312,22 +214,14 @@ export function mountAttachmentComposer(
   const pickerId = `timeline-mentions-${++nextPickerId}`;
   query.setAttribute("aria-controls", pickerId);
   queryLabel.append(query);
-  const optionsList = document.createElement("ul");
+  const optionsList = createElement("ul");
   optionsList.id = pickerId;
   optionsList.setAttribute("role", "listbox");
   picker.append(queryLabel, optionsList);
-  const send = document.createElement("button");
-  send.type = "button";
-  send.textContent = labels.send ?? "Send";
-  const check = document.createElement("button");
-  check.type = "button";
-  check.textContent = labels.check ?? "Check status";
-  const retry = document.createElement("button");
-  retry.type = "button";
-  retry.textContent = labels.retry ?? "Retry";
-  const resume = document.createElement("button");
-  resume.type = "button";
-  resume.textContent = labels.continue ?? "Continue submission";
+  const send = actionButton(labels.send ?? "Send");
+  const check = actionButton(labels.check ?? "Check status");
+  const retry = actionButton(labels.retry ?? "Retry");
+  const resume = actionButton(labels.continue ?? "Continue submission");
   check.hidden = retry.hidden = resume.hidden = true;
   wrapper.append(
     surface,
@@ -452,19 +346,16 @@ export function mountAttachmentComposer(
     for (const item of items) {
       let row = rows.get(item);
       if (!row) {
-        const li = document.createElement("li");
-        const name = document.createElement("span");
+        const li = createElement("li");
+        const name = createElement("span");
         name.textContent = item.file.name;
-        const progress = document.createElement("progress");
+        const progress = createElement("progress");
         progress.setAttribute("aria-label", `Upload ${item.file.name}`);
-        const st = document.createElement("span");
+        const st = createElement("span");
         st.setAttribute("role", "status");
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.textContent = labels.remove ?? "Remove";
+        const remove = actionButton(labels.remove ?? "Remove");
         remove.onclick = () => void removeItem(item);
-        const action = document.createElement("button");
-        action.type = "button";
+        const action = actionButton();
         li.append(name, progress, st, remove, action);
         list.append(li);
         row = { li, progress, status: st, remove, action };
@@ -696,83 +587,24 @@ export function mountAttachmentComposer(
     render();
   };
   const installEvents = () => {
-    allowEditorTab(root, editorEvents.signal, () => {
-      if (editor && !editor.store.selection) editor.focus();
-    });
     // `root` is the editor's shadow root; released when this editor is replaced or revoked.
     editorEvents.signal.addEventListener(
       "abort",
       adoptRootStyles(root, ".nb-title{display:none}"),
     );
-    installRetargetedTextInput(
+    installComposerInput(
       root,
       editorEvents.signal,
       () => editor,
       () => locked || composing,
-      ({ blockId, start, end, text, next }) => {
-        if (next === "@") {
-          saved = {
-            blockId,
-            start,
-            end: start + 1,
-            text: text.slice(0, start) + next + text.slice(end),
-          };
-          picker.hidden = false;
-          query.value = "";
-          query.focus();
-          void search();
-        }
-      },
-    );
-    root.addEventListener(
-      "paste",
-      (e) => {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        if (!editor || locked) return;
-        const id = editor.store.selection?.focus.blockId;
-        if (id)
-          editor.beforeInput(
-            id,
-            new InputEvent("beforeinput", {
-              inputType: "insertText",
-              data: (
-                (e as ClipboardEvent).clipboardData?.getData("text/plain") ?? ""
-              ).replace(/\r\n?/g, "\n"),
-              cancelable: true,
-            }),
-          );
-      },
-      { capture: true, signal: editorEvents.signal },
-    );
-    root.addEventListener(
-      "drop",
-      (e) => {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-      },
-      { capture: true, signal: editorEvents.signal },
-    );
-    root.addEventListener(
-      "compositionstart",
-      () => {
-        composing = true;
-      },
-      { capture: true, signal: editorEvents.signal },
-    );
-    root.addEventListener(
-      "compositionend",
-      () => {
-        composing = false;
-      },
-      { capture: true, signal: editorEvents.signal },
+      (value) => { composing = value; },
     );
   };
   installEvents();
   const showCandidates = () => {
     optionsList.replaceChildren();
     candidates.forEach((candidate, i) => {
-      const li = document.createElement("li");
+      const li = createElement("li");
       li.id = `${pickerId}-${i}`;
       li.setAttribute("role", "option");
       li.setAttribute("aria-selected", String(i === active));
@@ -1087,243 +919,9 @@ export function mountAttachmentComposer(
       const id = editor?.getDoc().blocks[0]?.id;
       if (id) editor?.focus(id, 0);
     },
+    hasDraft: () => alive && !!(composing || pending || items.length || (editor && plain(editor.getDoc()))),
     snapshot: () => (alive ? pending : null),
   });
 }
 
-/** Download only after the host reauthorizes the attachment in its parent entry. */
-export async function downloadAttachment(
-  transport: AttachmentComposerTransport,
-  entryId: string,
-  attachment: AttachmentView,
-  signal?: AbortSignal,
-): Promise<void> {
-  const blob = await transport.download(
-    entryId,
-    attachment.attachmentId,
-    signal,
-  );
-  if (signal?.aborted) return;
-  const url = URL.createObjectURL(blob);
-  try {
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = attachment.name;
-    link.click();
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 0);
-  }
-}
-
-/** Render authorized attachment metadata and provide revocable user-initiated downloads. */
-export function mountAttachmentDownloads(
-  container: HTMLElement,
-  options: {
-    projection: unknown;
-    scope: ReadonlyScope;
-    accessVersion: string;
-    transport: AttachmentComposerTransport;
-    onAccessLost?(): void;
-    downloadLabel?: string;
-  },
-) {
-  const checked = validateAttachmentProjection(options.projection);
-  if (
-    !checked.ok ||
-    !sameScope(checked.value.scope, options.scope) ||
-    checked.value.accessVersion !== options.accessVersion
-  )
-    throw Error("Invalid attachment projection");
-  let alive = true;
-  const pending = new Set<AbortController>();
-  const list = document.createElement("ul");
-  container.append(list);
-  const destroy = (notify: boolean) => {
-    if (!alive) return;
-    alive = false;
-    for (const c of pending) c.abort();
-    pending.clear();
-    list.remove();
-    if (notify) options.onAccessLost?.();
-  };
-  for (const attachment of checked.value.attachments) {
-    const li = document.createElement("li");
-    const name = document.createElement("span");
-    name.textContent = attachment.name;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = options.downloadLabel ?? "Download";
-    button.addEventListener("click", () => {
-      if (!alive) return;
-      const c = new AbortController();
-      pending.add(c);
-      button.disabled = true;
-      void (async () => {
-        try {
-          const blob = await options.transport.download(
-            checked.value.entryId,
-            attachment.attachmentId,
-            c.signal,
-          );
-          if (!alive || c.signal.aborted) return;
-          const url = URL.createObjectURL(blob);
-          try {
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = attachment.name;
-            a.click();
-          } finally {
-            setTimeout(() => URL.revokeObjectURL(url), 0);
-          }
-        } catch (e) {
-          if (alive && authError(e)) destroy(true);
-        } finally {
-          pending.delete(c);
-          if (alive) button.disabled = false;
-        }
-      })();
-    });
-    li.append(name, button);
-    list.append(li);
-  }
-  return Object.freeze({
-    destroy: () => destroy(false),
-    updateAccessVersion: (version: string) => {
-      if (version !== options.accessVersion) destroy(true);
-    },
-  });
-}
-
-/** Render validated projection text and distinguish confirmed mentions without exposing IDs. */
-export function renderAttachmentProjection(
-  container: HTMLElement,
-  input: unknown,
-): boolean {
-  const checked = validateAttachmentProjection(input);
-  container.replaceChildren();
-  if (!checked.ok) return false;
-  const projection = checked.value;
-  let offset = 0;
-  const appendText = (
-    parent: HTMLElement,
-    text: string,
-    marks: readonly { type: string; href?: string }[] = [],
-  ) => {
-    const points = [...text];
-    let i = 0;
-    while (i < points.length) {
-      const mention = projection.mentions.find(
-        (m) => m.start <= offset && offset < m.end,
-      );
-      let end = i + 1;
-      while (end < points.length) {
-        const nextOffset = offset + (end - i);
-        const next = projection.mentions.find(
-          (m) => m.start <= nextOffset && nextOffset < m.end,
-        );
-        if (next !== mention) break;
-        end++;
-      }
-      let node: Node = document.createTextNode(points.slice(i, end).join(""));
-      if (mention) {
-        const span = document.createElement("span");
-        span.className = "timeline-mention";
-        span.style.fontWeight = "600";
-        span.style.textDecoration = "underline";
-        span.append(node);
-        node = span;
-      }
-      for (const mark of marks) {
-        const element = document.createElement(
-          mark.type === "bold" ? "strong" : mark.type === "italic" ? "em" : "a",
-        );
-        if (mark.type === "link" && mark.href) {
-          (element as HTMLAnchorElement).href = mark.href;
-          (element as HTMLAnchorElement).rel = "noopener noreferrer";
-        }
-        element.append(node);
-        node = element;
-      }
-      parent.append(node);
-      offset += end - i;
-      i = end;
-    }
-  };
-  const appendInline = (parent: HTMLElement, inline: readonly RichInline[]) => {
-    for (const node of inline) {
-      if (node.type === "break") {
-        parent.append(document.createElement("br"));
-        offset++;
-      } else appendText(parent, node.text, node.marks);
-    }
-  };
-  if (projection.body.format === "plain") {
-    projection.body.text.split("\n").forEach((line, i) => {
-      if (i) {
-        container.append(document.createElement("br"));
-        offset++;
-      }
-      appendText(container, line);
-    });
-  } else {
-    projection.body.data.blocks.forEach((block, blockIndex) => {
-      if (blockIndex) offset++;
-      if (block.type === "paragraph") {
-        const p = document.createElement("p");
-        appendInline(p, block.children);
-        container.append(p);
-      } else {
-        const ul = document.createElement("ul");
-        block.items.forEach((item, index) => {
-          if (index) offset++;
-          const li = document.createElement("li");
-          appendInline(li, item.children);
-          ul.append(li);
-        });
-        container.append(ul);
-      }
-    });
-  }
-  return true;
-}
-
-/** Mount a revocable projection view for one authorized access generation. */
-export function mountAttachmentProjection(
-  container: HTMLElement,
-  options: {
-    projection: unknown;
-    scope: ReadonlyScope;
-    accessVersion: string;
-    transport: AttachmentComposerTransport;
-    onAccessLost?(): void;
-    downloadLabel?: string;
-  },
-) {
-  const wrapper = document.createElement("div");
-  const body = document.createElement("div");
-  const files = document.createElement("div");
-  if (!renderAttachmentProjection(body, options.projection))
-    throw Error("Invalid attachment projection");
-  wrapper.append(body, files);
-  let alive = true;
-  let downloads: ReturnType<typeof mountAttachmentDownloads>;
-  const revoke = (notify: boolean) => {
-    if (!alive) return;
-    alive = false;
-    downloads.destroy();
-    body.replaceChildren();
-    wrapper.remove();
-    if (notify) options.onAccessLost?.();
-  };
-  downloads = mountAttachmentDownloads(files, {
-    ...options,
-    onAccessLost: () => revoke(true),
-  });
-  container.append(wrapper);
-  return Object.freeze({
-    destroy: () => revoke(false),
-    updateAccessVersion: (version: string) => {
-      if (version !== options.accessVersion) revoke(true);
-    },
-  });
-}
+export * from "./attachment-renderer.js";

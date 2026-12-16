@@ -1,10 +1,13 @@
 import {
+  existsSync,
+  linkSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -17,6 +20,22 @@ const cli = fileURLToPath(
 const fixture = () =>
   mkdtempSync(join(tmpdir(), 'timeline-optional-optimize-'));
 
+describe('static stylesheet compression', () => {
+  it('restores repeated and overlapping text, escapes and existing markers exactly', async () => {
+    const { stylesheetExpression } = await import(
+      new URL('../scripts/optional-browser-css.mjs', import.meta.url).href
+    );
+    const css = '.nb-db-row{background:var(--nb-bg);color:var(--nb-text);content:"$&|日本語\\A "}\n'.repeat(800);
+    const expression = stylesheetExpression(css);
+    expect(expression.length).toBeLessThan(JSON.stringify(css).length);
+    const url = 'data:text/javascript;base64,' + Buffer.from('export default ' + expression).toString('base64');
+    expect((await import(/* @vite-ignore */ url)).default).toBe(css);
+    const saturated = css + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ_~|&$?<>';
+    expect(stylesheetExpression(saturated)).toBe(JSON.stringify(saturated));
+    expect(stylesheetExpression('a{}')).toBe('"a{}"');
+  });
+});
+
 describe('optional browser ESM optimizer', () => {
   it('preserves exported behavior and property names in an ASCII ESM artifact', async () => {
     const dir = fixture();
@@ -28,12 +47,49 @@ describe('optional browser ESM optimizer', () => {
         `export function inspect(value) { const data = { stableProperty: value + 1, label: '日本語' }; return data; }`,
       );
       execFileSync(process.execPath, [cli, input, output]);
+      expect(existsSync(output + '.gz')).toBe(false);
+      expect(existsSync(output + '.br')).toBe(false);
       const source = readFileSync(output, 'utf8');
       expect(source).not.toMatch(/[^\x00-\x7f]/u);
       const result = (await import(pathToFileURL(output).href)) as {
         inspect(value: number): { stableProperty: number; label: string };
       };
       expect(result.inspect(2)).toEqual({ stableProperty: 3, label: '日本語' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('precompresses the same optimized module with both content encodings', () => {
+    const dir = fixture();
+    try {
+      const input = join(dir, 'source.mjs');
+      const output = join(dir, 'output.mjs');
+      writeFileSync(input, "export const label = '日本語😀';");
+      execFileSync(process.execPath, [cli, '--', '--precompress', input, output]);
+      const expected = readFileSync(output);
+      expect(brotliDecompressSync(readFileSync(output + '.br'))).toEqual(expected);
+      const gzip = readFileSync(output + '.gz');
+      expect(gunzipSync(gzip)).toEqual(expected);
+      expect(gzip).toEqual(gzipSync(expected, { level: 9 }));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('rejects aliased sidecars before modifying any of the three outputs', () => {
+    const dir = fixture();
+    try {
+      const input = join(dir, 'source.mjs');
+      const output = join(dir, 'output.mjs');
+      writeFileSync(input, 'export const value = 1;');
+      writeFileSync(output, 'original');
+      for (const target of [input, output]) {
+        linkSync(target, output + '.br');
+        expect(spawnSync(process.execPath, [cli, '--precompress', input, output]).status).toBe(1);
+        expect(readFileSync(input, 'utf8')).toBe('export const value = 1;');
+        expect(readFileSync(output, 'utf8')).toBe('original');
+        expect(existsSync(output + '.gz')).toBe(false);
+        rmSync(output + '.br');
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -68,6 +124,35 @@ describe('optional browser ESM optimizer', () => {
       expect(readFileSync(output, 'utf8')).toBe('existing output');
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('static property sharing', () => {
+  const optimizer = () => import(new URL('../scripts/optimize-optional-browser.mjs', import.meta.url).href);
+
+  it('keeps receivers, property spelling, optional chains and shadowed locals intact', async () => {
+    const { sharePropertyKeys } = await optimizer();
+    const source = [
+      'export function run(aa,x){',
+      'const ab={veryLongPropertyName:aa,methodWithLongName(){return this.veryLongPropertyName}};',
+      'ab.veryLongPropertyName++;'.repeat(20),
+      'return [Object.keys(ab),x?.veryLongPropertyName,ab["veryLongPropertyName"],',
+      'ab.methodWithLongName()+'.repeat(20), '0]}',
+    ].join('');
+    const code = sharePropertyKeys(source);
+    expect(code.length).toBeLessThan(source.length);
+    const url = 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
+    const { run } = await import(/* @vite-ignore */ url);
+    expect(run(1, null)).toEqual([['veryLongPropertyName', 'methodWithLongName'], undefined, 21, 420]);
+    expect(run(2, { veryLongPropertyName: 99 })[1]).toBe(99);
+  });
+
+  it('skips modules with static dependencies or observable lexical bindings', async () => {
+    const { sharePropertyKeys } = await optimizer();
+    const accesses = 'a.repeatedProperty();'.repeat(30);
+    for (const prefix of ['import "./other.js";', 'export * from "./other.js";', 'eval("aa");']) {
+      expect(sharePropertyKeys(prefix + accesses)).toBe(prefix + accesses);
     }
   });
 });

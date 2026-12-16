@@ -21,9 +21,11 @@ import type {
   SubmissionPhase,
   TimelineContext,
   TimelineController,
+  TimelineNavigation,
   TimelineLoadPhase,
   TimelineProvider,
   TimelineSubmissionScheduler,
+  CreateEntryUrl,
 } from '@timelinekit/core/controller';
 
 export const TIMELINE_ELEMENT_TAG = 'timeline-kit' as const;
@@ -55,6 +57,9 @@ export const TIMELINE_CSS_VARIABLES = Object.freeze([
   '--timeline-surface',
   '--timeline-on-accent',
   '--timeline-control-border',
+  '--timeline-content-font-size',
+  '--timeline-meta-font-size',
+  '--timeline-composer-min-height',
 ] as const);
 export type TimelineCssVariable = (typeof TIMELINE_CSS_VARIABLES)[number];
 
@@ -72,6 +77,9 @@ export const TIMELINE_PARTS = Object.freeze([
   'pagination',
   'entry-actions',
   'entry-action',
+  'content',
+  'meta',
+  'composer-text',
 ] as const);
 export type TimelinePart = (typeof TIMELINE_PARTS)[number];
 
@@ -97,7 +105,20 @@ export type TimelineOpenEntryHandler = (input: {
   readonly entryId: string;
 }) => void;
 
-export type TimelineUiOptions = {
+export type TimelineDraftState = { readonly hasDraft: boolean; readonly frozen: boolean };
+
+export type TimelineEmbedOptions = {
+  density?: 'standard' | 'compact';
+  controls?: { filter?: boolean; refresh?: boolean; details?: boolean };
+  /** Trusted hosts only. Release listeners and pending work on abort. */
+  onComposerMount?: (input: {
+    textarea: HTMLTextAreaElement;
+    container: HTMLElement;
+    signal: AbortSignal;
+  }) => void;
+};
+
+export type TimelineUiOptions = TimelineEmbedOptions & {
   dictionary?: TimelineDictionary;
   /** BCP 47 locale used for date formatting. Default: `en`. */
   locale?: string;
@@ -107,6 +128,7 @@ export type TimelineUiOptions = {
   theme?: TimelineTheme;
   /** When true, no submit control is enabled even if the provider supports it. */
   readonly?: boolean;
+  createEntryUrl?: CreateEntryUrl;
   onOpenEntry?: TimelineOpenEntryHandler;
   /**
    * Host actions (for example Edit / Delete) shown under authorized visible
@@ -315,7 +337,7 @@ export type TimelineSubmissionHandle = Readonly<
  * assigned in the same synchronous block (for example `pageSize` or
  * `renderers`) are part of that first fetch.
  */
-export type TimelineKitElement = HTMLElement & {
+export type TimelineKitElement = HTMLElement & TimelineNavigation & {
   provider: TimelineProvider | undefined;
   context: TimelineContext | undefined;
   createSubmissionId: (() => string) | undefined;
@@ -325,6 +347,10 @@ export type TimelineKitElement = HTMLElement & {
   maxRetainedBytes: number | undefined;
   renderers: EntryRendererRegistry | undefined;
   dictionary: TimelineDictionary | undefined;
+  density: TimelineEmbedOptions['density'];
+  controls: TimelineEmbedOptions['controls'];
+  onComposerMount: TimelineEmbedOptions['onComposerMount'];
+  createEntryUrl: CreateEntryUrl | undefined;
   onOpenEntry: TimelineOpenEntryHandler | undefined;
   entryActions: TimelineEntryActionsResolver | undefined;
   onSubmissionDetached:
@@ -344,6 +370,9 @@ export type TimelineKitElement = HTMLElement & {
   readonly submissionController: TimelineSubmissionHandle | null;
   configure(config: TimelineElementConfig): void;
   setContext(context: TimelineContext): void;
+  /** Currently mounted, visible-content row only. No fetch or exposure of restricted entries. */
+  findVisibleEntry(entryId: string): HTMLElement | null;
+  getDraftState(): TimelineDraftState;
   refresh(): void;
   destroy(): void;
 };
@@ -355,9 +384,11 @@ export type TimelineKitElement = HTMLElement & {
  * never registers `timeline-kit`; hosts that want the custom element import
  * `@timelinekit/element/define` explicitly.
  */
-export type TimelineInstance = {
+export type TimelineInstance = TimelineNavigation & {
   readonly controller: TimelineController;
   readonly element: HTMLElement;
+  getDraftState(): TimelineDraftState;
+  findVisibleEntry(entryId: string): HTMLElement | null;
   destroy(): void;
 };
 
@@ -374,3 +405,5 @@ declare global {
     'timeline-kit': TimelineKitElement;
   }
 }
+
+export type { EntryTarget, RevealOptions, RevealResult, TimelineNavigation } from '@timelinekit/core/controller';

@@ -145,6 +145,7 @@ export type ReferenceHostOptions = {
 };
 
 export type HostListInput = {
+  entryId?: string;
   scope: Scope;
   filter?: TimelineFilter;
   cursor?: string;
@@ -298,7 +299,7 @@ export interface ReferenceTimelineHost {
   issueReadMarker(session:HostSession|string,input:unknown): Conversation.ReadMarkerResponse;
   markRead(session:HostSession|string,input:unknown): Conversation.MarkReadResult;
   lookupRead(session:HostSession|string,input:unknown): Conversation.MarkReadResult;
-  conversationSnapshot(session:HostSession|string,input:{scope:Scope;surface:Conversation.ConversationSurface;limit:number;anchorId?:string}): Conversation.ConversationSnapshot;
+  conversationSnapshot(session:HostSession|string,input:{scope:Scope;surface:Conversation.ConversationSurface;limit:number;anchorId?:string;replyId?:string}): Conversation.ConversationSnapshot;
   conversationPage(session:HostSession|string,input:{scope:Scope;surface:Conversation.ConversationSurface;limit:number;cursor:string}): Conversation.ConversationPage;
   publishConversation(session:HostSession|string,scope:Scope,surface:Conversation.ConversationSurface,checkpoint:string,publish:(frame:Conversation.ConversationFrame)=>void):Conversation.ConversationFrame|null;
   attachmentProjection(session:HostSession|string,scope:Scope,entryId:string): Attachments.AttachmentProjection;

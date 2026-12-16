@@ -4,17 +4,13 @@ import { HostError } from './errors.ts';
 const MAX_BYTES = 1024 * 1024;
 const MAX_SSE_OVERHEAD = 65536;
 const invalid = () => new HostError('CONTRACT_INVALID');
-function token(value: string): boolean {
-  return (
-    value.length > 0 &&
-    !/[\u0000-\u001f\u007f]/u.test(value) &&
-    [...value].every((character) => {
-      const cp = character.codePointAt(0)!;
-      return cp < 0xd800 || cp > 0xdfff;
-    }) &&
-    new TextEncoder().encode(value).length <= 8192
-  );
-}
+// @ts-ignore Node type stripping requires an explicit .ts path.
+import { checkpoint as token, error, sameScope } from './browser-http.ts';
+import type { ReadonlyScope, ValidationResult } from '@timelinekit/core';
+import type { SyncFrame } from '../../../packages/core/src/v2/sync/index.js';
+import type { ConversationFrame, ConversationSurface } from '../../../packages/core/src/v2/conversation/index.js';
+import type { SyncFrameDecision } from './sync-http-client.js';
+
 export async function consumeSse(
   body: ReadableStream<Uint8Array>,
   options: {
@@ -150,5 +146,79 @@ export async function consumeSse(
     options.onReader(reader, false);
     if (!completed) await reader.cancel().catch(() => {});
     reader.releaseLock();
+  }
+}
+
+/** Advance only after the mounted reducer accepts the exact checkpoint. */
+export async function consumeFrames<T extends SyncFrame | ConversationFrame>(
+  response: Response,
+  applied: string,
+  options: {
+    signal?: AbortSignal;
+    onOpen?: () => void;
+    onFrame: (frame: T) => SyncFrameDecision | Promise<SyncFrameDecision>;
+  },
+  view: {
+    scope: ReadonlyScope;
+    viewId: string;
+    accessVersion: string;
+    readers: Set<ReadableStreamDefaultReader<Uint8Array>>;
+    current(): boolean;
+    revoke(): void;
+    validate(input: unknown): ValidationResult<T>;
+    accepts?(surface: ConversationSurface): boolean;
+  },
+) {
+  if (!/^text\/event-stream(?:\s*;|\s*$)/i.test(response.headers.get('content-type') ?? '') || !response.body)
+    throw invalid();
+  if (!view.current()) {
+    await response.body.cancel();
+    return;
+  }
+  try {
+    await consumeSse(response.body, {
+      signal: options.signal,
+      current: view.current,
+      onOpen: options.onOpen,
+      onReader(reader, add) {
+        if (add) view.readers.add(reader);
+        else view.readers.delete(reader);
+      },
+      async onEvent(event) {
+        let payload: unknown;
+        try {
+          payload = JSON.parse(event.data);
+        } catch {
+          throw invalid();
+        }
+        const parsed = view.validate(payload);
+        if (!parsed.ok) throw invalid();
+        const frame = parsed.value;
+        if (frame.kind === 'reset' || frame.kind === 'conversation_reset') {
+          if (event.name !== 'reset' || event.id !== null) throw invalid();
+          view.revoke();
+          await options.onFrame(frame);
+          return false;
+        }
+        if (event.name !== 'delta' || event.id !== frame.next ||
+            !sameScope(frame.scope, view.scope) || frame.viewId !== view.viewId ||
+            (frame.kind === 'conversation_delta' && !view.accepts?.(frame.surface))) throw invalid();
+        if (frame.accessVersion !== view.accessVersion) throw error('VIEW_CHANGED');
+        const decision = await options.onFrame(frame);
+        if (!view.current()) return false;
+        if (decision.status === 'stop') {
+          view.revoke();
+          return false;
+        }
+        if (decision.status === 'applied' && decision.checkpoint === frame.next)
+          applied = decision.checkpoint;
+        else if (decision.status !== 'duplicate' || decision.checkpoint !== applied) throw invalid();
+        return true;
+      },
+    });
+  } catch (cause) {
+    if (view.current() && cause instanceof HostError &&
+        (cause.code === 'CONTRACT_INVALID' || cause.code === 'VIEW_CHANGED')) view.revoke();
+    throw cause;
   }
 }

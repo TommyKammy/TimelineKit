@@ -21,8 +21,10 @@
 
 import type {
   TimelineContext,
+  EntryTarget, RevealOptions, RevealResult,
   TimelineController,
   TimelineSubmissionScheduler,
+  CreateEntryUrl,
 } from '@timelinekit/core/controller';
 import type {
   EntryRendererRegistry,
@@ -55,6 +57,10 @@ const ADOPTED_PROPERTIES = [
   'locale',
   'timeZone',
   'readonly',
+  'density',
+  'controls',
+  'onComposerMount',
+  'createEntryUrl',
   'onOpenEntry',
   'entryActions',
 ] as const;
@@ -232,6 +238,49 @@ export function createTimelineElementClass(): CustomElementConstructor {
         delete this.#config.dictionary;
       } else {
         this.#config.dictionary = value;
+      }
+      this.#applyDisplay();
+    }
+
+    get density(): TimelineRuntimeConfig['density'] {
+      return this.#config.density ?? 'standard';
+    }
+
+    set density(value: TimelineRuntimeConfig['density']) {
+      if (value === undefined) delete this.#config.density;
+      else this.#config.density = value;
+      this.#applyDisplay();
+    }
+
+    get controls(): TimelineRuntimeConfig['controls'] {
+      return this.#config.controls;
+    }
+
+    set controls(value: TimelineRuntimeConfig['controls']) {
+      if (value === undefined) delete this.#config.controls;
+      else this.#config.controls = value;
+      this.#applyDisplay();
+    }
+
+    get onComposerMount(): TimelineRuntimeConfig['onComposerMount'] {
+      return this.#config.onComposerMount;
+    }
+
+    set onComposerMount(value: TimelineRuntimeConfig['onComposerMount']) {
+      if (value === undefined) delete this.#config.onComposerMount;
+      else this.#config.onComposerMount = value;
+      this.#applyDisplay();
+    }
+
+    get createEntryUrl(): CreateEntryUrl | undefined {
+      return this.#config.createEntryUrl;
+    }
+
+    set createEntryUrl(value: CreateEntryUrl | undefined) {
+      if (value === undefined) {
+        delete this.#config.createEntryUrl;
+      } else {
+        this.#config.createEntryUrl = value;
       }
       this.#applyDisplay();
     }
@@ -419,6 +468,22 @@ export function createTimelineElementClass(): CustomElementConstructor {
         this.#runtime.setConfig(this.#effectiveConfig());
       }
       this.#scheduleStart();
+    }
+
+    getDraftState() {
+      return this.#runtime?.getDraftState() ?? { hasDraft: false, frozen: false };
+    }
+
+    async revealEntry(target: EntryTarget, options?: RevealOptions): Promise<RevealResult> {
+      return this.#runtime?.navigation.revealEntry(target, options) ?? { status: 'cancelled' };
+    }
+
+    async restorePosition(options?: { signal?: AbortSignal }): Promise<RevealResult> {
+      return this.#runtime?.navigation.restorePosition(options) ?? { status: 'cancelled' };
+    }
+
+    findVisibleEntry(entryId: string): HTMLElement | null {
+      return this.#runtime?.findVisibleEntry(entryId) ?? null;
     }
 
     refresh(): void {

@@ -22,7 +22,7 @@ import {
   type UploadState,
 } from '../../../packages/core/src/v2/attachments/index.js';
 // @ts-ignore Node type stripping requires explicit .ts.
-import { HostError, type HostErrorCode } from './errors.ts';
+import { writeRequest, submissionFields, scopedRoutes, bytes, safeSegment, error, sameScope, writeStatusError as statusError } from './browser-http.ts';
 
 type Options = {
   scope: ReadonlyScope;
@@ -33,94 +33,11 @@ type Options = {
   xhrFactory?: () => XMLHttpRequest;
 };
 type SubmitInput = Omit<AttachmentSubmission, 'schemaVersion' | 'scope'>;
-const sameScope = (a: ReadonlyScope, b: ReadonlyScope) =>
-  a.tenantId === b.tenantId &&
-  a.subject.type === b.subject.type &&
-  a.subject.id === b.subject.id;
-const error = (code: HostErrorCode) => new HostError(code);
-function statusError(status: number): HostError {
-  return error(
-    status === 401
-      ? 'SESSION_EXPIRED'
-      : status === 403
-        ? 'ACCESS_DENIED'
-        : status === 409
-          ? 'IDEMPOTENCY_CONFLICT'
-          : status === 410
-            ? 'CURSOR_EXPIRED'
-            : status === 429
-              ? 'RATE_LIMITED'
-              : status === 400 || status === 422
-                ? 'CONTRACT_INVALID'
-                : 'UNAVAILABLE',
-  );
-}
 function abortError(): Error {
   const e = new Error('The request was aborted.');
   e.name = 'AbortError';
   return e;
 }
-function safeSegment(id: string): string {
-  if (
-    typeof id !== 'string' ||
-    id.length === 0 ||
-    [...id].length > 256 ||
-    id === '.' ||
-    id === '..' ||
-    /[\u0000-\u001f\u007f]/u.test(id)
-  )
-    throw error('CONTRACT_INVALID');
-  try {
-    return encodeURIComponent(id);
-  } catch {
-    throw error('CONTRACT_INVALID');
-  }
-}
-async function bytes(response: Response, max: number): Promise<Uint8Array> {
-  const length = response.headers.get('content-length');
-  if (length !== null && (!/^\d+$/u.test(length) || Number(length) > max))
-    throw error('CONTRACT_INVALID');
-  if (!response.body) return new Uint8Array();
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const next = await reader.read();
-      if (next.done) break;
-      size += next.value.byteLength;
-      if (size > max) {
-        await reader.cancel();
-        throw error('CONTRACT_INVALID');
-      }
-      chunks.push(next.value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const result = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    result.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return result;
-}
-async function json(response: Response): Promise<unknown> {
-  const body = await bytes(response, 1024 * 1024);
-  if (
-    !/^application\/json(?:\s*;|\s*$)/i.test(
-      response.headers.get('content-type') ?? '',
-    )
-  )
-    throw error('CONTRACT_INVALID');
-  try {
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
-  } catch {
-    throw error('CONTRACT_INVALID');
-  }
-}
-
 /**
  * A pending reserve/commit snapshot stays in memory until terminal status or
  * clear(). lookup() is read-only. To continue pending work, call submit again
@@ -128,67 +45,15 @@ async function json(response: Response): Promise<unknown> {
  */
 export function createAttachmentHttpClient(options: Options) {
   const fetcher = options.fetchImpl ?? fetch;
-  const origin =
-    typeof location === 'undefined' ? options.baseUrl : location.origin;
-  if (!origin || !options.csrfToken || !options.accessVersion)
-    throw error('CONTRACT_INVALID');
-  const base = new URL(options.baseUrl ?? origin, origin);
-  if (
-    base.origin !== new URL(origin).origin ||
-    base.pathname !== '/' ||
-    base.search ||
-    base.hash ||
-    base.username ||
-    base.password
-  )
-    throw error('CONTRACT_INVALID');
-  const scope = Object.freeze({
-    tenantId: options.scope.tenantId,
-    subject: Object.freeze({ ...options.scope.subject }),
-  });
+  if (!options.csrfToken || !options.accessVersion) throw error('CONTRACT_INVALID');
+  const { base, scope, url: path, query } = scopedRoutes(options);
   const accessVersion = options.accessVersion;
   let pending: { id: string; wire: string } | null = null;
   let submitting = false;
   const clear = () => {
     pending = null;
   };
-  function path(route: string, query?: Record<string, string>): string {
-    const url = new URL(route, base);
-    if (url.origin !== base.origin) throw error('CONTRACT_INVALID');
-    if (query)
-      for (const [key, value] of Object.entries(query))
-        url.searchParams.set(key, value);
-    return url.href;
-  }
-  const query = () => ({
-    tenantId: scope.tenantId,
-    subjectType: scope.subject.type,
-    subjectId: scope.subject.id,
-  });
-  async function request(
-    url: string,
-    method: string,
-    body?: string,
-    signal?: AbortSignal,
-  ): Promise<unknown> {
-    const headers: Record<string, string> = {};
-    if (method !== 'GET') headers['x-timeline-csrf'] = options.csrfToken;
-    if (body !== undefined) headers['content-type'] = 'application/json';
-    const init: RequestInit = {
-      method,
-      headers,
-      credentials: 'same-origin',
-      redirect: 'error',
-      signal: signal ?? null,
-    };
-    if (body !== undefined) init.body = body;
-    const response = await fetcher(url, init);
-    if (!response.ok) {
-      if (response.status === 401 || response.status === 403) clear();
-      throw statusError(response.status);
-    }
-    return json(response);
-  }
+  const request = writeRequest(fetcher, options, clear);
   function checkedState(
     raw: unknown,
     audience: Audience,
@@ -424,32 +289,9 @@ export function createAttachmentHttpClient(options: Options) {
     input: SubmitInput,
     signal?: AbortSignal,
   ): Promise<ReadonlySubmissionStatus> {
-    let parts: Record<string, unknown>;
-    try {
-      const descriptors = Object.getOwnPropertyDescriptors(input);
-      const keys = [
-        'submissionId',
-        'audience',
-        'body',
-        'attachments',
-        'mentions',
-      ];
-      if (
-        Reflect.ownKeys(descriptors).length !== keys.length ||
-        keys.some(
-          (key) =>
-            !descriptors[key] ||
-            !('value' in descriptors[key]!) ||
-            !descriptors[key]!.enumerable,
-        )
-      )
-        throw error('CONTRACT_INVALID');
-      parts = Object.fromEntries(
-        keys.map((key) => [key, descriptors[key]!.value]),
-      );
-    } catch {
-      throw error('CONTRACT_INVALID');
-    }
+    const parts = submissionFields(input, () => [
+      'submissionId', 'audience', 'body', 'attachments', 'mentions',
+    ]);
     const valid = validateAttachmentSubmission({
       schemaVersion: 2,
       scope,

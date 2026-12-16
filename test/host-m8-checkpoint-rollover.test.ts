@@ -210,3 +210,40 @@ describe('M8 conversation checkpoint rollover', () => {
     }
   }, 15000);
 });
+
+it('rolls over 1,000 independent conversation views without evicting another viewer or the active page', () => {
+  const dir = makeTempDir(), path = databasePath(dir);
+  const now = Date.now();
+  const host = createHost({ databasePath: path, now: () => now, conversationValidators: conversation, v2Validators: v2 });
+  const db = new DatabaseSync(path);
+  try {
+    const alice = openSession(host), bob = openSession(host, viewerB);
+    const input = { scope: scopeA, surface: { kind: 'main' as const }, limit: 1 };
+    for (const id of ['one', 'two', 'three']) {
+      expect(host.submitComment(alice, {
+        scope: scopeA, submissionId: id, audience: 'participants', body: { format: 'plain', text: id },
+      }).status).toBe('committed');
+    }
+    const snapshot = (user: typeof alice) => host.conversationSnapshot(user, input).sync.page.nextCursor!;
+    const other = snapshot(bob), first = snapshot(alice);
+    // Populate abandoned views with exactly the same expiry as the active one.
+    db.prepare(`WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<999)
+      INSERT INTO timeline_conversation_cursor
+      SELECT 'token-'||i,tenant_id,viewer_key,scope_key,surface_kind,root_id,audience,
+        access_version,'view-'||i,upper_position,before_position,expires_at_ms
+      FROM timeline_conversation_cursor CROSS JOIN seq WHERE token=?`).run(first);
+    const newest = snapshot(alice);
+    const page = (cursor: string) => host.conversationPage(alice, { ...input, cursor });
+    expect(() => page(first)).toThrow(expect.objectContaining({ code: 'CURSOR_EXPIRED' }));
+    const result = page(newest);
+    expect(result.page.page.nextCursor).toBeTruthy();
+    expect(page(newest)).toEqual(result);
+    expect(host.conversationPage(bob, { ...input, cursor: other }).page.page.entries).toHaveLength(1);
+    expect(db.prepare('SELECT max(n) AS n FROM (SELECT COUNT(*) n FROM timeline_conversation_cursor GROUP BY viewer_key)').get())
+      .toMatchObject({ n: 1000 });
+  } finally {
+    db.close();
+    host.close();
+    removeTempDir(dir);
+  }
+});

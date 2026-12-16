@@ -1,12 +1,13 @@
+import { createElement } from "./dom.js";
 import type { ReadonlyScope } from "@timelinekit/core";
 import type { SyncEntry } from "@timelinekit/core/v2/sync";
 import type { EditProjection } from "@timelinekit/core/v2/edits";
-import { renderRichBody } from "./index.js";
+import { renderRichBody } from "./rich-renderer.js";
 import {
   mountAttachmentProjection,
   renderAttachmentProjection,
-  type AttachmentComposerTransport,
-} from "./m3.js";
+} from "./attachment-renderer.js";
+import type { AttachmentComposerTransport } from "./m3.js";
 /** Display settings shared by the views that render projected entries. */
 export type EntryView = {
   format?: Intl.DateTimeFormat;
@@ -24,22 +25,18 @@ export function renderTimelineEntry(
   let disposable: { destroy(): void } | null = null;
   const e = item.entry,
     visible = e.contentState === "visible",
-    head = document.createElement("div"),
-    actor = document.createElement("span"),
-    time = document.createElement("time");
+    head = createElement("div", "tkc-h"),
+    actor = createElement("span", e.family === "comment" ? "tkc-who" : "tkc-act"),
+    time = createElement("time", "tkc-t");
   element.dataset.contentState = e.contentState;
-  head.className = "tkc-h";
-  actor.className = e.family === "comment" ? "tkc-who" : "tkc-act";
   actor.textContent = e.actor.label;
-  time.className = "tkc-t";
   time.dateTime = e.recordedAt;
   time.textContent = view?.format
     ? view.format.format(new Date(e.recordedAt))
     : e.recordedAt;
   head.append(actor, time);
   if (visible) {
-    const audience = document.createElement("span");
-    audience.className = "tkc-aud";
+    const audience = createElement("span", "tkc-aud");
     audience.dataset.a = e.audience;
     audience.textContent =
       e.audience === "internal"
@@ -49,15 +46,13 @@ export function renderTimelineEntry(
   }
   // A visible comment's summary repeats the row type; activity and restricted rows keep it.
   if (!visible || e.family !== "comment") {
-    const summary = document.createElement("p");
-    summary.className = "tkc-sum";
+    const summary = createElement("p", "tkc-sum");
     summary.textContent = e.summary;
     element.append(summary);
   }
   element.append(head);
   if (!visible) return null;
-  const body = document.createElement("div");
-  body.className = "tkc-b";
+  const body = createElement("div", "tkc-b");
   element.append(body);
   if (
     companion?.contentState === "visible" &&
@@ -81,12 +76,12 @@ export function renderTimelineEntry(
         onAccessLost,
       });
     else {
-      const content = document.createElement("div");
+      const content = createElement("div");
       body.append(content);
       renderAttachmentProjection(content, projection);
-      const files = document.createElement("ul");
+      const files = createElement("ul");
       for (const file of companion.attachments) {
-        const li = document.createElement("li");
+        const li = createElement("li");
         li.textContent = file.name;
         files.append(li);
       }
@@ -103,7 +98,7 @@ export function renderTimelineEntry(
     }
   } else
     for (const change of e.content.changes) {
-      const p = document.createElement("p");
+      const p = createElement("p");
       const value = (v: typeof change.before) =>
         v.state === "value"
           ? v.value === null

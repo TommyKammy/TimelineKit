@@ -8,3 +8,4 @@
 
 export * from './types.js';
 export { createTimelineController } from './controller.js';
+export { createEntryNavigation, resolveEntryUrl, type CreateEntryUrl } from './entry-navigation.js';

@@ -1,6 +1,6 @@
 {
   "name": "@timelinekit/element",
-  "version": "0.0.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "TimelineKit Web Component, functional API, standard renderers, ja/en locales and themes",
@@ -33,7 +33,7 @@
     "@timelinekit/core": "workspace:*"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node ../../scripts/build-element-css.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "clean": "rm -rf dist"
   }

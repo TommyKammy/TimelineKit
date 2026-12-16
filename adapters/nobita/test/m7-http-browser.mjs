@@ -575,35 +575,38 @@ try {
   );
   await pages[0].getByRole("button", { name: "Reply", exact: true }).click();
   await pages[0].getByRole("button", { name: "Retry", exact: true }).click();
+  const commit = pages[0].waitForResponse(
+    response => new URL(response.url()).pathname === "/api/v2/timeline/replies" &&
+      response.request().method() === "POST",
+  );
   await pages[0]
     .getByRole("button", { name: "Continue submission", exact: true })
     .click();
-  await pages[1]
+  // Other roots and a previous reply already have unread buffered changes.
+  // Wait for this exact committed reply to be applied by the receiving tab.
+  const replyId = (await (await commit).json()).status.receipt.entryId;
+  await pages[1].waitForFunction(
+    id => visibilityTrace.applied.some(({ key, frame }) =>
+      key === "thread" && frame.changes.some(
+        c => c.type === "upsert" && c.entry.entry.id === id,
+      )),
+    replyId,
+  );
+  await pages[1].locator(`[data-entry-id="${entryId}"] details`)
     .getByRole("button", { name: /Show new content/ })
-    .last()
-    .waitFor();
-  await pages[1]
-    .getByRole("button", { name: /Show new content/ })
-    .last()
     .click();
   const replyText =
     engine === "webkit"
       ? "browser @Reader reply @Reader!"
       : "browser @Reader reply!";
-  await pages[1].getByText(replyText, { exact: true }).waitFor();
-  await pages[1].getByText("note.txt", { exact: true }).waitFor();
+  const replyRow = pages[1].locator(`[data-entry-id="${replyId}"]`);
+  await replyRow.getByText(replyText, { exact: true }).waitFor();
+  await replyRow.getByText("note.txt", { exact: true }).waitFor();
   if (reservations.length !== 2 || reservations[0] !== reservations[1])
     throw Error("reply retry changed frozen request");
-  await pages[1]
-    .locator(".timeline-mention")
-    .first()
-    .getByText("@Reader", { exact: true })
-    .waitFor();
-  const replyId = await pages[1]
-    .locator(".timeline-mention")
-    .first()
-    .evaluate((el) => el.closest("[data-entry-id]").dataset.entryId);
-  const replyRow = pages[1].locator(`[data-entry-id="${replyId}"]`);
+  const mentions = await replyRow.locator(".timeline-mention").allTextContents();
+  if (mentions.length !== (engine === "webkit" ? 2 : 1) || mentions.some(text => text !== "@Reader"))
+    throw Error("reply lost a mention");
   await replyRow.getByRole("button", { name: "Heart 0" }).click();
   await replyRow
     .getByRole("button", { name: "Heart 1", pressed: true })
@@ -616,10 +619,23 @@ try {
   await replyRow.getByRole("button", { name: "Mark through here" }).click();
   if ((await (await readResponse).json()).status !== "committed")
     throw Error("read not committed");
+  const editor = pages[1].locator("[contenteditable=true]").last();
+  await editor.click();
+  await pages[1].keyboard.insertText("draft across search");
+  const originalEditor = await editor.elementHandle();
   await pages[1].getByRole("searchbox").fill("rareanchorword");
   await pages[1].getByRole("button", { name: "Search", exact: true }).click();
   await pages[1].getByRole("button", { name: /rareanchorword/ }).click();
   await pages[1].locator(`[data-entry-id="${anchorId}"]`).waitFor();
+  if (!(await originalEditor.evaluate(el => el.isConnected)) ||
+      !(await editor.textContent()).includes("draft across search"))
+    throw Error("anchored search replaced the reply draft");
+  const starts = await pages[1].evaluate(() => visibilityTrace.starts.length);
+  await pages[1].getByRole("button", { name: /rareanchorword/ }).click();
+  if (!(await pages[1].evaluate(({ id, starts }) =>
+    document.activeElement?.dataset.entryId === id && visibilityTrace.starts.length === starts,
+    { id: anchorId, starts })))
+    throw Error("loaded search target should focus without restarting the thread");
   if (
     !(
       await pages[1].locator(`[data-entry-id="${anchorId}"]`).innerText()

@@ -1,8 +1,10 @@
 # 配布ガイド（T4 / P01–P03）
 
-TimelineKit v0.1 候補の配布物を、**公開前のローカル tarball** として検証するためのガイドです。npm namespace の確保・publish・registry への問い合わせは行っていません。両パッケージは `private: true` / `license: MIT` / version `0.0.0` のままで、npm へは公開していません。source の公開先はユーザー承認済みの [GitHub public repository](https://github.com/TommyKammy/TimelineKit) です。現状は [github-publication.md](github-publication.md) を参照してください。
+TimelineKit v0.3.0 の標準配布物を、[GitHub Release](https://github.com/TommyKammy/TimelineKit/releases/tag/v0.3.0) の tarball またはローカルで作成した tarball として検証するためのガイドです。npm namespace の確保・publish・registry への問い合わせは行っていません。両パッケージは `private: true` / `license: MIT` / version `0.3.0` のままで、npm へは公開していません。source の公開先はユーザー承認済みの [GitHub public repository](https://github.com/TommyKammy/TimelineKit) です。現状は [github-publication.md](github-publication.md) を参照してください。
 
 公開契約の一覧は [contracts.md](contracts.md)、受入の追跡は [acceptance-tracking.md](acceptance-tracking.md)、サイズ実測は [bundle measurements](measurements/bundle.md) を参照してください。
+
+[RC の再ビルドと SHA-256 照合、Prood の切戻し試験](measurements/v0.3-m5-5.md)には任意の Nobita アダプターも含む3つの配布物の作成手順を掲載しています。
 
 ## 1. 配布物
 
@@ -10,36 +12,28 @@ TimelineKit v0.1 候補の配布物を、**公開前のローカル tarball** �
 |---|---|---|
 | `@timelinekit/core` | `.` | DTO 型、`LIMITS`、enum 定数、validator、表示変換 |
 | `@timelinekit/core` | `./controller` | Provider 契約、headless Controller、投稿状態機械 |
-| `@timelinekit/core` | `./schema/*.json` | Entry / Page / SubmissionStatus の JSON Schema 2020-12 |
+| `@timelinekit/core` | `./schema/*.json` | Entry / Page / SubmissionStatus および v2 の JSON Schema 2020-12 |
+| `@timelinekit/core` | `./v2`、`./v2/{rich,attachments,edits,sync,search,conversation}` | 会話、検索、同期などの契約と検証 |
+| `@timelinekit/nobita-adapter` | `.`、`./attachments`、`./edits`、`./sync`、`./search`、`./conversation`、`./viewer` | 任意のリッチ編集と閲覧、遅延読込 |
 | `@timelinekit/element` | `.` | `createTimeline`、`<timeline-kit>` の型、標準表示、plain composer |
 | `@timelinekit/element` | `./define` | `<timeline-kit>` の明示登録（副作用はこの entry だけ） |
 | `@timelinekit/element` | `./locales/ja` | 日本語辞書 `ja`（静的データ） |
 
 `package.json` の `exports` に列挙した entry だけが公開契約です。`dist` 内部の深い import、`src`、`fixtures`、`test` は利用できません。ESM のみで、型宣言（`.d.ts`）を併置します。CJS / UMD は提供しません。
 
-### tarball に含まれるもの（MIT適用前の記録）
+### v0.3.0 の配布物
 
-`pnpm pack` の結果は次のとおりです（MIT適用前の最新ゲート。Node 26.13.0 / 24.22.2 の両consumer実行で同一 tarball を確認）。
+| パッケージ | tarball | サイズ |
+|---|---|---:|
+| `@timelinekit/core` | `timelinekit-core-0.3.0.tgz` | 136,028 B |
+| `@timelinekit/element` | `timelinekit-element-0.3.0.tgz` | 85,888 B |
+| `@timelinekit/nobita-adapter`（任意） | `timelinekit-nobita-adapter-0.3.0.tgz` | 93,768 B |
 
-| パッケージ | tarball | 主な内容 | `src` / test / fixture / secret |
-|---|---|---|---|
-| `@timelinekit/core` | `timelinekit-core-0.0.0.tgz`（69,485 B） | `dist/**`、`schema/**`、`package.json` | 含まれない |
-| `@timelinekit/element` | `timelinekit-element-0.0.0.tgz`（77,639 B） | `dist/**`、`package.json` | 含まれない |
-
-MIT適用後は `packages/core/LICENSE` / `packages/element/LICENSE`（root LICENSEとbyte一致）を各tarballに必須同梱します。両Nodeでの再pack実測は[GitHub公開メモ](github-publication.md)のMIT後の表に別記し、上表の値はMIT適用前の履歴として保持します。
-
-MIT適用前の最新ゲートの tarball SHA-256（両Node同一）:
-
-- core: `c24d16472118a542aaec1d3534ff9900df71c95f37e9781e48a86e1568c22e8e`
-- element: `e2ce5b9315e66c28eca5f1f709adc854f5fcbe0e252ce128250cb608721a9b12`
-
-2026-11-30 時点の旧値（core 67,004 B / element 70,826 B）はMIT適用前の履歴であり、現在の pack を同一視するものではありません。
-
-tarball は pack のたびに再生成されるため、これらの digest は同一 source / 同一 pnpm 条件でのその run の記録であり、将来の pack を同一視するものではありません。Node consumerと実Chromium確認はNode v26.13.0 / v24.22.2の両方で成功しました。browser engineはChromium 159.0.8154.6のみです。
+公式 Node.js 26.13.0 と pnpm 10.34.9 で作成しました。ダウンロードした各ファイルの SHA-256 を[固定値](measurements/v0.3.0.sha256)と照合してください。3ファイルをまとめて取得した場合は、同じディレクトリで `shasum -a 256 -c SHA256SUMS` を実行できます。アダプターの peer とカスタム要素の登録手順は[移行案内](release-notes-v0.3.0.md)を参照してください。
 
 - `dist` には `.js`、`.d.ts`、`.js.map`、`.d.ts.map` が含まれます。source map は `sourcesContent` を持たず、元ソース本文を同梱しません。
 - `files` は core が `["dist", "schema"]`、element が `["dist"]` です。
-- `workspace:*` は pack 時に実バージョンへ変換されます。element tarball の `dependencies` は `"@timelinekit/core": "0.0.0"` です。
+- `workspace:*` は pack 時に実バージョンへ変換されます。element tarball の `dependencies` は `"@timelinekit/core": "0.3.0"` です。
 - `private: true`、`license: "MIT"`、`publishConfig` なし、`publish` script なしを検証します。npm への publish は行いません。
 - MIT適用後の実tarballは各package直下の `LICENSE` を同梱し、root本文とのbyte一致を両Nodeで確認済みです。`files` whitelistは変更していません。
 - 標準 CSS は独立した `.css` asset ではなく、`TIMELINE_CSS` という JavaScript 文字列として同梱されます。外部 font / image / icon font / CDN URL はありません。
@@ -80,12 +74,12 @@ consumer の `package.json`:
   "private": true,
   "type": "module",
   "dependencies": {
-    "@timelinekit/core": "file:./vendor/timelinekit-core-0.0.0.tgz",
-    "@timelinekit/element": "file:./vendor/timelinekit-element-0.0.0.tgz"
+    "@timelinekit/core": "file:./vendor/timelinekit-core-0.3.0.tgz",
+    "@timelinekit/element": "file:./vendor/timelinekit-element-0.3.0.tgz"
   },
   "pnpm": {
     "overrides": {
-      "@timelinekit/core": "file:./vendor/timelinekit-core-0.0.0.tgz"
+      "@timelinekit/core": "file:./vendor/timelinekit-core-0.3.0.tgz"
     }
   }
 }
@@ -96,7 +90,7 @@ cd /tmp/tk-consumer
 pnpm install --ignore-scripts --offline
 ```
 
-`pnpm.overrides` は**ローカル検証専用**です。element tarball は `@timelinekit/core` を `0.0.0` として宣言しますが、どちらも未公開のため registry から解決できません。そのため、element が使う core を同じローカル core tarball へ向けます。両パッケージを同時に公開する通常の registry 導入では、この override は不要です。override は core の公開契約を変えず、consumer の依存解決だけをローカルに向けます。
+`pnpm.overrides` は**ローカル tarball からの導入用**です。element tarball は `@timelinekit/core` を `0.3.0` として宣言しますが、どちらも未公開のため registry から解決できません。そのため、element が使う core を同じローカル core tarball へ向けます。両パッケージを同時に公開する通常の registry 導入では、この override は不要です。override は core の公開契約を変えず、consumer の依存解決だけをローカルに向けます。
 
 ### P01: Node（DOM 不要）
 
@@ -169,10 +163,10 @@ pnpm verify:bundles    # 再ビルドして記録済みのサイズ・SHA-256 �
 | Fixture | 実際に使う API | 実測 combined gzip | 予算 | 差 |
 |---|---|---:|---:|---:|
 | A pure core | `validateTimelineEntry`、`toEntryDisplayView`、`createTextPreview` | 6,135 B | 10 KiB | 4,105 B under |
-| B core + controller | A + `createTimelineController` の list / submit / status lookup | 15,604 B | 20 KiB | 4,876 B under |
-| C element + composer | `createTimeline`、`/define`、標準 CSS、`ja`、plain composer | 36,546 B | 45 KiB | 9,534 B under |
+| B core + controller | A + `createTimelineController` の list / submit / status lookup | 16,002 B | 20 KiB | 4,478 B under |
+| C element + composer | `createTimeline`、`/define`、標準 CSS、`ja`、plain composer | 38,269 B | 45 KiB | 7,811 B under |
 
-2026-11-30 時点の旧値（6,057 / 15,494 / 34,255 B）は履歴です。macOS の Homebrew Node（システム zlib 1.2.12）で測った 6,114 / 15,576 / 35,250 B も履歴で、[bundle-homebrew-node26-2026-11-30.json](measurements/bundle-homebrew-node26-2026-11-30.json) と [.md](measurements/bundle-homebrew-node26-2026-11-30.md) に保存しています。現行値は公式 Node 26.13.0 配布ビルド（zlib 1.3.2.1-motley-456ae73 / Brotli 1.2.0）の測定で、raw と Brotli は旧値と同一、gzip だけが異なります。その後 C は 35,379 B から 36,534 B（+1,155 B）になりました。strict CSP 用の constructed stylesheet、ホスト操作 `entryActions`、任意 CSS 変数 3 つを追加したソース変更によるもので、A / B は変わりません。
+以前の Homebrew Node による計測は[旧記録](measurements/bundle-homebrew-node26-2026-11-30.md)に保存しています。圧縮ライブラリによって gzip サイズが変わるため、比較には表と同じ公式 Node ビルドを使ってください。
 
 - B / C は累積です。C には element が内部で使う core / controller / CSS も含みます。
 - 予算比較は、各 fixture の全 JS / CSS artifact を連結して 1 回 gzip した値で行います。別々の gzip 値の足し算ではありません。

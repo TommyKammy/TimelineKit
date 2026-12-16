@@ -293,7 +293,7 @@ function analyzeOutput(outDir) {
   const jsText = jsFiles.map((file) => readFileSync(file, 'utf8')).join('\n');
   const embeddedEvidence = {
     standardCssInJs:
-      jsText.includes('container-type: inline-size') &&
+      /container-type:\s*inline-size\b/.test(jsText) &&
       jsText.includes('--timeline-background'),
     inlineArrowGlyph: jsText.includes('\u2192'),
     externalUrlLiterals: [
@@ -583,7 +583,7 @@ function buildRecord(consumerDir) {
         install: 'pnpm install --ignore-scripts --offline',
         runtimeResolution: 'packed @timelinekit/core and @timelinekit/element tarballs only',
         coreOverrideReason:
-          'Both packages remain private/unpublished, so the element tarball declares @timelinekit/core at 0.0.0 and the consumer maps it to the local core tarball with pnpm.overrides.',
+          'Both packages remain private/unpublished, so the element tarball declares @timelinekit/core at the packed version and the consumer maps it to the local core tarball with pnpm.overrides.',
         externalRuntimeDependencies: [],
       },
       budgetBasis:

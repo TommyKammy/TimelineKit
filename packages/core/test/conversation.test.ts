@@ -464,6 +464,32 @@ describe('M7 conversation core', () => {
       }).ok,
     ).toBe(false);
   });
+  it('keeps read and reaction result fields distinct and never invokes status getters', () => {
+    const reaction = read('reaction-result');
+    const { scope, surface, operationId, accessVersion } = reaction;
+    const receipt = {
+      schemaVersion: 2, operationId, status: 'committed',
+      scope, surface, accessVersion, read: main.read,
+    };
+    expect(validateMarkReadResult(receipt).ok).toBe(true);
+    expect(validateMarkReadResult(reaction).ok).toBe(false);
+    expect(validateReactionResult(receipt).ok).toBe(false);
+    for (const validate of [validateMarkReadResult, validateReactionResult]) {
+      let accessed = false;
+      const rejected = {
+        schemaVersion: 2, operationId, status: 'rejected', code: 'NOT_ALLOWED',
+      };
+      const result = validate(rejected);
+      expect(result.ok && Object.isFrozen(result.value)).toBe(true);
+      expect(validate({ ...rejected, code: 'OTHER' }).ok).toBe(false);
+      expect(validate({ ...rejected, read: main.read }).ok).toBe(false);
+      const accessor = Object.defineProperty({ ...rejected }, 'status', {
+        get() { accessed = true; return 'rejected'; },
+      });
+      expect(validate(accessor).ok).toBe(false);
+      expect(accessed).toBe(false);
+    }
+  });
   it('binds reply parent and uses absolute reaction commands/receipts', () => {
     const reply = read('reply'),
       command = read('reaction-command'),

@@ -108,6 +108,10 @@ export function createTimeline(
   return {
     controller,
     element: mount,
+    getDraftState: () => runtime.getDraftState(),
+    revealEntry: runtime.navigation.revealEntry,
+    restorePosition: runtime.navigation.restorePosition,
+    findVisibleEntry: (entryId) => runtime.findVisibleEntry(entryId),
     destroy,
   };
 }

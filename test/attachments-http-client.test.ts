@@ -39,6 +39,21 @@ const committed = () =>
   });
 
 describe('M3 browser transport', () => {
+  it('rejects accessors, hidden fields and extra symbols before sending a submission', async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    const getter = vi.fn(() => submission.body);
+    const client = createAttachmentHttpClient({ ...options, fetchImpl });
+    for (const bad of [
+      Object.defineProperty({ ...submission }, 'body', { get: getter }),
+      Object.defineProperty({ ...submission }, 'body', { enumerable: false }),
+      { ...submission, [Symbol('extra')]: true },
+    ]) {
+      await expect(client.submit(bad)).rejects.toMatchObject({ code: 'CONTRACT_INVALID' });
+    }
+    expect(getter).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it('reserves and commits the exact same immutable request; lookup remains read-only', async () => {
     const requests: { url: string; init: RequestInit }[] = [];
     let first = true;

@@ -1,10 +1,10 @@
+import { codeOf, sameScope } from "./access.js";
+import { actionButton, createElement } from "./dom.js";
 import { validateSubmissionStatus, type Audience, type ReadonlyScope } from "@timelinekit/core";
-import { createEditor } from "@nobita/element";
-import { richDataFromDoc } from "./rich-doc.js";
-import { allowEditorTab } from "./editor-keyboard.js";
-import { installRetargetedTextInput } from "./editor-input.js";
-import type { Block, Doc, InlineRun } from "@nobita/core";
-import { normalizeRichData, validateRichBody, type RichBody, type RichData, type RichInline } from "@timelinekit/core/v2/rich";
+import { createEditor } from "@nobita/element/lite";
+import { draftDoc, richDataFromDoc } from "./rich-doc.js";
+import { installComposerInput } from "./editor-input.js";
+import { normalizeRichData, validateRichBody, type RichBody } from "@timelinekit/core/v2/rich";
 
 /** No Nobita object or mutable editor state crosses this interface. */
 export interface ComposerHandle {
@@ -21,56 +21,23 @@ export interface ComposerOptions {
   initialBody?: RichBody;
 }
 
-function toDoc(data: RichData): Doc {
-  let id = 0;
-  const make = (type: "paragraph"|"bulleted", children: readonly RichInline[]): Block => ({
-    id: "timeline-" + ++id, type, props: {}, children: [], text: children.map(inline => {
-      if (inline.type === "break") return {text:"\n"};
-      const marks: NonNullable<InlineRun["marks"]> = {};
-      for (const mark of inline.marks) {
-        if (mark.type === "bold") marks.bold = true;
-        else if (mark.type === "italic") marks.italic = true;
-        else if (mark.type === "link") marks.link = mark.href;
-      }
-      return {text:inline.text,marks};
-    })
-  });
-  return {version:1,id:"timeline-draft",title:"",blocks:data.blocks.flatMap(block => block.type === "paragraph" ? [make("paragraph",block.children)] : block.items.map(item => make("bulleted",item.children)))};
-}
-
 /** Mount in the host's composer slot. Destroy and remount on scope, audience or access changes. */
 export function mountNobitaComposer(container: HTMLElement, options: ComposerOptions): ComposerHandle {
   let alive = true, composing = false, sending = false, locked = false;
-  const wrapper = document.createElement("div");
-  const surface = document.createElement("div");
-  const button = document.createElement("button");
-  button.type = "button"; button.textContent = options.sendLabel ?? "Send";
+  const wrapper = createElement("div");
+  const surface = createElement("div");
+  const button = actionButton(options.sendLabel ?? "Send");
   wrapper.append(surface, button); container.append(wrapper);
   const initial = options.initialBody ? validateRichBody(options.initialBody) : null;
   if (options.initialBody && !initial?.ok) { wrapper.remove(); throw Error("Unsupported rich body"); }
-  let editor: ReturnType<typeof createEditor> | null = createEditor(surface, initial?.ok ? {doc:toDoc(initial.value.data)} : {});
+  let editor: ReturnType<typeof createEditor> | null = createEditor(surface, initial?.ok ? {doc:draftDoc(initial.value)} : {});
   const root = editor.root;
   const keyboardEvents = new AbortController();
-  allowEditorTab(root, keyboardEvents.signal, () => { if (editor && !editor.store.selection) editor.focus(); });
-  installRetargetedTextInput(root, keyboardEvents.signal, () => editor, () => locked || composing);
+  installComposerInput(root, keyboardEvents.signal, () => editor, () => locked || composing, (value) => { composing = value; });
   const snapshot = (): RichBody | null => {
     if (!alive || !editor) return null;
     try { const result = normalizeRichData(richDataFromDoc(editor.getDoc())); return result.ok ? result.value : null; } catch { return null; }
   };
-  const paste = (raw: Event) => {
-    const event = raw as ClipboardEvent;
-    event.preventDefault(); event.stopImmediatePropagation();
-    if (!alive || !editor) return;
-    const blockId = editor.store.selection?.focus.blockId;
-    if (!blockId) return;
-    const text = (event.clipboardData?.getData("text/plain") ?? "").replace(/\r\n?/g, "\n");
-    editor.beforeInput(blockId, new InputEvent("beforeinput", {inputType:"insertText",data:text,cancelable:true}));
-  };
-  const drop = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
-  root.addEventListener("paste", paste, true);
-  root.addEventListener("drop", drop, true);
-  root.addEventListener("compositionstart", () => { composing = true; }, true);
-  root.addEventListener("compositionend", () => { composing = false; }, true);
   button.addEventListener("click", () => {
     if (!alive || composing || sending) return;
     const body = snapshot();
@@ -81,34 +48,11 @@ export function mountNobitaComposer(container: HTMLElement, options: ComposerOpt
   return Object.freeze({ snapshot, focus: () => { if (alive) editor?.focus(); }, setReadonly: (readonly: boolean) => { if (alive) { locked = readonly; editor?.setReadonly(readonly); button.disabled = readonly || sending; } }, destroy: () => {
     if (!alive) return; alive = false; const old = editor; editor = null;
     keyboardEvents.abort();
-    root.removeEventListener("paste", paste, true); root.removeEventListener("drop", drop, true);
     old?.destroy(); wrapper.remove();
   }});
 }
 
-/** Build DOM only from a validated canonical AST; unknown versions use plain text. */
-export function renderRichBody(container: HTMLElement, body: {codec:string;formatVersion:number;data:unknown;plainText:string}): void {
-  const validated = body.codec === "timelinekit.richtext" && body.formatVersion === 1 ? normalizeRichData(body.data) : null;
-  container.replaceChildren();
-  if (!validated?.ok || validated.value.plainText !== body.plainText) { container.textContent = body.plainText; return; }
-  const appendInline = (parent: HTMLElement, children: readonly RichInline[]) => {
-    for (const inline of children) {
-      if (inline.type === "break") { parent.append(document.createElement("br")); continue; }
-      let node: Node = document.createTextNode(inline.text);
-      for (const mark of inline.marks) {
-        const element = document.createElement(mark.type === "bold" ? "strong" : mark.type === "italic" ? "em" : "a");
-        if (mark.type === "link") { (element as HTMLAnchorElement).href = mark.href; (element as HTMLAnchorElement).rel = "noopener noreferrer"; }
-        element.append(node); node = element;
-      }
-      parent.append(node);
-    }
-  };
-  for (const block of validated.value.data.blocks) {
-    if (block.type === "paragraph") { const p = document.createElement("p"); appendInline(p,block.children); container.append(p); }
-    else { const ul = document.createElement("ul"); for (const item of block.items) { const li = document.createElement("li"); appendInline(li,item.children); ul.append(li); } container.append(ul); }
-  }
-}
-
+export { renderRichBody } from "./rich-renderer.js";
 
 /** The host provides authorization, capability checks, IDs, transport and current scope. */
 export interface RichSubmissionRequest {
@@ -142,10 +86,10 @@ export function createRichSubmissionCoordinator(options: {
     try {
       const result = lookup ? await options.transport.lookup(request.submissionId) : await options.transport.submit(request);
       const checked = validateSubmissionStatus(result);
-      if (!checked.ok || (checked.value.status === "committed" && (checked.value.receipt.submissionId !== request.submissionId || checked.value.receipt.scope.tenantId !== options.scope.tenantId || checked.value.receipt.scope.subject.type !== options.scope.subject.type || checked.value.receipt.scope.subject.id !== options.scope.subject.id))) { if (alive) publish({status:"expired",request}); }
+      if (!checked.ok || (checked.value.status === "committed" && (checked.value.receipt.submissionId !== request.submissionId || !sameScope(checked.value.receipt.scope, options.scope)))) { if (alive) publish({status:"expired",request}); }
       else if (alive) publish({status:checked.value.status,request});
     } catch (error) {
-      const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+      const code = codeOf(error);
       if (code === "FORBIDDEN" || code === "UNAUTHENTICATED") { alive = false; state = Object.freeze({status:"idle"}); options.onAccessLost?.(); }
       else if (alive) publish({status:"unknown",request});
     }
@@ -189,10 +133,10 @@ export function mountManagedNobitaComposer(container: HTMLElement, options: {
   let revoked = false;
   let composer: ComposerHandle;
   let terminalAnnouncement = false;
-  const controls = document.createElement("div");
-  const status = document.createElement("span"); status.setAttribute("role", "status");
-  const lookup = document.createElement("button"); lookup.type = "button"; lookup.textContent = options.labels?.lookup ?? "Check status";
-  const retry = document.createElement("button"); retry.type = "button"; retry.textContent = options.labels?.retry ?? "Retry";
+  const controls = createElement("div");
+  const status = createElement("span"); status.setAttribute("role", "status");
+  const lookup = actionButton(options.labels?.lookup ?? "Check status");
+  const retry = actionButton(options.labels?.retry ?? "Retry");
   controls.append(status,lookup,retry); container.append(controls);
   const invalidate = (notify: boolean) => { if (revoked) return; revoked = true; coordinator.destroy(); composer.destroy(); controls.remove(); if (notify) options.onAccessLost?.(); };
   const coordinator = createRichSubmissionCoordinator({...options,

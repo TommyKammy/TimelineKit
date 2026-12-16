@@ -1316,6 +1316,9 @@ test.describe('TimelineKit T2 independent browser contract', () => {
       'pagination',
       'entry-actions',
       'entry-action',
+      'content',
+      'meta',
+      'composer-text',
     ]);
     expect(contract.cssVariables).toEqual([
       '--timeline-background',
@@ -1329,6 +1332,9 @@ test.describe('TimelineKit T2 independent browser contract', () => {
       '--timeline-surface',
       '--timeline-on-accent',
       '--timeline-control-border',
+      '--timeline-content-font-size',
+      '--timeline-meta-font-size',
+      '--timeline-composer-min-height',
     ]);
     expect(contract.events).toEqual([
       'timeline-ready',

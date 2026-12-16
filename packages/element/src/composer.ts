@@ -28,6 +28,7 @@ import type {
 import type {
   TimelineDomEventDetail,
   TimelineDomEventName,
+  TimelineEmbedOptions,
 } from './contract.js';
 import type { Translate } from './i18n.js';
 import {
@@ -82,55 +83,87 @@ function isAudience(value: unknown): value is Audience {
  * composer never queries outside its own children.
  */
 export class TimelineComposer {
-  private readonly parent: HTMLElement;
-  private readonly dispatch: ComposerDispatch;
-  private settings: TimelineComposerSettings;
-  private translate: Translate;
+  readonly #parent: HTMLElement;
+  readonly #dispatch: ComposerDispatch;
+  #settings: TimelineComposerSettings;
+  #translate: Translate;
 
-  private readonly form: HTMLFormElement;
-  private readonly fieldset: HTMLFieldSetElement;
-  private readonly legend: HTMLLegendElement;
-  private readonly audienceOptions: HTMLDivElement;
-  private readonly audienceStatic: HTMLParagraphElement;
-  private readonly audienceHint: HTMLParagraphElement;
-  private readonly label: HTMLLabelElement;
-  private readonly textarea: HTMLTextAreaElement;
-  private readonly hint: HTMLParagraphElement;
-  private readonly counter: HTMLParagraphElement;
-  private readonly limitError: HTMLParagraphElement;
-  private readonly submitButton: HTMLButtonElement;
-  private readonly resolveButton: HTMLButtonElement;
-  private readonly retryButton: HTMLButtonElement;
-  private readonly notice: HTMLParagraphElement;
-  private readonly resultActions: HTMLDivElement;
+  readonly #form: HTMLFormElement;
+  readonly #fieldset: HTMLFieldSetElement;
+  readonly #legend: HTMLLegendElement;
+  readonly #audienceOptions: HTMLDivElement;
+  readonly #audienceStatic: HTMLParagraphElement;
+  readonly #audienceHint: HTMLParagraphElement;
+  readonly #label: HTMLLabelElement;
+  readonly #textarea: HTMLTextAreaElement;
+  readonly #hint: HTMLParagraphElement;
+  readonly #counter: HTMLParagraphElement;
+  readonly #limitError: HTMLParagraphElement;
+  readonly #submitButton: HTMLButtonElement;
+  readonly #resolveButton: HTMLButtonElement;
+  readonly #retryButton: HTMLButtonElement;
+  readonly #notice: HTMLParagraphElement;
+  readonly #resultActions: HTMLDivElement;
 
-  private controller: TimelineController | null = null;
-  private state: TimelineControllerState | null = null;
-  private readonly drafts = new Map<Audience, string>();
-  private activeAudience: Audience = 'internal';
-  private lastContextKey = '';
-  private lastAccessGeneration = Number.NaN;
-  private lastCanComment = false;
-  private lastDraftSignature = '';
-  private lastCommittedSubmissionId: string | null = null;
-  private lastAnnounceKey = '';
-  private announcement: string | null = null;
-  private hostReplaced = false;
-  private composing = false;
-  private destroyed = false;
-  private hideUntilCapabilities = true;
-  private audienceKey = '';
-  private readonly audienceInputs = new Map<Audience, HTMLInputElement>();
-  private readonly audienceTexts = new Map<Audience, HTMLSpanElement>();
-  private readonly idPrefix: string;
-  private readonly radioName: string;
-  private resolveCooldownStartedAt = 0;
-  private resolveCooldownDelayMs = 0;
-  private resolveCooldownTimer: ScheduledLongTimer | null = null;
-  private resolveCooldownGeneration = 0;
-  private lastCooldownPhase: SubmissionPhase | null = null;
-  private lastCooldownChecking = false;
-  private lastCooldownRetryAfter: number | null = null;
+  #controller: TimelineController | null = null;
+  #state: TimelineControllerState | null = null;
+  readonly #drafts = new Map<Audience, string>();
+  #activeAudience: Audience = 'internal';
+  #lastContextKey = '';
+  #lastAccessGeneration = Number.NaN;
+  #lastCanComment = false;
+  #lastDraftSignature = '';
+  #announcedUnsaved = false;
+  #lastCommittedSubmissionId: string | null = null;
+  #lastAnnounceKey = '';
+  #announcement: string | null = null;
+  #hostReplaced = false;
+  #composing = false;
+  #destroyed = false;
+  #mount: { hook: NonNullable<TimelineEmbedOptions['onComposerMount']>; abort: AbortController } | undefined;
+
+  getDraftState() {
+    const submission = this.#state?.submission;
+    return {
+      hasDraft: this.#drafts.size > 0 || (this.#composing && !!this.#textarea.value),
+      frozen: !this.#destroyed && !!submission &&
+        (editorLocked(submission.phase) || submission.checking || submission.reconciliationRequired),
+    };
+  }
+
+  #unmount(): void {
+    const previous = this.#mount;
+    this.#mount = undefined;
+    previous?.abort.abort();
+  }
+
+  syncMount(hook: TimelineEmbedOptions['onComposerMount'], container: HTMLElement): void {
+    if (this.#form.hidden || !this.#settings.canComment || this.#destroyed || this.#hostReplaced) hook = undefined;
+    if (this.#mount?.hook === hook) return;
+    this.#unmount();
+    if (!hook || this.#destroyed || this.#mount) return;
+    const abort = new AbortController();
+    this.#mount = { hook, abort };
+    try {
+      hook({ textarea: this.#textarea, container, signal: abort.signal });
+    } catch {
+      // A broken extension must not disable the standard composer.
+      abort.abort();
+    }
+  }
+  #hideUntilCapabilities = true;
+  #audienceKey = '';
+  readonly #audienceInputs = new Map<Audience, HTMLInputElement>();
+  readonly #audienceTexts = new Map<Audience, HTMLSpanElement>();
+  readonly #idPrefix: string;
+  readonly #radioName: string;
+  #resolveCooldownStartedAt = 0;
+  #resolveCooldownDelayMs = 0;
+  #resolveCooldownTimer: ScheduledLongTimer | null = null;
+  #resolveCooldownGeneration = 0;
+  #lastCooldownPhase: SubmissionPhase | null = null;
+  #lastCooldownChecking = false;
+  #lastCooldownRetryAfter: number | null = null;
 
   constructor(
     parent: HTMLElement,
@@ -138,157 +171,158 @@ export class TimelineComposer {
     translate: Translate,
     dispatch: ComposerDispatch,
   ) {
-    this.parent = parent;
-    this.settings = settings;
-    this.translate = translate;
-    this.dispatch = dispatch;
+    this.#parent = parent;
+    this.#settings = settings;
+    this.#translate = translate;
+    this.#dispatch = dispatch;
     composerSerial += 1;
-    this.idPrefix = `timeline-composer-${composerSerial}`;
-    this.radioName = `timeline-audience-${composerSerial}`;
+    this.#idPrefix = `timeline-composer-${composerSerial}`;
+    this.#radioName = `timeline-audience-${composerSerial}`;
 
-    this.form = document.createElement('form');
-    this.form.className = 'composer-form';
-    this.form.noValidate = true;
-    this.form.hidden = true;
+    this.#form = document.createElement('form');
+    this.#form.className = 'composer-form';
+    this.#form.noValidate = true;
+    this.#form.hidden = true;
 
-    this.fieldset = document.createElement('fieldset');
-    this.fieldset.className = 'audience-field';
-    this.legend = document.createElement('legend');
-    this.legend.className = 'audience-legend';
-    this.audienceOptions = document.createElement('div');
-    this.audienceOptions.className = 'audience-options';
-    this.audienceStatic = document.createElement('p');
-    this.audienceStatic.className = 'audience-static';
-    this.audienceHint = document.createElement('p');
-    this.audienceHint.className = 'audience-hint';
-    this.audienceHint.id = `${this.idPrefix}-audience-hint`;
-    this.fieldset.append(this.legend, this.audienceOptions);
+    this.#fieldset = document.createElement('fieldset');
+    this.#fieldset.className = 'audience-field';
+    this.#legend = document.createElement('legend');
+    this.#legend.className = 'audience-legend';
+    this.#audienceOptions = document.createElement('div');
+    this.#audienceOptions.className = 'audience-options';
+    this.#audienceStatic = document.createElement('p');
+    this.#audienceStatic.className = 'audience-static';
+    this.#audienceHint = document.createElement('p');
+    this.#audienceHint.className = 'audience-hint';
+    this.#audienceHint.id = `${this.#idPrefix}-audience-hint`;
+    this.#fieldset.append(this.#legend, this.#audienceOptions);
 
-    this.label = document.createElement('label');
-    this.label.className = 'composer-label';
-    this.label.id = `${this.idPrefix}-label`;
-    this.label.htmlFor = `${this.idPrefix}-text`;
-    this.form.setAttribute('aria-labelledby', this.label.id);
+    this.#label = document.createElement('label');
+    this.#label.className = 'composer-label';
+    this.#label.id = `${this.#idPrefix}-label`;
+    this.#label.htmlFor = `${this.#idPrefix}-text`;
+    this.#form.setAttribute('aria-labelledby', this.#label.id);
 
-    this.textarea = document.createElement('textarea');
-    this.textarea.id = `${this.idPrefix}-text`;
-    this.textarea.className = 'composer-text';
-    this.textarea.rows = 4;
-    this.textarea.name = 'comment-text';
-    this.textarea.spellcheck = true;
-    this.textarea.setAttribute(
+    this.#textarea = document.createElement('textarea');
+    this.#textarea.id = `${this.#idPrefix}-text`;
+    this.#textarea.className = 'composer-text';
+    this.#textarea.setAttribute('part', 'composer-text');
+    this.#textarea.rows = 4;
+    this.#textarea.name = 'comment-text';
+    this.#textarea.spellcheck = true;
+    this.#textarea.setAttribute(
       'aria-describedby',
       [
-        `${this.idPrefix}-hint`,
-        `${this.idPrefix}-count`,
-        `${this.idPrefix}-limit`,
-        `${this.idPrefix}-audience-hint`,
+        `${this.#idPrefix}-hint`,
+        `${this.#idPrefix}-count`,
+        `${this.#idPrefix}-limit`,
+        `${this.#idPrefix}-audience-hint`,
       ].join(' '),
     );
 
-    this.hint = document.createElement('p');
-    this.hint.className = 'composer-hint';
-    this.hint.id = `${this.idPrefix}-hint`;
+    this.#hint = document.createElement('p');
+    this.#hint.className = 'composer-hint';
+    this.#hint.id = `${this.#idPrefix}-hint`;
 
-    this.counter = document.createElement('p');
-    this.counter.className = 'composer-count';
-    this.counter.id = `${this.idPrefix}-count`;
+    this.#counter = document.createElement('p');
+    this.#counter.className = 'composer-count';
+    this.#counter.id = `${this.#idPrefix}-count`;
 
-    this.limitError = document.createElement('p');
-    this.limitError.className = 'composer-limit-error';
-    this.limitError.id = `${this.idPrefix}-limit`;
-    this.limitError.hidden = true;
+    this.#limitError = document.createElement('p');
+    this.#limitError.className = 'composer-limit-error';
+    this.#limitError.id = `${this.#idPrefix}-limit`;
+    this.#limitError.hidden = true;
 
-    this.resolveButton = document.createElement('button');
-    this.resolveButton.type = 'button';
-    this.resolveButton.className = 'composer-resolve';
-    this.resolveButton.hidden = true;
+    this.#resolveButton = document.createElement('button');
+    this.#resolveButton.type = 'button';
+    this.#resolveButton.className = 'composer-resolve';
+    this.#resolveButton.hidden = true;
 
-    this.retryButton = document.createElement('button');
-    this.retryButton.type = 'button';
-    this.retryButton.className = 'composer-retry';
-    this.retryButton.hidden = true;
+    this.#retryButton = document.createElement('button');
+    this.#retryButton.type = 'button';
+    this.#retryButton.className = 'composer-retry';
+    this.#retryButton.hidden = true;
 
-    this.submitButton = document.createElement('button');
-    this.submitButton.type = 'submit';
-    this.submitButton.className = 'composer-submit';
-    this.submitButton.setAttribute('part', 'submit-button');
+    this.#submitButton = document.createElement('button');
+    this.#submitButton.type = 'submit';
+    this.#submitButton.className = 'composer-submit';
+    this.#submitButton.setAttribute('part', 'submit-button');
 
     const actions = document.createElement('div');
     actions.className = 'composer-actions';
     const buttons = document.createElement('div');
     buttons.className = 'composer-buttons';
-    buttons.append(this.submitButton);
-    actions.append(this.counter, buttons);
+    buttons.append(this.#submitButton);
+    actions.append(this.#counter, buttons);
 
-    this.notice = document.createElement('p');
-    this.notice.className = 'submission-notice';
-    this.notice.hidden = true;
+    this.#notice = document.createElement('p');
+    this.#notice.className = 'submission-notice';
+    this.#notice.hidden = true;
 
-    this.resultActions = document.createElement('div');
-    this.resultActions.className = 'composer-result-actions';
-    this.resultActions.hidden = true;
-    this.resultActions.append(this.resolveButton, this.retryButton);
+    this.#resultActions = document.createElement('div');
+    this.#resultActions.className = 'composer-result-actions';
+    this.#resultActions.hidden = true;
+    this.#resultActions.append(this.#resolveButton, this.#retryButton);
 
-    this.form.append(
-      this.fieldset,
-      this.audienceStatic,
-      this.audienceHint,
-      this.label,
-      this.textarea,
-      this.hint,
-      this.limitError,
+    this.#form.append(
+      this.#fieldset,
+      this.#audienceStatic,
+      this.#audienceHint,
+      this.#label,
+      this.#textarea,
+      this.#hint,
+      this.#limitError,
       actions,
     );
-    this.parent.append(this.form, this.notice, this.resultActions);
+    this.#parent.append(this.#form, this.#notice, this.#resultActions);
 
-    this.textarea.addEventListener('input', () => {
-      this.handleInput();
+    this.#textarea.addEventListener('input', () => {
+      this.#handleInput();
     });
-    this.textarea.addEventListener('compositionstart', () => {
-      this.composing = true;
+    this.#textarea.addEventListener('compositionstart', () => {
+      this.#composing = true;
     });
-    this.textarea.addEventListener('compositionend', () => {
-      this.composing = false;
+    this.#textarea.addEventListener('compositionend', () => {
+      this.#composing = false;
       // A composition that committed text already produced an `input` event.
       // Re-sync only if the draft and the field differ, never while composing.
-      this.handleInput();
+      this.#handleInput();
     });
-    this.form.addEventListener('submit', (event) => {
+    this.#form.addEventListener('submit', (event) => {
       event.preventDefault();
-      this.runSubmit();
+      this.#runSubmit();
     });
-    this.resolveButton.addEventListener('click', () => {
-      this.run(() => this.controller?.resolveSubmission());
+    this.#resolveButton.addEventListener('click', () => {
+      this.#run(() => this.#controller?.resolveSubmission());
     });
-    this.retryButton.addEventListener('click', () => {
-      this.run(() => this.controller?.retrySubmission());
+    this.#retryButton.addEventListener('click', () => {
+      this.#run(() => this.#controller?.retrySubmission());
     });
 
-    this.applyStaticCopy();
-    this.updateFormVisibility();
+    this.#applyStaticCopy();
+    this.#updateFormVisibility();
   }
 
   attach(controller: TimelineController): void {
-    this.controller = controller;
+    this.#controller = controller;
   }
 
   setSettings(
     settings: TimelineComposerSettings,
     translate: Translate,
   ): void {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    const wasCommenting = this.settings.canComment;
-    this.settings = settings;
-    this.translate = translate;
+    const wasCommenting = this.#settings.canComment;
+    this.#settings = settings;
+    this.#translate = translate;
     if (wasCommenting && !settings.canComment) {
-      this.resetDrafts();
+      this.#resetDrafts();
     }
-    this.applyStaticCopy();
-    this.updateFormVisibility();
-    const state = this.controller?.getState();
+    this.#applyStaticCopy();
+    this.#updateFormVisibility();
+    const state = this.#controller?.getState();
     if (state) {
       this.render(state);
     }
@@ -296,69 +330,69 @@ export class TimelineComposer {
 
   /** True when the host provides its own `composer` slot content. */
   setHostReplaced(replaced: boolean): void {
-    if (this.destroyed || this.hostReplaced === replaced) {
+    if (this.#destroyed || this.#hostReplaced === replaced) {
       return;
     }
-    this.hostReplaced = replaced;
+    this.#hostReplaced = replaced;
     if (replaced) {
       // The host owns the input; the standard draft must not linger in memory.
-      this.resetDrafts();
+      this.#resetDrafts();
     }
-    this.updateFormVisibility();
-    if (this.state) {
-      this.updateDraftEvent(this.state);
+    this.#updateFormVisibility();
+    if (this.#state) {
+      this.#updateDraftEvent(this.#state);
     }
   }
 
   isVisible(): boolean {
     return (
-      !this.destroyed &&
-      (!this.form.hidden || !this.notice.hidden || !this.resultActions.hidden)
+      !this.#destroyed &&
+      (!this.#form.hidden || !this.#notice.hidden || !this.#resultActions.hidden)
     );
   }
 
   takeAnnouncement(): string | null {
-    const value = this.announcement;
-    this.announcement = null;
+    const value = this.#announcement;
+    this.#announcement = null;
     return value;
   }
 
   /** Drops drafts and locks the editor without a controller (unconfigured shell). */
   clear(): void {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    this.controller = null;
-    this.state = null;
-    this.resetDrafts();
-    this.lastDraftSignature = '';
-    this.lastAnnounceKey = '';
-    this.notice.hidden = true;
-    this.notice.textContent = '';
-    this.announcement = null;
-    this.form.hidden = true;
-    this.resultActions.hidden = true;
-    this.clearResolveCooldown();
-    this.updateFormVisibility();
+    this.#controller = null;
+    this.#state = null;
+    this.#resetDrafts();
+    this.#lastDraftSignature = '';
+    this.#lastAnnounceKey = '';
+    this.#notice.hidden = true;
+    this.#notice.textContent = '';
+    this.#announcement = null;
+    this.#form.hidden = true;
+    this.#resultActions.hidden = true;
+    this.#clearResolveCooldown();
+    this.#updateFormVisibility();
   }
 
   destroy(): void {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    this.destroyed = true;
-    this.resetDrafts();
-    this.clearResolveCooldown();
-    this.form.remove();
-    this.notice.remove();
-    this.resultActions.remove();
+    this.#destroyed = true;
+    this.#resetDrafts();
+    this.#clearResolveCooldown();
+    this.#form.remove();
+    this.#notice.remove();
+    this.#resultActions.remove();
   }
 
   render(state: TimelineControllerState): void {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    this.state = state;
+    this.#state = state;
     const contextKey = [
       state.context.viewerKey,
       state.context.scope.tenantId,
@@ -366,19 +400,19 @@ export class TimelineComposer {
       state.context.scope.subject.id,
     ].join('\u0000');
     if (
-      contextKey !== this.lastContextKey ||
-      state.generations.access !== this.lastAccessGeneration
+      contextKey !== this.#lastContextKey ||
+      state.generations.access !== this.#lastAccessGeneration
     ) {
-      this.lastContextKey = contextKey;
-      this.lastAccessGeneration = state.generations.access;
-      this.hideUntilCapabilities = true;
-      this.resetDrafts();
+      this.#lastContextKey = contextKey;
+      this.#lastAccessGeneration = state.generations.access;
+      this.#hideUntilCapabilities = true;
+      this.#resetDrafts();
     }
-    if (this.settings.canComment !== this.lastCanComment) {
-      if (!this.settings.canComment) {
-        this.resetDrafts();
+    if (this.#settings.canComment !== this.#lastCanComment) {
+      if (!this.#settings.canComment) {
+        this.#resetDrafts();
       }
-      this.lastCanComment = this.settings.canComment;
+      this.#lastCanComment = this.#settings.canComment;
     }
     const capabilities = state.capabilities;
     const allowed =
@@ -390,12 +424,12 @@ export class TimelineComposer {
         ? LIMITS.plainTextBytesMax
         : Math.min(LIMITS.plainTextBytesMax, capabilities.maxCommentBytes);
     if (capabilities !== null) {
-      this.hideUntilCapabilities = false;
+      this.#hideUntilCapabilities = false;
     }
     const formAvailable =
-      this.settings.canComment &&
+      this.#settings.canComment &&
       (capabilities === null
-        ? !this.hideUntilCapabilities
+        ? !this.#hideUntilCapabilities
         : allowed.length > 0 && maxBytes > 0);
     if (
       capabilities !== null &&
@@ -404,81 +438,81 @@ export class TimelineComposer {
       // A loaded but non-posting capability surface discards drafts so a later
       // permission grant cannot resurrect text typed under a different state.
       // A transient `capabilities: null` during refresh/filter keeps drafts.
-      this.resetDrafts();
+      this.#resetDrafts();
     }
-    if (allowed.length > 0 && !allowed.includes(this.activeAudience)) {
+    if (allowed.length > 0 && !allowed.includes(this.#activeAudience)) {
       // A capability change can remove the active audience. Switch to the
       // default and show *that* audience's own draft; never carry the current
       // textacross (that would silently change the posting target).
-      this.activeAudience = allowed.includes('internal') ? 'internal' : allowed[0]!;
-      this.textarea.value = this.drafts.get(this.activeAudience) ?? '';
-      this.updateSubmitLabel();
+      this.#activeAudience = allowed.includes('internal') ? 'internal' : allowed[0]!;
+      this.#textarea.value = this.#drafts.get(this.#activeAudience) ?? '';
+      this.#updateSubmitLabel();
     }
-    this.fieldset.hidden = !formAvailable || allowed.length <= 1;
-    this.audienceStatic.hidden = !formAvailable || allowed.length !== 1;
-    this.audienceHint.hidden = !formAvailable || allowed.length === 0;
-    this.renderAudience(allowed);
-    this.renderSubmission(state, formAvailable);
-    this.updateFormVisibility();
-    this.updateDraftEvent(state);
+    this.#fieldset.hidden = !formAvailable || allowed.length <= 1;
+    this.#audienceStatic.hidden = !formAvailable || allowed.length !== 1;
+    this.#audienceHint.hidden = !formAvailable || allowed.length === 0;
+    this.#renderAudience(allowed);
+    this.#renderSubmission(state, formAvailable);
+    this.#updateFormVisibility();
+    this.#updateDraftEvent(state);
   }
 
-  private applyStaticCopy(): void {
-    const t = this.translate;
-    this.legend.textContent = t('timeline.composer.audienceLabel');
-    this.label.textContent = t('timeline.composer.label');
-    this.textarea.placeholder = t('timeline.composer.placeholder');
-    this.hint.textContent = t('timeline.composer.hint');
-    this.resolveButton.textContent = t('timeline.composer.check');
-    this.retryButton.textContent = t('timeline.composer.retry');
-    this.updateAudienceCopy();
-    this.updateSubmitLabel();
-    this.updateCount(this.maxBytesForState());
+  #applyStaticCopy(): void {
+    const t = this.#translate;
+    this.#legend.textContent = t('timeline.composer.audienceLabel');
+    this.#label.textContent = t('timeline.composer.label');
+    this.#textarea.placeholder = t('timeline.composer.placeholder');
+    this.#hint.textContent = t('timeline.composer.hint');
+    this.#resolveButton.textContent = t('timeline.composer.check');
+    this.#retryButton.textContent = t('timeline.composer.retry');
+    this.#updateAudienceCopy();
+    this.#updateSubmitLabel();
+    this.#updateCount(this.#maxBytesForState());
   }
 
-  private audienceLabel(audience: Audience): string {
-    return this.translate(
+  #audienceLabel(audience: Audience): string {
+    return this.#translate(
       audience === 'internal'
         ? 'timeline.composer.audience.internal'
         : 'timeline.composer.audience.participants',
     );
   }
 
-  private updateAudienceCopy(): void {
-    const t = this.translate;
-    const internal = this.activeAudience === 'internal';
-    this.audienceHint.textContent = t(
+  #updateAudienceCopy(): void {
+    const t = this.#translate;
+    const internal = this.#activeAudience === 'internal';
+    this.#audienceHint.textContent = t(
       internal
         ? 'timeline.composer.audienceHint.internal'
         : 'timeline.composer.audienceHint.participants',
     );
-    this.audienceStatic.textContent = t('timeline.composer.audienceStatic', {
-      audience: this.audienceLabel(this.activeAudience),
+    this.#audienceStatic.textContent = t('timeline.composer.audienceStatic', {
+      audience: this.#audienceLabel(this.#activeAudience),
     });
   }
 
-  private updateSubmitLabel(): void {
-    this.submitButton.textContent = this.translate(
-      this.activeAudience === 'internal'
+  #updateSubmitLabel(): void {
+    this.#submitButton.textContent = this.#translate(
+      this.#activeAudience === 'internal'
         ? 'timeline.composer.submit.internal'
         : 'timeline.composer.submit.participants',
     );
   }
 
-  private maxBytesForState(): number {
-    const capabilities = this.state?.capabilities ?? null;
+  #maxBytesForState(): number {
+    const capabilities = this.#state?.capabilities ?? null;
     if (capabilities === null) {
       return LIMITS.plainTextBytesMax;
     }
     return Math.min(LIMITS.plainTextBytesMax, capabilities.maxCommentBytes);
   }
 
-  private renderAudience(allowed: readonly Audience[]): void {
+  #renderAudience(allowed: readonly Audience[]): void {
     const key = allowed.join('|');
-    if (key !== this.audienceKey) {
-      this.audienceKey = key;
-      this.audienceInputs.clear();
-      this.audienceTexts.clear();
+    if (key !== this.#audienceKey) {
+      this.#audienceKey = key;
+      this.#audienceInputs.clear();
+      this.#audienceTexts.clear();
       const buttons: HTMLElement[] = [];
       const showRadios = allowed.length > 1;
       for (const audience of showRadios ? allowed : []) {
@@ -486,59 +520,59 @@ export class TimelineComposer {
         label.className = 'audience-option';
         const input = document.createElement('input');
         input.type = 'radio';
-        input.name = this.radioName;
+        input.name = this.#radioName;
         input.value = audience;
         input.addEventListener('change', () => {
           if (input.checked) {
-            this.setAudience(audience);
+            this.#setAudience(audience);
           }
         });
         const text = document.createElement('span');
-        text.textContent = this.audienceLabel(audience);
+        text.textContent = this.#audienceLabel(audience);
         label.append(input, text);
-        this.audienceInputs.set(audience, input);
-        this.audienceTexts.set(audience, text);
+        this.#audienceInputs.set(audience, input);
+        this.#audienceTexts.set(audience, text);
         buttons.push(label);
       }
-      this.audienceOptions.replaceChildren(...buttons);
+      this.#audienceOptions.replaceChildren(...buttons);
     }
-    const locked = this.inputLocked();
-    for (const [audience, input] of this.audienceInputs) {
-      input.checked = audience === this.activeAudience;
+    const locked = this.#inputLocked();
+    for (const [audience, input] of this.#audienceInputs) {
+      input.checked = audience === this.#activeAudience;
       input.disabled = locked;
       // The option structure only changes when the capability list changes, but
       // a dictionary change must retranslate the existing radio labels without
       // replacing the inputs (checked, focus, and drafts stay intact).
-      const text = this.audienceTexts.get(audience);
+      const text = this.#audienceTexts.get(audience);
       if (text) {
-        const label = this.audienceLabel(audience);
+        const label = this.#audienceLabel(audience);
         if (text.textContent !== label) {
           text.textContent = label;
         }
       }
     }
-    this.form.classList.toggle('is-internal', this.activeAudience === 'internal');
-    this.updateAudienceCopy();
+    this.#form.classList.toggle('is-internal', this.#activeAudience === 'internal');
+    this.#updateAudienceCopy();
   }
 
-  private setAudience(audience: Audience): void {
-    if (this.destroyed || audience === this.activeAudience) {
+  #setAudience(audience: Audience): void {
+    if (this.#destroyed || audience === this.#activeAudience) {
       return;
     }
-    this.activeAudience = audience;
-    this.updateAudienceCopy();
-    this.updateSubmitLabel();
-    this.form.classList.toggle('is-internal', audience === 'internal');
-    this.textarea.value = this.drafts.get(audience) ?? '';
-    this.updateValidity();
-    const state = this.state;
+    this.#activeAudience = audience;
+    this.#updateAudienceCopy();
+    this.#updateSubmitLabel();
+    this.#form.classList.toggle('is-internal', audience === 'internal');
+    this.#textarea.value = this.#drafts.get(audience) ?? '';
+    this.#updateValidity();
+    const state = this.#state;
     if (state) {
-      this.updateDraftEvent(state);
+      this.#updateDraftEvent(state);
     }
   }
 
-  private inputLocked(): boolean {
-    const submission = this.state?.submission;
+  #inputLocked(): boolean {
+    const submission = this.#state?.submission;
     if (!submission) {
       return false;
     }
@@ -546,45 +580,46 @@ export class TimelineComposer {
       editorLocked(submission.phase) ||
       submission.checking ||
       submission.reconciliationRequired ||
-      !this.settings.canComment
+      !this.#settings.canComment
     );
   }
 
-  private handleInput(): void {
-    if (this.destroyed) {
+  #handleInput(): void {
+    if (this.#destroyed) {
       return;
     }
-    if (this.composing) {
+    if (this.#composing) {
       return;
     }
-    const text = this.textarea.value;
+    const text = this.#textarea.value;
     if (text.length === 0) {
-      this.drafts.delete(this.activeAudience);
+      this.#drafts.delete(this.#activeAudience);
     } else {
-      this.drafts.set(this.activeAudience, text);
+      this.#drafts.set(this.#activeAudience, text);
     }
-    this.limitError.hidden = true;
-    this.updateValidity();
-    if (this.state) {
-      this.updateDraftEvent(this.state);
+    this.#limitError.hidden = true;
+    this.#updateValidity();
+    if (this.#state) {
+      this.#updateDraftEvent(this.#state);
     }
   }
 
-  private updateValidity(): void {
-    if (this.destroyed) {
+  #updateValidity(): void {
+    if (this.#destroyed) {
       return;
     }
-    const submission = this.state?.submission;
-    const capabilityReady = (this.state?.capabilities ?? null) !== null;
-    const maxBytes = this.maxBytesForState();
-    const normalized = normalizeLineEndings(this.textarea.value);
+    const submission = this.#state?.submission;
+    const capabilityReady = (this.#state?.capabilities ?? null) !== null;
+    const maxBytes = this.#maxBytesForState();
+    const normalized = normalizeLineEndings(this.#textarea.value);
     const bytes = utf8Bytes(normalized);
     const over = bytes > maxBytes;
     const empty = normalized.trim().length === 0;
-    this.updateCount(maxBytes, bytes);
-    this.limitError.textContent = this.translate('timeline.composer.tooLong');
-    this.limitError.hidden = !over;
-    this.textarea.setAttribute(
+    this.#updateCount(maxBytes, bytes);
+    // aria-describedby includes referenced text even when its node is hidden.
+    this.#limitError.textContent = over ? this.#translate('timeline.composer.tooLong') : '';
+    this.#limitError.hidden = !over;
+    this.#textarea.setAttribute(
       'aria-invalid',
       over ? 'true' : 'false',
     );
@@ -593,39 +628,39 @@ export class TimelineComposer {
       (editorLocked(submission.phase) ||
         submission.checking ||
         submission.reconciliationRequired);
-    this.textarea.readOnly = frozen || !this.settings.canComment;
-    this.submitButton.disabled =
+    this.#textarea.readOnly = frozen || !this.#settings.canComment;
+    this.#submitButton.disabled =
       frozen ||
-      !this.settings.canComment ||
+      !this.#settings.canComment ||
       !capabilityReady ||
       empty ||
       over ||
-      this.hostReplaced;
+      this.#hostReplaced;
     const cooling =
-      this.resolveCooldownDelayMs > 0 &&
-      Date.now() - this.resolveCooldownStartedAt < this.resolveCooldownDelayMs;
-    this.resolveButton.disabled =
+      this.#resolveCooldownDelayMs > 0 &&
+      Date.now() - this.#resolveCooldownStartedAt < this.#resolveCooldownDelayMs;
+    this.#resolveButton.disabled =
       submission?.checking === true ||
-      !this.settings.canResolve ||
+      !this.#settings.canResolve ||
       cooling;
-    this.retryButton.disabled =
+    this.#retryButton.disabled =
       submission?.checking === true ||
-      !this.settings.canComment ||
+      !this.#settings.canComment ||
       cooling;
-    for (const input of this.audienceOptions.querySelectorAll('input')) {
+    for (const input of this.#audienceOptions.querySelectorAll('input')) {
       (input as HTMLInputElement).disabled = frozen;
     }
-    this.syncResultActions();
+    this.#syncResultActions();
   }
 
-  private updateCount(maxBytes: number, bytes = utf8Bytes(normalizeLineEndings(this.textarea.value))): void {
-    this.counter.textContent = this.translate('timeline.composer.byteCount', {
+  #updateCount(maxBytes: number, bytes = utf8Bytes(normalizeLineEndings(this.#textarea.value))): void {
+    this.#counter.textContent = this.#translate('timeline.composer.byteCount', {
       used: bytes,
       max: maxBytes,
     });
   }
 
-  private renderSubmission(
+  #renderSubmission(
     state: TimelineControllerState,
     formAvailable: boolean,
   ): void {
@@ -634,51 +669,51 @@ export class TimelineComposer {
     if (
       phase === 'committed' &&
       submission.submissionId !== null &&
-      submission.submissionId !== this.lastCommittedSubmissionId
+      submission.submissionId !== this.#lastCommittedSubmissionId
     ) {
-      this.lastCommittedSubmissionId = submission.submissionId;
+      this.#lastCommittedSubmissionId = submission.submissionId;
       // Clear exactly the sent audience draft. The editor was locked while the
       // submission was unresolved, so this is the sent snapshot.
-      this.drafts.delete(submission.audience);
-      if (this.activeAudience === submission.audience) {
-        this.textarea.value = '';
+      this.#drafts.delete(submission.audience);
+      if (this.#activeAudience === submission.audience) {
+        this.#textarea.value = '';
       }
     }
     if (phase === 'rejected') {
       // Restore the sent text for correction if this composer still holds it.
-      const draft = this.drafts.get(submission.audience);
-      if (draft !== undefined && this.activeAudience === submission.audience) {
-        if (this.textarea.value !== draft) {
-          this.textarea.value = draft;
+      const draft = this.#drafts.get(submission.audience);
+      if (draft !== undefined && this.#activeAudience === submission.audience) {
+        if (this.#textarea.value !== draft) {
+          this.#textarea.value = draft;
         }
       }
     }
     const locked =
       editorLocked(phase) || submission.checking || submission.reconciliationRequired;
-    this.textarea.readOnly = locked || !this.settings.canComment;
-    for (const input of this.audienceOptions.querySelectorAll('input')) {
+    this.#textarea.readOnly = locked || !this.#settings.canComment;
+    for (const input of this.#audienceOptions.querySelectorAll('input')) {
       (input as HTMLInputElement).disabled = locked;
     }
-    this.resolveButton.hidden = !(
-      this.settings.canResolve &&
+    this.#resolveButton.hidden = !(
+      this.#settings.canResolve &&
       (phase === 'pending' ||
         phase === 'unknown' ||
         submission.checking)
     );
-    this.retryButton.hidden = !(
-      this.settings.canComment &&
+    this.#retryButton.hidden = !(
+      this.#settings.canComment &&
       phase === 'unknown' &&
       !submission.reconciliationRequired &&
       !submission.checking
     );
-    this.form.hidden = !formAvailable || this.hostReplaced;
-    this.form.classList.toggle('is-internal', this.activeAudience === 'internal');
-    this.translateSubmitForPhase(phase);
-    this.updateResolveCooldown(submission);
-    this.updateValidity();
-    this.updateNotice(state);
+    this.#form.hidden = !formAvailable || this.#hostReplaced;
+    this.#form.classList.toggle('is-internal', this.#activeAudience === 'internal');
+    this.#translateSubmitForPhase(phase);
+    this.#updateResolveCooldown(submission);
+    this.#updateValidity();
+    this.#updateNotice(state);
 
-    const noticeText = this.notice.hidden ? '' : (this.notice.textContent ?? '');
+    const noticeText = this.#notice.hidden ? '' : (this.#notice.textContent ?? '');
     const signature = noticeText === ''
       ? ''
       : [
@@ -690,24 +725,24 @@ export class TimelineComposer {
           submission.rejection?.code ?? '',
           noticeText,
         ].join('|');
-    if (signature !== this.lastAnnounceKey) {
-      this.lastAnnounceKey = signature;
+    if (signature !== this.#lastAnnounceKey) {
+      this.#lastAnnounceKey = signature;
       if (noticeText !== '') {
-        this.announcement = noticeText;
+        this.#announcement = noticeText;
       }
     }
   }
 
-  private translateSubmitForPhase(phase: SubmissionPhase): void {
+  #translateSubmitForPhase(phase: SubmissionPhase): void {
     if (phase === 'sending') {
-      this.submitButton.textContent = this.translate('timeline.composer.posting');
+      this.#submitButton.textContent = this.#translate('timeline.composer.posting');
     } else {
-      this.updateSubmitLabel();
+      this.#updateSubmitLabel();
     }
   }
 
-  private updateNotice(state: TimelineControllerState): void {
-    const t = this.translate;
+  #updateNotice(state: TimelineControllerState): void {
+    const t = this.#translate;
     const submission = state.submission;
     const parts: string[] = [];
     if (submission.checking) {
@@ -799,65 +834,68 @@ export class TimelineComposer {
       parts.push(t('timeline.submission.conflict'));
     }
     const text = parts.join(' ').trim();
-    this.notice.textContent = text;
-    this.notice.hidden = text.length === 0;
-    this.notice.classList.toggle('is-error', submission.phase === 'rejected');
+    this.#notice.textContent = text;
+    this.#notice.hidden = text.length === 0;
+    this.#notice.classList.toggle('is-error', submission.phase === 'rejected');
   }
 
-  private updateDraftEvent(state: TimelineControllerState): void {
-    if (this.destroyed) {
+  #updateDraftEvent(state: TimelineControllerState): void {
+    if (this.#destroyed) {
       return;
     }
-    if (!this.settings.canComment && state.submission.phase === 'editing') {
+    // A readonly host normally gets no draft events. Balance an earlier dirty
+    // notification once after resetDrafts(), including synchronous re-entry.
+    if (!this.#settings.canComment && state.submission.phase === 'editing' && !this.#announcedUnsaved) {
       return;
     }
     const submission = state.submission;
-    const hasDraft = (this.drafts.get(this.activeAudience) ?? '').length > 0;
+    const hasDraft = (this.#drafts.get(this.#activeAudience) ?? '').length > 0;
     const frozen =
       editorLocked(submission.phase) || submission.reconciliationRequired;
     const detail = Object.freeze({
       scope: copyScope(state.context.scope),
-      audience: this.activeAudience,
+      audience: this.#activeAudience,
       hasDraft,
       frozen,
       phase: submission.phase,
     });
     const signature = JSON.stringify(detail);
-    if (signature === this.lastDraftSignature) {
+    if (signature === this.#lastDraftSignature) {
       return;
     }
-    this.lastDraftSignature = signature;
-    this.dispatch('timeline-draft-state', detail);
+    this.#lastDraftSignature = signature;
+    this.#announcedUnsaved = hasDraft || frozen;
+    this.#dispatch('timeline-draft-state', detail);
   }
 
-  private updateFormVisibility(): void {
-    if (this.destroyed) {
+  #updateFormVisibility(): void {
+    if (this.#destroyed) {
       return;
     }
-    const capabilities = this.state?.capabilities ?? null;
+    const capabilities = this.#state?.capabilities ?? null;
     const formAvailable =
-      this.settings.canComment &&
-      this.state !== null &&
+      this.#settings.canComment &&
+      this.#state !== null &&
       (capabilities === null
-        ? !this.hideUntilCapabilities
+        ? !this.#hideUntilCapabilities
         : capabilities.commentAudiences.length > 0 &&
           capabilities.maxCommentBytes > 0);
-    const visibleForm = formAvailable && !this.hostReplaced;
-    this.form.hidden = !visibleForm;
+    const visibleForm = formAvailable && !this.#hostReplaced;
+    this.#form.hidden = !visibleForm;
     if (!visibleForm) {
       // A read-only or non-posting surface must not keep input controls in the
       // DOM at all (the T2 demo and a11y contract check this). Result actions
       // live outside the form so an unresolved lookup stays available.
-      this.form.remove();
-    } else if (!this.form.isConnected) {
-      this.parent.insertBefore(this.form, this.notice);
+      this.#form.remove();
+    } else if (!this.#form.isConnected) {
+      this.#parent.insertBefore(this.#form, this.#notice);
     }
-    this.syncResultActions();
+    this.#syncResultActions();
   }
 
-  private syncResultActions(): void {
-    this.resultActions.hidden =
-      this.resolveButton.hidden && this.retryButton.hidden;
+  #syncResultActions(): void {
+    this.#resultActions.hidden =
+      this.#resolveButton.hidden && this.#retryButton.hidden;
   }
 
   /**
@@ -866,8 +904,8 @@ export class TimelineComposer {
    * suppresses concurrency; this UI guard prevents rapid repeat clicks without
    * adding an implicit timer to the controller.
    */
-  private updateResolveCooldown(submission: TimelineControllerState['submission']): void {
-    if (this.destroyed) {
+  #updateResolveCooldown(submission: TimelineControllerState['submission']): void {
+    if (this.#destroyed) {
       return;
     }
     const wait = submission.retryAfterMs ?? 0;
@@ -875,16 +913,16 @@ export class TimelineComposer {
       (submission.phase === 'pending' || submission.phase === 'unknown') &&
       wait > 0;
     const checkingFinished =
-      this.lastCooldownChecking && !submission.checking;
+      this.#lastCooldownChecking && !submission.checking;
     const resultArrived =
-      this.lastCooldownPhase !== submission.phase ||
-      this.lastCooldownRetryAfter !== (submission.retryAfterMs ?? null) ||
+      this.#lastCooldownPhase !== submission.phase ||
+      this.#lastCooldownRetryAfter !== (submission.retryAfterMs ?? null) ||
       checkingFinished;
-    this.lastCooldownPhase = submission.phase;
-    this.lastCooldownChecking = submission.checking;
-    this.lastCooldownRetryAfter = submission.retryAfterMs ?? null;
+    this.#lastCooldownPhase = submission.phase;
+    this.#lastCooldownChecking = submission.checking;
+    this.#lastCooldownRetryAfter = submission.retryAfterMs ?? null;
     if (!applies) {
-      this.clearResolveCooldown();
+      this.#clearResolveCooldown();
       return;
     }
     if (!resultArrived) {
@@ -893,40 +931,40 @@ export class TimelineComposer {
     // Invalidate the old generation before the host-facing cancel. A cancel
     // may synchronously re-enter destroy or context handling; only this call
     // may claim the slot afterwards if no re-entry changed the generation.
-    const clearedGeneration = this.clearResolveCooldown();
-    if (this.destroyed || clearedGeneration !== this.resolveCooldownGeneration) {
+    const clearedGeneration = this.#clearResolveCooldown();
+    if (this.#destroyed || clearedGeneration !== this.#resolveCooldownGeneration) {
       return;
     }
     // Compare elapsed time instead of building `now + wait`: for a very large
     // safe-integer wait that epoch sum can exceed MAX_SAFE_INTEGER and round
     // down, which would shorten the logical cooldown.
     const startedAt = Date.now();
-    const generation = this.resolveCooldownGeneration + 1;
-    this.resolveCooldownGeneration = generation;
-    this.resolveCooldownStartedAt = startedAt;
-    this.resolveCooldownDelayMs = wait;
+    const generation = this.#resolveCooldownGeneration + 1;
+    this.#resolveCooldownGeneration = generation;
+    this.#resolveCooldownStartedAt = startedAt;
+    this.#resolveCooldownDelayMs = wait;
     let timer: ScheduledLongTimer;
     try {
       timer = scheduleLongTimer(browserTimerHost, wait, () => {
         // A stale generation or detached slot must not release a newer
         // cooldown.
         if (
-          this.destroyed ||
-          generation !== this.resolveCooldownGeneration ||
-          this.resolveCooldownStartedAt !== startedAt ||
-          this.resolveCooldownDelayMs !== wait
+          this.#destroyed ||
+          generation !== this.#resolveCooldownGeneration ||
+          this.#resolveCooldownStartedAt !== startedAt ||
+          this.#resolveCooldownDelayMs !== wait
         ) {
           return;
         }
-        this.resolveCooldownTimer = null;
-        this.resolveCooldownStartedAt = 0;
-        this.resolveCooldownDelayMs = 0;
-        this.updateValidity();
+        this.#resolveCooldownTimer = null;
+        this.#resolveCooldownStartedAt = 0;
+        this.#resolveCooldownDelayMs = 0;
+        this.#updateValidity();
       });
     } catch (error) {
-      if (generation === this.resolveCooldownGeneration) {
-        this.resolveCooldownStartedAt = 0;
-        this.resolveCooldownDelayMs = 0;
+      if (generation === this.#resolveCooldownGeneration) {
+        this.#resolveCooldownStartedAt = 0;
+        this.#resolveCooldownDelayMs = 0;
       }
       throw error;
     }
@@ -934,84 +972,86 @@ export class TimelineComposer {
     // this generation while the timer was armed; never install a timer this
     // call no longer owns, and release the returned one instead.
     if (
-      this.destroyed ||
-      generation !== this.resolveCooldownGeneration ||
-      this.resolveCooldownStartedAt !== startedAt ||
-      this.resolveCooldownDelayMs !== wait
+      this.#destroyed ||
+      generation !== this.#resolveCooldownGeneration ||
+      this.#resolveCooldownStartedAt !== startedAt ||
+      this.#resolveCooldownDelayMs !== wait
     ) {
       timer.cancel();
       return;
     }
-    this.resolveCooldownTimer = timer;
+    this.#resolveCooldownTimer = timer;
   }
 
-  private clearResolveCooldown(): number {
+  #clearResolveCooldown(): number {
     // Invalidate in-flight callbacks and detach this generation before the
     // host-facing cancel, which may synchronously re-enter.
-    this.resolveCooldownGeneration += 1;
-    const generation = this.resolveCooldownGeneration;
-    const timer = this.resolveCooldownTimer;
-    this.resolveCooldownTimer = null;
-    this.resolveCooldownStartedAt = 0;
-    this.resolveCooldownDelayMs = 0;
+    this.#resolveCooldownGeneration += 1;
+    const generation = this.#resolveCooldownGeneration;
+    const timer = this.#resolveCooldownTimer;
+    this.#resolveCooldownTimer = null;
+    this.#resolveCooldownStartedAt = 0;
+    this.#resolveCooldownDelayMs = 0;
     if (timer !== null) {
       timer.cancel();
     }
     return generation;
   }
 
-  private resetDrafts(): void {
-    this.drafts.clear();
-    this.textarea.value = '';
-    this.lastDraftSignature = '';
-    this.lastCommittedSubmissionId = null;
-    this.lastAnnounceKey = '';
+  #resetDrafts(): void {
+    this.#composing = false;
+    this.#drafts.clear();
+    this.#textarea.value = '';
+    this.#unmount();
+    this.#lastDraftSignature = '';
+    this.#lastCommittedSubmissionId = null;
+    this.#lastAnnounceKey = '';
     // A pending announcement belongs to the discarded scope/audience. Left in
     // place it would be taken by the next view render and announced as if it
     // described the new generation.
-    this.announcement = null;
+    this.#announcement = null;
   }
 
-  private runSubmit(): void {
-    if (this.destroyed || this.controller === null) {
+  #runSubmit(): void {
+    if (this.#destroyed || this.#controller === null) {
       return;
     }
-    if (!this.settings.canComment || this.submitButton.disabled) {
+    if (this.#composing || !this.#settings.canComment || this.#submitButton.disabled) {
       return;
     }
-    const normalized = normalizeLineEndings(this.textarea.value);
+    const normalized = normalizeLineEndings(this.#textarea.value);
     if (normalized.trim().length === 0) {
       return;
     }
-    const maxBytes = this.maxBytesForState();
+    const maxBytes = this.#maxBytesForState();
     if (utf8Bytes(normalized) > maxBytes) {
-      this.limitError.hidden = false;
+      this.#updateValidity();
       return;
     }
-    if (this.textarea.value !== normalized) {
-      this.textarea.value = normalized;
+    if (this.#textarea.value !== normalized) {
+      this.#textarea.value = normalized;
     }
-    this.drafts.set(this.activeAudience, normalized);
+    this.#drafts.set(this.#activeAudience, normalized);
     try {
-      const result = this.controller.submit({
-        audience: this.activeAudience,
+      const result = this.#controller.submit({
+        audience: this.#activeAudience,
         body: { format: 'plain', text: normalized },
       });
       void result.catch(() => {
-        if (this.destroyed) {
+        if (this.#destroyed) {
           return;
         }
-        this.limitError.textContent = this.translate('timeline.composer.invalid');
-        this.limitError.hidden = false;
+        this.#limitError.textContent = this.#translate('timeline.composer.invalid');
+        this.#limitError.hidden = false;
       });
     } catch {
-      this.limitError.textContent = this.translate('timeline.composer.invalid');
-      this.limitError.hidden = false;
+      this.#limitError.textContent = this.#translate('timeline.composer.invalid');
+      this.#limitError.hidden = false;
     }
   }
 
-  private run(operation: () => Promise<unknown> | undefined): void {
-    if (this.destroyed) {
+  #run(operation: () => Promise<unknown> | undefined): void {
+    if (this.#destroyed) {
       return;
     }
     try {

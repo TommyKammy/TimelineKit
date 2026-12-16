@@ -72,7 +72,7 @@ SSR で保証するのは **`core` と `controller` だけ**です。これら�
 
 ## 4. 配布物の互換性
 
-- package version と DTO の `schemaVersion` は別です。v0.1 候補は `schemaVersion: 1` のみを受け付け、package version は `0.0.0` のまま非公開です。
+- package version と DTO の `schemaVersion` は別です。v0.2.1 は標準 DTO の `schemaVersion: 1` と任意機能の `schemaVersion: 2` を分けて扱います。パッケージは非公開です。
 - 未知の `eventType` は、既知 family かつ認可済み `summary` がある場合だけ汎用行へ fallback します。未知の `schemaVersion` は検証エラーです。
 - 公開 entry の削除・改名・意味変更は破壊的変更です。追加は互換性判断の対象です。v0.x でも破壊的変更には migration note と fixture 更新を付けます。
 - 参照 host の accessVersion は permission mask を束縛する `av3_` 形式です。全 ACL 失効は deny tombstone（全 permission 0）で revision を単調化し、旧 `av2_` cursor は `VIEW_CHANGED` となるため初回再取得が必要です。

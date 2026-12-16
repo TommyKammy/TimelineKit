@@ -90,9 +90,14 @@ describe('M6 search HTTP',()=>{
         expect(()=>host.issueReadMarker(reader,{schemaVersion:2,scope:scopeA,surface:{kind:'main'},targetId:anchorId}))
           .toThrow(expect.objectContaining({code:'ACCESS_DENIED'}));
       }
-      expect((await snapshot(internal.entryId)).status).toBe(403);
       host.redactEntry({scope:scopeA,entryId:change.entryId,mode:'redacted'});
-      expect((await snapshot(change.entryId)).status).toBe(403);
+      for (const target of [internal.entryId, change.entryId, 'absent']) {
+        const miss = await snapshot(target);
+        expect(miss.status).toBe(404);
+        expect(await miss.json()).toEqual({schemaVersion:2, code:'UNAVAILABLE'});
+      }
+      host.updateAccess(reader, {scopes:[]});
+      expect((await snapshot(activity.entryId)).status).toBe(403);
     } finally {await server.close();host.close();removeTempDir(dir);}
   });
   it('reconciles authorized pages across appends and rejects in-range raw writes',async()=>{

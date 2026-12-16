@@ -120,6 +120,12 @@ export function httpStatusFor(code: HostErrorCode): number {
   }
 }
 
+/** Scoped snapshot miss. Never distinguish absent, deleted and undisclosed targets. */
+export class TargetUnavailableError extends HostError {
+  readonly targetUnavailable = true;
+  constructor() { super('UNAVAILABLE'); }
+}
+
 /** True for SQLite lock contention, which is a transient host condition. */
 export function isBusyError(error: unknown): boolean {
   if (error === null || typeof error !== 'object') {

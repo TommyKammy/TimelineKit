@@ -1,4 +1,5 @@
 /** M1 wire contracts. Principal identity is always supplied by the host session. */
+import { copyInput, fields, id, scope } from "./entry-input.js";
 import type {
   ReadonlyScope,
   ReadonlyTimelineEntry,
@@ -7,11 +8,8 @@ import type {
 import { LIMITS } from "../model.js";
 import { validateTimelineEntry } from "../validate.js";
 import {
-  UNSAFE_KEYS,
   codePointLength,
   deepFreeze,
-  hasControlCharacters,
-  hasOnlyValidUnicode,
   jsonUtf8ByteLength,
   utf8ByteLength,
 } from "../internal/json.js";
@@ -88,91 +86,10 @@ const failure = (): ValidationResult<never> => ({
   issues: Object.freeze([Object.freeze({ path: "", code: "TYPE" as const })]),
 });
 type Obj = Record<string, unknown>;
-const invalidInput = Symbol("invalid input");
-// Snapshot only plain JSON data descriptors; never invoke getters or retain caller references.
-function copy(
-  value: unknown,
-  depth = 0,
-  budget = { left: 100000, bytes: LIMITS.pageResponseBytesMax },
-): unknown {
-  if (--budget.left < 0 || --budget.bytes < 0 || depth > 20) throw invalidInput;
-  if (value === null || typeof value === "boolean") return value;
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw invalidInput;
-    return value;
-  }
-  if (typeof value === "string") {
-    if (!hasOnlyValidUnicode(value)) throw invalidInput;
-    budget.bytes -= utf8ByteLength(value);
-    if (budget.bytes < 0) throw invalidInput;
-    return value;
-  }
-  if (typeof value !== "object") throw invalidInput;
-  const proto = Object.getPrototypeOf(value);
-  if (Array.isArray(value)) {
-    const descriptors: Record<string, PropertyDescriptor> =
-      Object.getOwnPropertyDescriptors(value);
-    const length = descriptors.length;
-    const size: unknown = length?.value;
-    if (
-      proto !== Array.prototype ||
-      typeof size !== "number" ||
-      !Number.isSafeInteger(size) ||
-      size < 0 ||
-      size > 10000
-    )
-      throw invalidInput;
-    if (Reflect.ownKeys(descriptors).length !== size + 1) throw invalidInput;
-    return Array.from({ length: size }, (_, i) => {
-      const d = descriptors[String(i)];
-      if (!d || !("value" in d) || !d.enumerable) throw invalidInput;
-      return copy(d.value, depth + 1, budget);
-    });
-  }
-  if (proto !== Object.prototype && proto !== null) throw invalidInput;
-  const descriptors = Object.getOwnPropertyDescriptors(value);
-  const out: Obj = Object.create(null);
-  for (const key of Reflect.ownKeys(descriptors)) {
-    if (
-      typeof key !== "string" ||
-      UNSAFE_KEYS.has(key) ||
-      !hasOnlyValidUnicode(key)
-    )
-      throw invalidInput;
-    budget.bytes -= utf8ByteLength(key);
-    if (budget.bytes < 0) throw invalidInput;
-    const d = descriptors[key]!;
-    if (!("value" in d) || !d.enumerable) throw invalidInput;
-    out[key] = copy(d.value, depth + 1, budget);
-  }
-  return out;
-}
 const obj = (v: unknown): v is Obj =>
   typeof v === "object" && v !== null && !Array.isArray(v);
-function fields(
-  v: unknown,
-  required: string[],
-  optional: string[] = [],
-): v is Obj {
-  return (
-    obj(v) &&
-    required.every((k) => Object.hasOwn(v, k)) &&
-    Object.keys(v).every((k) => required.includes(k) || optional.includes(k))
-  );
-}
-const id = (v: unknown): v is string =>
-  typeof v === "string" &&
-  v.length > 0 &&
-  [...v].length <= LIMITS.identifierCharsMax &&
-  !hasControlCharacters(v);
 const text = (v: unknown, max: number): v is string =>
   typeof v === "string" && utf8ByteLength(v) <= max;
-const scope = (v: unknown): v is ReadonlyScope =>
-  fields(v, ["tenantId", "subject"]) &&
-  id(v.tenantId) &&
-  fields(v.subject, ["type", "id"]) &&
-  id(v.subject.type) &&
-  id(v.subject.id);
 const caps = (v: unknown): v is V2Capabilities =>
   fields(v, ["edit", "delete"]) &&
   typeof v.edit === "boolean" &&
@@ -184,7 +101,7 @@ function validate<T>(
   predicate: (v: unknown) => boolean,
 ): ValidationResult<T> {
   try {
-    const cloned = copy(input);
+    const cloned = copyInput(input, true);
     return predicate(cloned)
       ? { ok: true, value: deepFreeze(cloned as T) }
       : failure();

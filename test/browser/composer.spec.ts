@@ -29,6 +29,26 @@ function receipt(id: string) {
 }
 
 test.describe('T3 plain composer', () => {
+  test('readonly clears a previously announced draft exactly once', async ({ page }) => {
+    await openFixture(page);
+    await setupHarness(page, 'setupElement', { commenting: true, commentAudiences: ['participants'] });
+    const input = page.locator('#timeline-0 textarea.composer-text');
+    await input.fill('unsaved');
+    const changes = await page.evaluate(() => {
+      const el = document.querySelector('#timeline-0')!;
+      const values: boolean[] = [];
+      el.addEventListener('timeline-draft-state', (event) => {
+        values.push((event as CustomEvent).detail.hasDraft);
+      });
+      el.setAttribute('readonly', '');
+      el.setAttribute('theme', 'dark');
+      return values;
+    });
+    expect(changes).toEqual([false]);
+    await page.locator('#timeline-0').evaluate(el => el.removeAttribute('readonly'));
+    await expect(input).toHaveValue('');
+  });
+
   test('shows a labelled internal-note composer and posts only from the button', async ({ page }) => {
     await openFixture(page);
     await setupHarness(page, 'setupFunctional', {
@@ -335,10 +355,17 @@ test.describe('T3 plain composer', () => {
       submissionPollIntervalMs: 60_000,
     });
     await waitForComposer(page);
-    await page.locator(TEXTAREA).fill('12345678901');
+    const input = page.locator(TEXTAREA);
+    await expect(input).not.toHaveAccessibleDescription(/longer than/);
+    await input.fill('12345678901');
+    await expect(input).toHaveAccessibleDescription(/longer than/);
     await expect(page.locator(SUBMIT)).toBeDisabled();
     await expect(page.locator(`${HOST} .composer-limit-error`)).toBeVisible();
     await expect(page.locator(`${HOST} .composer-limit-error`)).toContainText('longer than');
+    await input.fill('1234567890');
+    await expect(input).not.toHaveAccessibleDescription(/longer than/);
+    await expect(input).toHaveAttribute('aria-invalid', 'false');
+    await expect(page.locator(SUBMIT)).toBeEnabled();
     expect(
       await page.evaluate(
         () => (window as unknown as { __tk: { submission: { submitCalls: unknown[] } } }).__tk.submission.submitCalls.length,
@@ -431,6 +458,8 @@ test.describe('T3 composer submission states', () => {
     await waitForComposer(page);
     await page.locator(TEXTAREA).fill('pending comment');
     await page.locator(SUBMIT).click();
+    const snapshot = () => page.evaluate(() => window.__tk!.instance!.getDraftState());
+    expect(await snapshot()).toEqual({ hasDraft: true, frozen: true });
 
     await expect(page.locator(TEXTAREA)).toHaveAttribute('readonly', '');
     await expect(page.locator(`${HOST} input[type="radio"][value="internal"]`)).toBeDisabled();
@@ -454,6 +483,7 @@ test.describe('T3 composer submission states', () => {
       .toBe(callsBefore + 1);
     await expect(page.locator(TEXTAREA)).toHaveValue('');
     await expect(page.locator(TEXTAREA)).not.toHaveAttribute('readonly', '');
+    expect(await snapshot()).toEqual({ hasDraft: false, frozen: false });
     // The SDK never inserted a row itself; the only extra row source is the
     // provider list response.
     await expect(page.locator(`${HOST} [part~="entry"]`)).toHaveCount(entriesBefore);

@@ -1,14 +1,13 @@
+import { identifier as id, parseScope, token, validated as result } from '../wire.js';
+import { array } from '../containers.js';
 /** Optional M6 search helpers. Host performs ACL checks and orders results. */
 import type { ReadonlyScope, ValidationResult } from '../../model.js';
 import { LIMITS } from '../../model.js';
 import {
-  deepFreeze,
-  hasControlCharacters,
   hasOnlyValidUnicode,
   jsonUtf8ByteLength,
   utf8ByteLength,
 } from '../../internal/json.js';
-import { validateV2OperationLookup } from '../index.js';
 
 export type SearchQuery = Readonly<{
   normalized: string;
@@ -54,10 +53,6 @@ export type SearchResponse = Readonly<
 >;
 
 const invalid = Symbol('invalid search input');
-const failure = (): ValidationResult<never> => ({
-  ok: false,
-  issues: Object.freeze([Object.freeze({ path: '', code: 'TYPE' as const })]),
-});
 const japanese =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u30fc\u3005]/u;
 const latinWord = /[\p{Script=Latin}\p{N}\p{M}_]/u;
@@ -99,13 +94,6 @@ function termsFor(value: string, query: boolean): SearchIndexTerms {
     bigrams: unique(bigrams),
     words: unique(value.match(/[\p{Script=Latin}\p{N}\p{M}_]+/gu) ?? []),
   };
-}
-function result<T>(work: () => T): ValidationResult<T> {
-  try {
-    return { ok: true, value: deepFreeze(work()) };
-  } catch {
-    return failure();
-  }
 }
 /** NFKC + Unicode lowercase; whitespace tokens are AND, mixed tokens stay contiguous. */
 export function normalizeSearchQuery(
@@ -281,49 +269,8 @@ function record(
   }
   return output;
 }
-function array(input: unknown, max: number): unknown[] {
-  if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype)
-    throw invalid;
-  const descriptors: Record<string, PropertyDescriptor> =
-    Object.getOwnPropertyDescriptors(input);
-  const size: unknown = descriptors.length?.value;
-  if (
-    typeof size !== 'number' ||
-    !Number.isSafeInteger(size) ||
-    size < 0 ||
-    size > max ||
-    Reflect.ownKeys(descriptors).length !== size + 1
-  )
-    throw invalid;
-  return Array.from({ length: size }, (_, i) => {
-    const descriptor = descriptors[String(i)];
-    if (!descriptor || !('value' in descriptor) || !descriptor.enumerable)
-      throw invalid;
-    return descriptor.value;
-  });
-}
-const id = (value: unknown): value is string =>
-  typeof value === 'string' &&
-  value.length > 0 &&
-  hasOnlyValidUnicode(value) &&
-  [...value].length <= LIMITS.identifierCharsMax &&
-  !hasControlCharacters(value);
 const cursor = (value: unknown): value is string | null =>
-  value === null ||
-  (typeof value === 'string' &&
-    value.length > 0 &&
-    hasOnlyValidUnicode(value) &&
-    !hasControlCharacters(value) &&
-    utf8ByteLength(value) <= LIMITS.cursorBytesMax);
-function parseScope(value: unknown): ReadonlyScope {
-  const parsed = validateV2OperationLookup({
-    schemaVersion: 2,
-    scope: value,
-    operationId: 'scope',
-  });
-  if (!parsed.ok) throw invalid;
-  return parsed.value.scope;
-}
+  value === null || token(value);
 function parseSnippet(value: unknown): SearchSnippet {
   const raw = record(value, ['text', 'ranges']);
   if (

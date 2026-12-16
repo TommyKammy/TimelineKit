@@ -1,4 +1,5 @@
 /** Optional, versioned rich-text wire contract. No editor or DOM dependency. */
+import { fields, id, run, scope } from '../entry-input.js';
 import type {
   Audience,
   ReadonlyScope,
@@ -8,11 +9,7 @@ import type {
 import { LIMITS } from '../../model.js';
 import { validateSubmissionStatus } from '../../validate.js';
 import {
-  UNSAFE_KEYS,
   canonicalJson,
-  deepFreeze,
-  hasControlCharacters,
-  hasOnlyValidUnicode,
   jsonUtf8ByteLength,
   utf8ByteLength,
 } from '../../internal/json.js';
@@ -84,99 +81,8 @@ export type RichDisplay = Readonly<
 >;
 
 const invalidInput = Symbol('invalid rich input');
-const failure = (): ValidationResult<never> => ({
-  ok: false,
-  issues: Object.freeze([Object.freeze({ path: '', code: 'TYPE' as const })]),
-});
-type Obj = Record<string, unknown>;
-function copy(
-  value: unknown,
-  depth = 0,
-  budget = { nodes: 10000, bytes: LIMITS.entryBytesMax },
-): unknown {
-  if (--budget.nodes < 0 || --budget.bytes < 0 || depth > 16)
-    throw invalidInput;
-  if (value === null || typeof value === 'boolean') return value;
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) throw invalidInput;
-    return value;
-  }
-  if (typeof value === 'string') {
-    if (
-      !hasOnlyValidUnicode(value) ||
-      (budget.bytes -= utf8ByteLength(value)) < 0
-    )
-      throw invalidInput;
-    return value;
-  }
-  if (typeof value !== 'object') throw invalidInput;
-  const proto = Object.getPrototypeOf(value);
-  const descriptors: Record<string, PropertyDescriptor> =
-    Object.getOwnPropertyDescriptors(value);
-  if (Array.isArray(value)) {
-    const size: unknown = descriptors.length?.value;
-    if (
-      proto !== Array.prototype ||
-      typeof size !== 'number' ||
-      !Number.isSafeInteger(size) ||
-      size < 0 ||
-      size > 4096 ||
-      Reflect.ownKeys(descriptors).length !== size + 1
-    )
-      throw invalidInput;
-    return Array.from({ length: size }, (_, i) => {
-      const d = descriptors[String(i)];
-      if (!d || !('value' in d) || !d.enumerable) throw invalidInput;
-      return copy(d.value, depth + 1, budget);
-    });
-  }
-  if (proto !== Object.prototype && proto !== null) throw invalidInput;
-  const result: Obj = Object.create(null);
-  for (const key of Reflect.ownKeys(descriptors)) {
-    if (
-      typeof key !== 'string' ||
-      UNSAFE_KEYS.has(key) ||
-      !hasOnlyValidUnicode(key) ||
-      (budget.bytes -= utf8ByteLength(key)) < 0
-    )
-      throw invalidInput;
-    const d = descriptors[key]!;
-    if (!('value' in d) || !d.enumerable) throw invalidInput;
-    result[key] = copy(d.value, depth + 1, budget);
-  }
-  return result;
-}
-function fields(value: unknown, keys: string[]): value is Obj {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    keys.every((k) => Object.hasOwn(value, k)) &&
-    Object.keys(value).every((k) => keys.includes(k))
-  );
-}
-const id = (v: unknown): v is string =>
-  typeof v === 'string' &&
-  v.length > 0 &&
-  [...v].length <= LIMITS.identifierCharsMax &&
-  !hasControlCharacters(v);
-const scope = (v: unknown): v is ReadonlyScope =>
-  fields(v, ['tenantId', 'subject']) &&
-  id(v.tenantId) &&
-  fields(v.subject, ['type', 'id']) &&
-  id(v.subject.type) &&
-  id(v.subject.id);
 const validAudience = (v: unknown): v is Audience =>
   v === 'participants' || v === 'internal';
-function run<T>(input: unknown, parse: (v: unknown) => T): ValidationResult<T> {
-  try {
-    const snapshot = copy(input);
-    if (jsonUtf8ByteLength(snapshot) > LIMITS.entryBytesMax) throw invalidInput;
-    return { ok: true, value: deepFreeze(parse(snapshot)) };
-  } catch {
-    return failure();
-  }
-}
 /** Return the standard serialized HTTPS URL, excluding ambiguous or unsafe inputs. */
 function safeHref(href: unknown): string | null {
   if (

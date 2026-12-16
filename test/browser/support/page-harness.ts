@@ -344,6 +344,10 @@ export type FunctionalSetup = ProviderMode & {
   pageSize?: number;
   retentionLimit?: number;
   renderers?: Record<string, EntryRenderer>;
+  density?: CreateTimelineOptions['density'];
+  controls?: CreateTimelineOptions['controls'];
+  onComposerMount?: CreateTimelineOptions['onComposerMount'];
+  createEntryUrl?: CreateTimelineOptions['createEntryUrl'];
   entryActions?: TimelineEntryActionsResolver;
   openEntry?: boolean;
   readonly?: boolean;
@@ -401,6 +405,10 @@ export function setupFunctional(options: FunctionalSetup = {}): Harness {
     ...(options.renderers === undefined
       ? {}
       : { renderers: options.renderers }),
+    ...(options.density && { density: options.density }),
+    ...(options.controls && { controls: options.controls }),
+    ...(options.onComposerMount && { onComposerMount: options.onComposerMount }),
+    ...(options.createEntryUrl && { createEntryUrl: options.createEntryUrl }),
     ...(options.entryActions === undefined
       ? {}
       : { entryActions: options.entryActions }),
@@ -441,6 +449,10 @@ export type ElementSetup = ProviderMode & {
   pageSize?: number;
   retentionLimit?: number;
   renderers?: Record<string, EntryRenderer>;
+  density?: CreateTimelineOptions['density'];
+  controls?: CreateTimelineOptions['controls'];
+  onComposerMount?: CreateTimelineOptions['onComposerMount'];
+  createEntryUrl?: CreateTimelineOptions['createEntryUrl'];
   entryActions?: TimelineEntryActionsResolver;
   openEntry?: boolean;
   readonly?: boolean;
@@ -471,6 +483,10 @@ function elementConfig(
     ...(options.renderers === undefined
       ? {}
       : { renderers: options.renderers }),
+    ...(options.density && { density: options.density }),
+    ...(options.controls && { controls: options.controls }),
+    ...(options.onComposerMount && { onComposerMount: options.onComposerMount }),
+    ...(options.createEntryUrl && { createEntryUrl: options.createEntryUrl }),
     ...(options.entryActions === undefined
       ? {}
       : { entryActions: options.entryActions }),

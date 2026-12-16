@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "phase": "T4-P02",
-  "measuredAt": "2026-12-03T22:41:31.297Z",
+  "measuredAt": "2026-12-16T06:05:15.884Z",
   "command": "pnpm measure:bundles",
   "toolchain": {
     "node": "v26.13.0",
@@ -56,11 +56,11 @@
     "consumer": "empty temp directory outside the workspace",
     "install": "pnpm install --ignore-scripts --offline",
     "runtimeResolution": "packed @timelinekit/core and @timelinekit/element tarballs only",
-    "coreOverrideReason": "Both packages remain private/unpublished, so the element tarball declares @timelinekit/core at 0.0.0 and the consumer maps it to the local core tarball with pnpm.overrides.",
+    "coreOverrideReason": "Both packages remain private/unpublished, so the element tarball declares @timelinekit/core at the packed version and the consumer maps it to the local core tarball with pnpm.overrides.",
     "externalRuntimeDependencies": [],
     "installedVersions": {
-      "core": "0.0.0",
-      "element": "0.0.0"
+      "core": "0.3.0",
+      "element": "0.3.0"
     },
     "runtimeDependencies": {
       "core": [],
@@ -154,9 +154,9 @@
       "withinBudget": true,
       "sizes": {
         "js": {
-          "rawBytes": 71204,
-          "gzipBytes": 15604,
-          "brotliBytes": 13639
+          "rawBytes": 68472,
+          "gzipBytes": 16002,
+          "brotliBytes": 14047
         },
         "css": {
           "present": false,
@@ -165,19 +165,19 @@
           "brotliBytes": 0
         },
         "combined": {
-          "rawBytes": 71204,
-          "gzipBytes": 15604,
-          "brotliBytes": 13639
+          "rawBytes": 68472,
+          "gzipBytes": 16002,
+          "brotliBytes": 14047
         },
-        "artifactSha256": "f13dd7bc6ca4249066e5a436d3be3719c1b6faa55aa8437073b33e38218a6bcf",
-        "artifactSetSha256": "caf2f503a7407c86ce09fce7038ccb47465abc32484e946f0ab96537eb5c4200",
+        "artifactSha256": "84eeed1e9f54da997a2ca461ddf9171dabfc5f9333bf88f3231ac8f211dd393f",
+        "artifactSetSha256": "639bea02395f20d589a4352758ae96a3023f756330fcc34a5c058d78539a536b",
         "artifacts": [
           {
             "path": "bundle.js",
-            "bytes": 71204,
-            "sha256": "f13dd7bc6ca4249066e5a436d3be3719c1b6faa55aa8437073b33e38218a6bcf",
-            "gzipBytes": 15604,
-            "brotliBytes": 13639
+            "bytes": 68472,
+            "sha256": "84eeed1e9f54da997a2ca461ddf9171dabfc5f9333bf88f3231ac8f211dd393f",
+            "gzipBytes": 16002,
+            "brotliBytes": 14047
           }
         ],
         "jsFiles": [
@@ -217,9 +217,9 @@
       "withinBudget": true,
       "sizes": {
         "js": {
-          "rawBytes": 163728,
-          "gzipBytes": 36546,
-          "brotliBytes": 31121
+          "rawBytes": 159094,
+          "gzipBytes": 38269,
+          "brotliBytes": 32484
         },
         "css": {
           "present": false,
@@ -228,19 +228,19 @@
           "brotliBytes": 0
         },
         "combined": {
-          "rawBytes": 163728,
-          "gzipBytes": 36546,
-          "brotliBytes": 31121
+          "rawBytes": 159094,
+          "gzipBytes": 38269,
+          "brotliBytes": 32484
         },
-        "artifactSha256": "e6af2ccec9d6c4428b3225ab4ce03c951bf3882f5229dbf284f124a01a9fc7fe",
-        "artifactSetSha256": "5152ee0460863ee9679b0dc9a672c76f6f8b73d23f6df16e2ae610b220f4f1c2",
+        "artifactSha256": "ed0ba9547b556ca826205c723d72b0779406267884a8f368aa28dcb492bc19c9",
+        "artifactSetSha256": "3f712307e4f5c997da303769ed64bcc3facdec10b252fbb63b12a9286e77f723",
         "artifacts": [
           {
             "path": "bundle.js",
-            "bytes": 163728,
-            "sha256": "e6af2ccec9d6c4428b3225ab4ce03c951bf3882f5229dbf284f124a01a9fc7fe",
-            "gzipBytes": 36546,
-            "brotliBytes": 31121
+            "bytes": 159094,
+            "sha256": "ed0ba9547b556ca826205c723d72b0779406267884a8f368aa28dcb492bc19c9",
+            "gzipBytes": 38269,
+            "brotliBytes": 32484
           }
         ],
         "jsFiles": [
