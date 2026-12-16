@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
+import { gzipSync } from 'node:zlib';
 import { basename, join, resolve } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
-import { gzipSync } from 'node:zlib';
 import { optionalBrowserCss } from '../../../scripts/optional-browser-css.mjs';
-import { optimizeOptionalBrowser } from '../../../scripts/optimize-optional-browser.mjs';
+import { optimizeOptionalBrowser, precompressBrowserAsset } from '../../../scripts/optimize-optional-browser.mjs';
 
 const adapter = '@timelinekit/nobita-adapter';
 const plain = "import {createTimeline} from '@timelinekit/element'; globalThis.timeline=createTimeline;";
@@ -43,7 +43,7 @@ export function traceOutputs(outputs, entry) {
       if (!/^@(timelinekit|nobita)\//.test(id)) continue;
       assert(!modules.has(id), 'duplicate module ' + id);
       modules.add(id);
-      if (id.startsWith('@nobita/') || id.endsWith('/dist/m3.js')) editor.add(path);
+      if (id.startsWith('@nobita/') || /^@timelinekit\/nobita-adapter\/dist\/(?:m3|editor-input|editor-keyboard|rich-doc)\.js$/.test(id)) editor.add(path);
     }
   }
   return { initial, onReply, all, editor };
@@ -62,7 +62,7 @@ export async function buildViewerBundles(build, temp) {
       globalThis.mountEditView=mountEditView;
       globalThis.loadEditor=()=>import('${adapter}/attachments');`,
   };
-  const metrics = {};
+  const metrics = {}, brotli = {}, gzipBest = {};
   const files = new Map();
   for (const [name, source] of Object.entries(sources)) {
     const entry = join(temp, name + '.js');
@@ -77,19 +77,28 @@ export async function buildViewerBundles(build, temp) {
     const { initial, onReply, all, editor } = traceOutputs(outputs, root);
     if (name === 'eager' || name === 'eagerCombined') assert(editor.has(root), 'missing synchronous editor');
     else for (const path of initial) assert(!editor.has(path), 'editor in ' + name);
-    let initialBytes = 0, replyBytes = 0, total = 0;
+    const empty = () => ({ initial: 0, reply: 0, other: 0, total: 0 });
+    metrics[name] = empty();
+    brotli[name] = empty();
+    gzipBest[name] = empty();
     for (const path of all) {
       const file = result.outputFiles.find(item => item.path === resolve(path));
       const code = await optimizeOptionalBrowser(file.text);
-      const gzip = gzipSync(code);
-      total += gzip.length;
-      if (initial.has(path)) initialBytes += gzip.length;
-      else if (onReply.has(path)) replyBytes += gzip.length;
+      const encoded = precompressBrowserAsset(code);
+      const phase = initial.has(path) ? 'initial' : onReply.has(path) ? 'reply' : 'other';
+      // The historical budget always uses the default gzip level, including in CI.
+      for (const [measures, bytes] of [
+        [metrics[name], gzipSync(code)],
+        [gzipBest[name], encoded.gzip],
+        [brotli[name], encoded.br],
+      ]) {
+        measures[phase] += bytes.length;
+        measures.total += bytes.length;
+      }
       if (name === 'split') files.set('/' + basename(path), {
-        gzip, initial: initial.has(path), onReply: onReply.has(path),
+        ...encoded, initial: initial.has(path), onReply: onReply.has(path),
       });
     }
-    metrics[name] = { initial: initialBytes, reply: replyBytes, other: total - initialBytes - replyBytes, total };
     if (name === 'split') {
       assert(editor.size > 0 && files.size === all.size, 'missing deferred output');
     }
@@ -97,7 +106,7 @@ export async function buildViewerBundles(build, temp) {
   for (const [name, kib] of Object.entries({ search: 40, conversation: 56, split: 60 })) {
     assert(metrics[name].initial <= kib * 1024, name + ' initial gzip ' + metrics[name].initial);
   }
-  return { metrics, files };
+  return { metrics, brotli, gzipBest, files };
 }
 
 // Keep the v0.2.1 consumer intact. Also measure all new exports together with the original ones.

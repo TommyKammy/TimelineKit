@@ -22,7 +22,7 @@ import {
   type UploadState,
 } from '../../../packages/core/src/v2/attachments/index.js';
 // @ts-ignore Node type stripping requires explicit .ts.
-import { scopedRoutes, bytes, safeSegment, readJson as json, error, sameScope, writeStatusError as statusError } from './browser-http.ts';
+import { writeRequest, submissionFields, scopedRoutes, bytes, safeSegment, error, sameScope, writeStatusError as statusError } from './browser-http.ts';
 
 type Options = {
   scope: ReadonlyScope;
@@ -53,30 +53,7 @@ export function createAttachmentHttpClient(options: Options) {
   const clear = () => {
     pending = null;
   };
-  async function request(
-    url: string,
-    method: string,
-    body?: string,
-    signal?: AbortSignal,
-  ): Promise<unknown> {
-    const headers: Record<string, string> = {};
-    if (method !== 'GET') headers['x-timeline-csrf'] = options.csrfToken;
-    if (body !== undefined) headers['content-type'] = 'application/json';
-    const init: RequestInit = {
-      method,
-      headers,
-      credentials: 'same-origin',
-      redirect: 'error',
-      signal: signal ?? null,
-    };
-    if (body !== undefined) init.body = body;
-    const response = await fetcher(url, init);
-    if (!response.ok) {
-      if (response.status === 401 || response.status === 403) clear();
-      throw statusError(response.status);
-    }
-    return json(response);
-  }
+  const request = writeRequest(fetcher, options, clear);
   function checkedState(
     raw: unknown,
     audience: Audience,
@@ -312,32 +289,9 @@ export function createAttachmentHttpClient(options: Options) {
     input: SubmitInput,
     signal?: AbortSignal,
   ): Promise<ReadonlySubmissionStatus> {
-    let parts: Record<string, unknown>;
-    try {
-      const descriptors = Object.getOwnPropertyDescriptors(input);
-      const keys = [
-        'submissionId',
-        'audience',
-        'body',
-        'attachments',
-        'mentions',
-      ];
-      if (
-        Reflect.ownKeys(descriptors).length !== keys.length ||
-        keys.some(
-          (key) =>
-            !descriptors[key] ||
-            !('value' in descriptors[key]!) ||
-            !descriptors[key]!.enumerable,
-        )
-      )
-        throw error('CONTRACT_INVALID');
-      parts = Object.fromEntries(
-        keys.map((key) => [key, descriptors[key]!.value]),
-      );
-    } catch {
-      throw error('CONTRACT_INVALID');
-    }
+    const parts = submissionFields(input, () => [
+      'submissionId', 'audience', 'body', 'attachments', 'mentions',
+    ]);
     const valid = validateAttachmentSubmission({
       schemaVersion: 2,
       scope,

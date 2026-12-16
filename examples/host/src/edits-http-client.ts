@@ -9,7 +9,7 @@ import {
   type EditProjection,
 } from '../../../packages/core/src/v2/edits/index.js';
 // @ts-ignore Node type stripping requires an explicit .ts path.
-import { scopedRoutes, safeSegment, readJson, error, sameScope, writeStatusError as statusError } from './browser-http.ts';
+import { writeRequest, submissionFields, scopedRoutes, safeSegment, readJson, error, sameScope } from './browser-http.ts';
 // @ts-ignore Node type stripping requires explicit .ts.
 import { type HostErrorCode } from './errors.ts';
 
@@ -38,72 +38,43 @@ export function createEditHttpClient(options: Options) {
   const clear = () => {
     pending = null;
   };
-  async function request(
-    path: string,
-    method: 'GET' | 'POST',
-    body?: string,
-    signal?: AbortSignal,
-  ): Promise<unknown> {
-    const headers: Record<string, string> = {};
-    if (method === 'POST') {
-      headers['x-timeline-csrf'] = options.csrfToken;
-      headers['content-type'] = 'application/json';
-    }
-    const init: RequestInit = {
-      method,
-      headers,
-      credentials: 'same-origin',
-      redirect: 'error',
-      signal: signal ?? null,
-    };
-    if (body !== undefined) init.body = body;
-    const response = await fetcher(path, init);
-    if (!response.ok) {
-      if (response.status === 401 || response.status === 403) {
-        clear();
-        throw statusError(response.status);
-      }
-      if (response.status === 409) {
-        let code: HostErrorCode = 'UNAVAILABLE';
-        try {
-          const payload = await readJson(response, 4096);
+  const request = writeRequest(fetcher, options, clear, async (response, signal) => {
+    let code: HostErrorCode = 'UNAVAILABLE';
+    try {
+      const payload = await readJson(response, 4096);
+      if (
+        payload &&
+        typeof payload === 'object' &&
+        !Array.isArray(payload) &&
+        Object.keys(payload).length === 1 &&
+        Object.hasOwn(payload, 'error')
+      ) {
+        const item = (payload as { error: unknown }).error;
+        if (
+          item &&
+          typeof item === 'object' &&
+          !Array.isArray(item) &&
+          Object.keys(item).length === 2 &&
+          Object.hasOwn(item, 'code') &&
+          Object.hasOwn(item, 'message') &&
+          typeof (item as { message: unknown }).message === 'string'
+        ) {
+          const candidate = (item as { code: unknown }).code;
           if (
-            payload &&
-            typeof payload === 'object' &&
-            !Array.isArray(payload) &&
-            Object.keys(payload).length === 1 &&
-            Object.hasOwn(payload, 'error')
-          ) {
-            const item = (payload as { error: unknown }).error;
-            if (
-              item &&
-              typeof item === 'object' &&
-              !Array.isArray(item) &&
-              Object.keys(item).length === 2 &&
-              Object.hasOwn(item, 'code') &&
-              Object.hasOwn(item, 'message') &&
-              typeof (item as { message: unknown }).message === 'string'
-            ) {
-              const candidate = (item as { code: unknown }).code;
-              if (
-                candidate === 'VIEW_CHANGED' ||
-                candidate === 'IDEMPOTENCY_CONFLICT' ||
-                candidate === 'RECONCILIATION_REQUIRED'
-              )
-                code = candidate;
-            }
-          }
-        } catch {
-          if (signal?.aborted) throw signal.reason;
-          /* A malformed error never turns an unknown result into success. */
+            candidate === 'VIEW_CHANGED' ||
+            candidate === 'IDEMPOTENCY_CONFLICT' ||
+            candidate === 'RECONCILIATION_REQUIRED'
+          )
+            code = candidate;
         }
-        if (code === 'VIEW_CHANGED') clear();
-        throw error(code);
       }
-      throw statusError(response.status);
+    } catch {
+      if (signal?.aborted) throw signal.reason;
+      /* A malformed error never turns an unknown result into success. */
     }
-    return readJson(response);
-  }
+    if (code === 'VIEW_CHANGED') clear();
+    throw error(code);
+  });
   function result(
     raw: unknown,
     operationId: string,
@@ -159,9 +130,7 @@ export function createEditHttpClient(options: Options) {
     input: EditRequest,
     signal?: AbortSignal,
   ): Promise<V2OperationResult> {
-    let parts: Record<string, unknown>;
-    try {
-      const descriptors = Object.getOwnPropertyDescriptors(input);
+    const parts = submissionFields(input, (descriptors) => {
       const action = descriptors.action?.value;
       const keys = [
         'operationId',
@@ -172,22 +141,8 @@ export function createEditHttpClient(options: Options) {
         ...(action === 'edit' ? ['body', 'attachments', 'mentions'] : []),
       ];
       if (action === 'delete' && descriptors.reason) keys.push('reason');
-      if (
-        Reflect.ownKeys(descriptors).length !== keys.length ||
-        keys.some(
-          (key) =>
-            !descriptors[key] ||
-            !('value' in descriptors[key]!) ||
-            !descriptors[key]!.enumerable,
-        )
-      )
-        throw error('CONTRACT_INVALID');
-      parts = Object.fromEntries(
-        keys.map((key) => [key, descriptors[key]!.value]),
-      );
-    } catch {
-      throw error('CONTRACT_INVALID');
-    }
+      return keys;
+    });
     const valid = validateEditCommand({ schemaVersion: 2, scope, ...parts });
     if (!valid.ok || !sameScope(valid.value.scope, scope))
       throw error('CONTRACT_INVALID');

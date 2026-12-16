@@ -1,10 +1,13 @@
 import {
+  existsSync,
+  linkSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -28,12 +31,49 @@ describe('optional browser ESM optimizer', () => {
         `export function inspect(value) { const data = { stableProperty: value + 1, label: '日本語' }; return data; }`,
       );
       execFileSync(process.execPath, [cli, input, output]);
+      expect(existsSync(output + '.gz')).toBe(false);
+      expect(existsSync(output + '.br')).toBe(false);
       const source = readFileSync(output, 'utf8');
       expect(source).not.toMatch(/[^\x00-\x7f]/u);
       const result = (await import(pathToFileURL(output).href)) as {
         inspect(value: number): { stableProperty: number; label: string };
       };
       expect(result.inspect(2)).toEqual({ stableProperty: 3, label: '日本語' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('precompresses the same optimized module with both content encodings', () => {
+    const dir = fixture();
+    try {
+      const input = join(dir, 'source.mjs');
+      const output = join(dir, 'output.mjs');
+      writeFileSync(input, "export const label = '日本語😀';");
+      execFileSync(process.execPath, [cli, '--', '--precompress', input, output]);
+      const expected = readFileSync(output);
+      expect(brotliDecompressSync(readFileSync(output + '.br'))).toEqual(expected);
+      const gzip = readFileSync(output + '.gz');
+      expect(gunzipSync(gzip)).toEqual(expected);
+      expect(gzip).toEqual(gzipSync(expected, { level: 9 }));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('rejects aliased sidecars before modifying any of the three outputs', () => {
+    const dir = fixture();
+    try {
+      const input = join(dir, 'source.mjs');
+      const output = join(dir, 'output.mjs');
+      writeFileSync(input, 'export const value = 1;');
+      writeFileSync(output, 'original');
+      for (const target of [input, output]) {
+        linkSync(target, output + '.br');
+        expect(spawnSync(process.execPath, [cli, '--precompress', input, output]).status).toBe(1);
+        expect(readFileSync(input, 'utf8')).toBe('export const value = 1;');
+        expect(readFileSync(output, 'utf8')).toBe('original');
+        expect(existsSync(output + '.gz')).toBe(false);
+        rmSync(output + '.br');
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

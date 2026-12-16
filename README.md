@@ -91,7 +91,7 @@ Use `density: 'compact'` and `controls: { filter: false, refresh: false, details
 when the host supplies these controls. A trusted host can bind mentions in
 `onComposerMount({ textarea, container, signal })` and release them on abort.
 Check both `hasDraft` and `frozen` from `getDraftState()` before closing the pane.
-See the [M4 Prood integration and measurements](docs/measurements/v0.3-m4.md) and the [subsequent regression fixes and sizes](docs/measurements/v0.3-review-fixes.md).
+See the [M4 Prood integration and measurements](docs/measurements/v0.3-m4.md) and the [subsequent regression fixes and sizes](docs/measurements/v0.3-review-fixes.md). The [M5-1 size comparison](docs/measurements/v0.3-m5-1.md) covers optional precompression and browser checks.
 
 ## Development
 

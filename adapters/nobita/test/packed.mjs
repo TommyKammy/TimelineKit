@@ -6,7 +6,7 @@ import {join, resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {gzipSync,constants} from 'node:zlib';
-import {optimizeOptionalBrowser} from '../../../scripts/optimize-optional-browser.mjs';
+import {optimizeOptionalBrowser,precompressBrowserAsset} from '../../../scripts/optimize-optional-browser.mjs';
 import {optionalBrowserCss} from '../../../scripts/optional-browser-css.mjs';
 import {buildViewerBundles, buildFullWithViewer} from './viewer-bundles.mjs';
 import {verifyViewerBrowser} from './viewer-browser.mjs';
@@ -52,6 +52,13 @@ try {
  await writeFile(join(temp,'installed-full.js'),`import {createTimeline} from '@timelinekit/element'; import * as a from '@timelinekit/nobita-adapter'; import * as b from '@timelinekit/nobita-adapter/attachments'; import * as c from '@timelinekit/nobita-adapter/edits'; import * as d from '@timelinekit/nobita-adapter/sync'; import * as e from '@timelinekit/nobita-adapter/search'; import * as f from '@timelinekit/nobita-adapter/conversation'; import * as g from ${JSON.stringify(timeline+'/examples/host/src/rich-http-client.ts')}; import * as h from ${JSON.stringify(timeline+'/examples/host/src/attachments-http-client.ts')}; import * as i from ${JSON.stringify(timeline+'/examples/host/src/edits-http-client.ts')}; import * as j from ${JSON.stringify(timeline+'/examples/host/src/sync-http-client.ts')}; import * as k from ${JSON.stringify(timeline+'/examples/host/src/conversation-http-client.ts')}; globalThis.timeline=createTimeline; globalThis.optional={a,b,c,d,e,f,g,h,i,j,k};`);
  const packedCore={name:'packed-core',setup(build){build.onResolve({filter:/packages\/core\/src\//},args=>{const match=args.path.match(/packages\/core\/src\/(.*)$/);return match ? {path:realpathSync(join(temp,'node_modules/@timelinekit/core/dist',match[1]))} : null;});}};
  const sizes = {}, optimized = {}, terserOnly = {};
+ const brotli={}, gzipBest={};
+ function measureSidecars(name,output){
+  const encoded=precompressBrowserAsset(output);
+  brotli[name]=encoded.br.length;
+  gzipBest[name]=encoded.gzip.length;
+  return encoded;
+ }
  let optimizedFull;
  for (const mode of ['installed-plain','installed-combined','installed-full','plain','plus','plus-m3','plus-m4','plus-m5','plus-m6','plus-combined']) {
   const built = await build({
@@ -82,6 +89,7 @@ try {
    });
    const output=await optimizeOptionalBrowser(cssBuild.outputFiles[0].text);
    optimized[mode]=gzipSync(Buffer.from(output),{level:constants.Z_DEFAULT_COMPRESSION}).length;
+   measureSidecars(mode,output);
    if(mode==='installed-full') optimizedFull=output;
   }
  }
@@ -95,12 +103,21 @@ try {
  const linkedBytes=gzipSync(linked).length;
  const linkedDelta=linkedBytes-optimized['installed-plain'];
  if(linkedDelta>163840) throw Error(`Optional browser delta including host links ${linkedDelta} exceeds 163840 bytes`);
- const {metrics, files}=await buildViewerBundles(build,temp);
+ const sidecars=measureSidecars('linkedBytes',linked);
+ gzipBest.linkedDelta=gzipBest.linkedBytes-gzipBest['installed-plain'];
+ brotli.linkedDelta=brotli.linkedBytes-brotli['installed-plain'];
+ const {metrics, brotli:viewerBrotli, gzipBest:viewerGzipBest, files}=await buildViewerBundles(build,temp);
+ gzipBest.metrics=viewerGzipBest;
+ brotli.metrics=viewerBrotli;
  const viewerBrowsers=await verifyViewerBrowser(files);
  browserServer=createServer((request,response)=>{
-  if(request.url==='/') {
+  if(request.url==='/' || request.url==='/linked') {
    response.writeHead(200,{'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'"});
-   response.end('<!doctype html><div id="host"></div><div id="render"></div><script src="/monitor.js"></script><script type="module" src="/app.js"></script>');
+   const script=request.url==='/linked'?'/linked.js':'/app.js';
+   response.end('<!doctype html><div id="host"></div><div id="render"></div><script src="/monitor.js"></script><script type="module" src="'+script+'"></script>');
+  } else if(request.url==='/linked.js') {
+   response.writeHead(200,{'content-type':'text/javascript; charset=utf-8','content-encoding':'br','content-length':sidecars.br.length});
+   response.end(sidecars.br);
   } else if(request.url==='/monitor.js') {
    response.writeHead(200,{'content-type':'text/javascript; charset=utf-8'});
    response.end("globalThis.violations=[];addEventListener('securitypolicyviolation',event=>violations.push(event.violatedDirective));");
@@ -132,6 +149,9 @@ try {
   const transfer=new DataTransfer(); transfer.setData('text/plain','# Heading\n\n- literal'); transfer.setData('text/html','<img src=x onerror=alert(1)>');
   target.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,composed:true,cancelable:true,clipboardData:transfer}));
   const pasted=handle.snapshot()?.plainText || ''; const literal=pasted.includes('# Heading\n\n- literal') && !pasted.includes('onerror');
+  handle.setReadonly(true);
+  target.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,composed:true,cancelable:true,clipboardData:transfer}));
+  const readonlyPaste=handle.snapshot()?.plainText===pasted;
   let sends=0; const imeHost=document.createElement('div'); document.body.append(imeHost); const ime=mountNobitaComposer(imeHost,{initialBody:body,onSend(){sends++;}}); const imeShadow=imeHost.firstElementChild.firstElementChild.shadowRoot; const input=imeShadow.querySelector('[contenteditable=true]'); input.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,composed:true})); imeHost.querySelector('button').click(); await Promise.resolve(); const imeGuard=sends===0; input.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,composed:true})); ime.destroy();
   handle.destroy(); const revoked=handle.snapshot()===null && !host.textContent;
   let resolveLate, lookups=0; const seen=[]; const calls=[];
@@ -142,10 +162,20 @@ try {
   let invoked=0, disposed; const reentrant=createRichSubmissionCoordinator({scope:{tenantId:'t',subject:{type:'ticket',id:'1'}},audience:'internal',newSubmissionId:()=> 'other',onChange:s=>{if(s.status==='pending') reentrant.destroy();},transport:{submit:async()=>{invoked++;return {status:'unknown'}},lookup:async()=>({status:'unknown'})}}); await reentrant.submit(body); disposed=invoked===0 && reentrant.state()===null;
   let lateResolve; const raceHost=document.createElement('div'); document.body.append(raceHost); const raced=[]; const managed=api.mountManagedNobitaComposer(raceHost,{scope:{tenantId:'t',subject:{type:'ticket',id:'1'}},audience:'internal',accessVersion:'old',newSubmissionId:()=> 'race',onChange:s=>raced.push(s.status),transport:{submit:async()=>({status:'unknown'}),lookup:()=>new Promise(resolve=>lateResolve=resolve)}}); managed.focus(); const raceSurface=raceHost.lastElementChild.firstElementChild.shadowRoot; const raceTarget=raceSurface.activeElement; raceTarget.dispatchEvent(new InputEvent('beforeinput',{bubbles:true,composed:true,cancelable:true,inputType:'insertText',data:'secret'})); raceHost.querySelectorAll('button')[2].click(); await new Promise(r=>setTimeout(r,0)); const frozenBefore=managed.snapshot()?.plainText; raceTarget.dispatchEvent(new InputEvent('beforeinput',{bubbles:true,composed:true,cancelable:true,inputType:'insertText',data:'leak'})); const frozen=managed.snapshot()?.plainText===frozenBefore && raceHost.querySelectorAll('button')[2].disabled; const racePending=managed.lookup(); managed.updateAccessVersion('new'); lateResolve({status:'unknown'}); await racePending; const accessRace=managed.state()===null && managed.snapshot()===null && raceHost.textContent==='' && raced.join(',')==='pending,unknown,pending';
   let accessLost=0; const denied=createRichSubmissionCoordinator({scope:{tenantId:'t',subject:{type:'ticket',id:'1'}},audience:'internal',newSubmissionId:()=> 'denied',onAccessLost:()=>accessLost++,transport:{submit:async()=>{throw Object.assign(new Error('denied'),{code:'FORBIDDEN'});},lookup:async()=>({status:'unknown'})}}); await denied.submit(body); denied.destroy(); const forbidden=accessLost===1 && denied.state()===null;
-  return {roundtrip,safeRender,unknownSafe,unsafeSafe,literal,revoked,same,late,imeGuard,pendingNoResend,disposed,accessRace,forbidden,frozen,pasted};
+  return {roundtrip,readonlyPaste,safeRender,unknownSafe,unsafeSafe,literal,revoked,same,late,imeGuard,pendingNoResend,disposed,accessRace,forbidden,frozen,pasted};
  });
  const violations=await page.evaluate(()=>globalThis.violations);
  if(pageErrors.length||violations.length) throw Error(`Optimized consumer browser errors: ${JSON.stringify({pageErrors,violations})}`);
- console.log(JSON.stringify({sha,node:process.version,zlib:process.versions.zlib,noDuplicatePhysicalCoreModules:true,plainBundleExcludesNobita:true,optimizedFullBrowserLoaded:true,optimizedCspTrustedTypes:true,browser:browser.version(),packedM3:true,packedM4:true,packedM5:true,packedM6:true,packedM7:true,viewerBrowsers,metrics,gzip:{...sizes,terserOnly,allBytes,allDelta,linkedBytes,linkedDelta,delta:sizes.plus-sizes.plain,m3Delta:sizes["plus-m3"]-sizes.plain,m4Delta:sizes["plus-m4"]-sizes.plain,m5Delta:sizes["plus-m5"]-sizes.plain,m6Delta:sizes["plus-m6"]-sizes.plain,combinedDelta:sizes["plus-combined"]-sizes.plain,installedCombinedDelta:sizes["installed-combined"]-sizes["installed-plain"],installedFullDelta:sizes["installed-full"]-sizes["installed-plain"],optimizedPlain:optimized['installed-plain'],optimizedFull:optimized['installed-full'],optimizedFullDelta:optimizedDelta,optimizedBudget:163840,method:'esbuild minify, Node gzip default compression; TimelineKit element plus packed adapter; optimized values use static CSS syntax and whitespace minification and the optional-browser Terser build'},result},null,2));
+ // Exercise the measured version with all original exports, viewer and host links together.
+ await page.goto(new URL('/linked',page.url()).href);
+ await page.evaluate((bytes)=>{
+  const resource=performance.getEntriesByName(new URL('/linked.js',location.href).href)[0];
+  if(resource?.encodedBodySize!==bytes || globalThis.violations.length ||
+     typeof globalThis.viewer?.mountConversationView!=='function' ||
+     typeof globalThis.links?.createEntryUrl!=='function' ||
+     Object.keys(globalThis.optional).length!==11) throw Error('Brotli full consumer failed');
+ },brotli.linkedBytes);
+ if(pageErrors.length) throw Error(JSON.stringify(pageErrors));
+ console.log(JSON.stringify({linkedBrotliLoaded:true,sha,node:process.version,zlib:process.versions.zlib,noDuplicatePhysicalCoreModules:true,plainBundleExcludesNobita:true,optimizedFullBrowserLoaded:true,optimizedCspTrustedTypes:true,browser:browser.version(),packedM3:true,packedM4:true,packedM5:true,packedM6:true,packedM7:true,viewerBrowsers,metrics,brotli,gzipBest,gzip:{...sizes,terserOnly,allBytes,allDelta,linkedBytes,linkedDelta,delta:sizes.plus-sizes.plain,m3Delta:sizes["plus-m3"]-sizes.plain,m4Delta:sizes["plus-m4"]-sizes.plain,m5Delta:sizes["plus-m5"]-sizes.plain,m6Delta:sizes["plus-m6"]-sizes.plain,combinedDelta:sizes["plus-combined"]-sizes.plain,installedCombinedDelta:sizes["installed-combined"]-sizes["installed-plain"],installedFullDelta:sizes["installed-full"]-sizes["installed-plain"],optimizedPlain:optimized['installed-plain'],optimizedFull:optimized['installed-full'],optimizedFullDelta:optimizedDelta,optimizedBudget:163840,method:'esbuild minify, Node gzip default compression; TimelineKit element plus packed adapter; optimized values use static CSS syntax and whitespace minification and the optional-browser Terser build'},result},null,2));
  if(Object.entries(result).some(([key,value])=>key!=='pasted' && !value)) process.exitCode=1;
 } finally {await browser?.close(); if(browserServer?.listening) await new Promise((resolve,reject)=>browserServer.close(error=>error?reject(error):resolve())); await rm(temp,{recursive:true,force:true});}

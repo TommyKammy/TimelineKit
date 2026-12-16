@@ -1,3 +1,4 @@
+import { failure as fail, identifier as id, parseScope, sameScope, token, validated } from '../wire.js';
 import { array, record } from '../containers.js';
 /** Negotiated M7 main/thread state; existing M5 wire remains unchanged. */
 import type {
@@ -10,10 +11,7 @@ import { LIMITS } from '../../model.js';
 import {
   canonicalJson,
   deepFreeze,
-  hasControlCharacters,
-  hasOnlyValidUnicode,
   jsonUtf8ByteLength,
-  utf8ByteLength,
 } from '../../internal/json.js';
 import {
   applySyncFrame,
@@ -32,7 +30,6 @@ import {
 } from '../sync/index.js';
 import { sha256 } from '../sync/sha256.js';
 import type { EditProjection } from '../edits/index.js';
-import { validateV2OperationLookup } from '../index.js';
 import { validateSubmissionStatus } from '../../validate.js';
 import {
   validateAttachmentSubmission,
@@ -266,22 +263,6 @@ export type ConversationView = Readonly<{
 }>;
 
 const invalid = Symbol('invalid conversation contract');
-const fail = (): ValidationResult<never> => ({
-  ok: false,
-  issues: Object.freeze([Object.freeze({ path: '', code: 'TYPE' as const })]),
-});
-const id = (v: unknown): v is string =>
-  typeof v === 'string' &&
-  v.length > 0 &&
-  hasOnlyValidUnicode(v) &&
-  [...v].length <= LIMITS.identifierCharsMax &&
-  !hasControlCharacters(v);
-const token = (v: unknown): v is string =>
-  typeof v === 'string' &&
-  v.length > 0 &&
-  hasOnlyValidUnicode(v) &&
-  !hasControlCharacters(v) &&
-  utf8ByteLength(v) <= LIMITS.cursorBytesMax;
 const counter = (v: unknown, min = 0): v is number =>
   typeof v === 'number' && Number.isSafeInteger(v) && v >= min;
 function surface(value: unknown): ConversationSurface {
@@ -455,22 +436,11 @@ function bindPageMetadata(
   }
 }
 function parsed<T>(work: () => T): ValidationResult<T> {
-  try {
+  return validated(() => {
     const value = work();
     if (jsonUtf8ByteLength(value) > LIMITS.pageResponseBytesMax) throw invalid;
-    return { ok: true, value: deepFreeze(value) };
-  } catch {
-    return fail();
-  }
-}
-function parseScope(value: unknown): ReadonlyScope {
-  const result = validateV2OperationLookup({
-    schemaVersion: 2,
-    scope: value,
-    operationId: 'scope',
+    return value;
   });
-  if (!result.ok) throw invalid;
-  return result.value.scope;
 }
 export function validateReadMarkerRequest(
   input: unknown,
@@ -564,10 +534,14 @@ export function validateMarkReadLookup(
     };
   });
 }
-export function validateMarkReadResult(
+type Uncommitted = Exclude<MarkReadResult, { status: 'committed' }>;
+
+function operationResult<T>(
   input: unknown,
-): ValidationResult<MarkReadResult> {
-  return parsed(() => {
+  fields: string[],
+  committed: (v: Record<string, unknown>, operationId: string) => T,
+): ValidationResult<T | Uncommitted> {
+  return parsed<T | Uncommitted>(() => {
     if (!input || typeof input !== 'object') throw invalid;
     const status = Object.getOwnPropertyDescriptor(input, 'status');
     if (!status || !('value' in status)) throw invalid;
@@ -575,30 +549,13 @@ export function validateMarkReadResult(
     const v = record(
       input,
       status.value === 'committed'
-        ? [...base, 'scope', 'surface', 'accessVersion', 'read']
+        ? [...base, 'scope', 'surface', 'accessVersion', ...fields]
         : status.value === 'rejected'
           ? [...base, 'code']
           : base,
     );
     if (v.schemaVersion !== 2 || !id(v.operationId)) throw invalid;
-    if (v.status === 'committed') {
-      const s = surface(v.surface),
-        self = read(v.read);
-      if (
-        !id(v.accessVersion) ||
-        (s.kind === 'thread' && self.firstUnreadEntryId === s.rootId)
-      )
-        throw invalid;
-      return {
-        schemaVersion: 2,
-        operationId: v.operationId,
-        status: 'committed',
-        scope: parseScope(v.scope),
-        surface: s,
-        accessVersion: v.accessVersion,
-        read: self,
-      };
-    }
+    if (v.status === 'committed') return committed(v, v.operationId);
     if (
       v.status === 'rejected' &&
       (v.code === 'NOT_ALLOWED' || v.code === 'INVALID_OPERATION')
@@ -616,6 +573,28 @@ export function validateMarkReadResult(
     )
       return { schemaVersion: 2, operationId: v.operationId, status: v.status };
     throw invalid;
+  });
+}
+export function validateMarkReadResult(
+  input: unknown,
+): ValidationResult<MarkReadResult> {
+  return operationResult<Extract<MarkReadResult, { status: 'committed' }>>(input, ['read'], (v, operationId) => {
+    const s = surface(v.surface),
+      self = read(v.read);
+    if (
+      !id(v.accessVersion) ||
+      (s.kind === 'thread' && self.firstUnreadEntryId === s.rootId)
+    )
+      throw invalid;
+    return {
+      schemaVersion: 2,
+      operationId,
+      status: 'committed',
+      scope: parseScope(v.scope),
+      surface: s,
+      accessVersion: v.accessVersion,
+      read: self,
+    };
   });
 }
 export function validateReplySubmission(
@@ -814,56 +793,17 @@ export function validateReactionLookup(
 export function validateReactionResult(
   input: unknown,
 ): ValidationResult<ReactionResult> {
-  return parsed(() => {
-    if (!input || typeof input !== 'object') throw invalid;
-    const status = Object.getOwnPropertyDescriptor(input, 'status');
-    if (!status || !('value' in status)) throw invalid;
-    const base = ['schemaVersion', 'operationId', 'status'];
-    const v = record(
-      input,
-      status.value === 'committed'
-        ? [
-            ...base,
-            'scope',
-            'surface',
-            'accessVersion',
-            'targetId',
-            'aggregate',
-          ]
-        : status.value === 'rejected'
-          ? [...base, 'code']
-          : base,
-    );
-    if (v.schemaVersion !== 2 || !id(v.operationId)) throw invalid;
-    if (v.status === 'committed') {
-      if (!id(v.accessVersion)) throw invalid;
-      const key = reactionTarget(v.scope, v.surface, v.operationId, v.targetId);
-      const values = reactions([v.aggregate], key.surface);
-      if (values[0]?.targetId !== key.targetId) throw invalid;
-      return {
-        ...key,
-        accessVersion: v.accessVersion,
-        status: 'committed',
-        aggregate: values[0],
-      };
-    }
-    if (
-      v.status === 'rejected' &&
-      (v.code === 'NOT_ALLOWED' || v.code === 'INVALID_OPERATION')
-    )
-      return {
-        schemaVersion: 2,
-        operationId: v.operationId,
-        status: 'rejected',
-        code: v.code,
-      };
-    if (
-      v.status === 'pending' ||
-      v.status === 'unknown' ||
-      v.status === 'expired'
-    )
-      return { schemaVersion: 2, operationId: v.operationId, status: v.status };
-    throw invalid;
+  return operationResult<Extract<ReactionResult, { status: 'committed' }>>(input, ['targetId', 'aggregate'], (v, operationId) => {
+    if (!id(v.accessVersion)) throw invalid;
+    const key = reactionTarget(v.scope, v.surface, operationId, v.targetId);
+    const values = reactions([v.aggregate], key.surface);
+    if (values[0]?.targetId !== key.targetId) throw invalid;
+    return {
+      ...key,
+      accessVersion: v.accessVersion,
+      status: 'committed',
+      aggregate: values[0],
+    };
   });
 }
 export function validateConversationSnapshot(
@@ -1109,10 +1049,6 @@ const reset = (
   deepFreeze({ phase: 'reset_required', generation, reason });
 const revoked = (generation: number): ConversationState =>
   deepFreeze({ phase: 'revoked', generation });
-const sameScope = (a: ReadonlyScope, b: ReadonlyScope) =>
-  a.tenantId === b.tenantId &&
-  a.subject.type === b.subject.type &&
-  a.subject.id === b.subject.id;
 function mergeVersioned<T extends { revision: number }>(
   current: readonly T[],
   incoming: readonly T[],

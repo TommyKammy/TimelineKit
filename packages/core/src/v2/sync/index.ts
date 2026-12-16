@@ -1,3 +1,4 @@
+import { failure, identifier, sameScope, token, validated } from '../wire.js';
 import { array, record } from '../containers.js';
 /** Transport-neutral M5 snapshot/delta reducer; no timers, I/O, or credentials. */
 import type { ReadonlyScope, ValidationResult } from '../../model.js';
@@ -5,10 +6,7 @@ import { LIMITS } from '../../model.js';
 import {
   canonicalJson,
   deepFreeze,
-  hasControlCharacters,
-  hasOnlyValidUnicode,
   jsonUtf8ByteLength,
-  utf8ByteLength,
 } from '../../internal/json.js';
 import { validateV2Page, type V2Page } from '../index.js';
 import { validateEditProjection, type EditProjection } from '../edits/index.js';
@@ -96,27 +94,6 @@ const MAX_OVERLAY = 100,
   MAX_OVERLAY_BYTES = 1024 * 1024,
   MAX_HISTORY = 32;
 const invalid = Symbol('invalid sync contract');
-const failure = (): ValidationResult<never> => ({
-  ok: false,
-  issues: Object.freeze([Object.freeze({ path: '', code: 'TYPE' as const })]),
-});
-/** Read closed data descriptors only; nested DTOs are copied by v2 validators. */
-const token = (v: unknown): v is string =>
-  typeof v === 'string' &&
-  v.length > 0 &&
-  hasOnlyValidUnicode(v) &&
-  !hasControlCharacters(v) &&
-  utf8ByteLength(v) <= LIMITS.cursorBytesMax;
-const identifier = (v: unknown): v is string =>
-  typeof v === 'string' &&
-  v.length > 0 &&
-  hasOnlyValidUnicode(v) &&
-  [...v].length <= LIMITS.identifierCharsMax &&
-  !hasControlCharacters(v);
-const sameScope = (a: ReadonlyScope, b: ReadonlyScope) =>
-  a.tenantId === b.tenantId &&
-  a.subject.type === b.subject.type &&
-  a.subject.id === b.subject.id;
 /** Projection versions order one entry only; capabilities remain independent. */
 function monotonic(current: SyncEntry, incoming: SyncEntry): boolean {
   const oldEntry = current.entry,
@@ -134,13 +111,6 @@ function monotonic(current: SyncEntry, incoming: SyncEntry): boolean {
 }
 function validGeneration(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0;
-}
-function validated<T>(parse: () => T): ValidationResult<T> {
-  try {
-    return { ok: true, value: deepFreeze(parse()) };
-  } catch {
-    return failure();
-  }
 }
 function ensureSize(value: unknown, max: number): void {
   if (jsonUtf8ByteLength(value) > max) throw invalid;

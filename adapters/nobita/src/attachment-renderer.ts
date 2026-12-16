@@ -1,6 +1,6 @@
 import { actionButton, createElement } from "./dom.js";
 import type { ReadonlyScope } from "@timelinekit/core";
-import type { RichInline } from "@timelinekit/core/v2/rich";
+import { appendBody } from "./rich-renderer.js";
 import { validateAttachmentProjection, type AttachmentView } from "@timelinekit/core/v2/attachments";
 import type { AttachmentComposerTransport } from "./m3.js";
 import { sameScope, authError } from "./access.js";
@@ -114,87 +114,7 @@ export function renderAttachmentProjection(
   const checked = validateAttachmentProjection(input);
   container.replaceChildren();
   if (!checked.ok) return false;
-  const projection = checked.value;
-  let offset = 0;
-  const appendText = (
-    parent: HTMLElement,
-    text: string,
-    marks: readonly { type: string; href?: string }[] = [],
-  ) => {
-    const points = [...text];
-    let i = 0;
-    while (i < points.length) {
-      const mention = projection.mentions.find(
-        (m) => m.start <= offset && offset < m.end,
-      );
-      let end = i + 1;
-      while (end < points.length) {
-        const nextOffset = offset + (end - i);
-        const next = projection.mentions.find(
-          (m) => m.start <= nextOffset && nextOffset < m.end,
-        );
-        if (next !== mention) break;
-        end++;
-      }
-      let node: Node = document.createTextNode(points.slice(i, end).join(""));
-      if (mention) {
-        const span = createElement("span", "timeline-mention");
-        span.style.fontWeight = "600";
-        span.style.textDecoration = "underline";
-        span.append(node);
-        node = span;
-      }
-      for (const mark of marks) {
-        const element = createElement(
-          mark.type === "bold" ? "strong" : mark.type === "italic" ? "em" : "a",
-        );
-        if (mark.type === "link" && mark.href) {
-          (element as HTMLAnchorElement).href = mark.href;
-          (element as HTMLAnchorElement).rel = "noopener noreferrer";
-        }
-        element.append(node);
-        node = element;
-      }
-      parent.append(node);
-      offset += end - i;
-      i = end;
-    }
-  };
-  const appendInline = (parent: HTMLElement, inline: readonly RichInline[]) => {
-    for (const node of inline) {
-      if (node.type === "break") {
-        parent.append(createElement("br"));
-        offset++;
-      } else appendText(parent, node.text, node.marks);
-    }
-  };
-  if (projection.body.format === "plain") {
-    projection.body.text.split("\n").forEach((line, i) => {
-      if (i) {
-        container.append(createElement("br"));
-        offset++;
-      }
-      appendText(container, line);
-    });
-  } else {
-    projection.body.data.blocks.forEach((block, blockIndex) => {
-      if (blockIndex) offset++;
-      if (block.type === "paragraph") {
-        const p = createElement("p");
-        appendInline(p, block.children);
-        container.append(p);
-      } else {
-        const ul = createElement("ul");
-        block.items.forEach((item, index) => {
-          if (index) offset++;
-          const li = createElement("li");
-          appendInline(li, item.children);
-          ul.append(li);
-        });
-        container.append(ul);
-      }
-    });
-  }
+  appendBody(container, checked.value.body, checked.value.mentions);
   return true;
 }
 

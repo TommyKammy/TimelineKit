@@ -122,3 +122,60 @@ export function scopedRoutes(options: { baseUrl?: string; scope: ReadonlyScope }
   });
   return { base, scope, query, url };
 }
+
+/** Attachment and edit writes share the transport but have distinct 409 contracts. */
+export function writeRequest(
+  fetcher: typeof fetch,
+  options: { csrfToken: string },
+  clear: () => void,
+  conflict?: (response: Response, signal?: AbortSignal) => Promise<never>,
+) {
+  return async function request(
+    url: string,
+    method: 'GET' | 'POST' | 'DELETE',
+    body?: string,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    const headers: Record<string, string> = {};
+    if (method !== 'GET') headers['x-timeline-csrf'] = options.csrfToken;
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    const init: RequestInit = {
+      method,
+      headers,
+      credentials: 'same-origin',
+      redirect: 'error',
+      signal: signal ?? null,
+    };
+    if (body !== undefined) init.body = body;
+    const response = await fetcher(url, init);
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) clear();
+      if (response.status === 409 && conflict) return conflict(response, signal);
+      throw writeStatusError(response.status);
+    }
+    return readJson(response);
+  };
+}
+
+/** Copy only expected data properties. Never invoke getters in a submission. */
+export function submissionFields(
+  input: object,
+  expected: (fields: Record<string, PropertyDescriptor>) => string[],
+): Record<string, unknown> {
+  try {
+    const fields = Object.getOwnPropertyDescriptors(input);
+    const keys = expected(fields);
+    if (Reflect.ownKeys(fields).length !== keys.length)
+      throw error('CONTRACT_INVALID');
+    const parts: Record<string, unknown> = Object.create(null);
+    for (const key of keys) {
+      const descriptor = fields[key];
+      if (!descriptor?.enumerable || !('value' in descriptor))
+        throw error('CONTRACT_INVALID');
+      parts[key] = descriptor.value;
+    }
+    return parts;
+  } catch {
+    throw error('CONTRACT_INVALID');
+  }
+}

@@ -60,7 +60,7 @@ function mount({ main, thread, results, projection, first, mode }) {
   });
 }
 
-async function check(browser, origin, files, mode) {
+async function check(browser, origin, files, mode, encoding) {
   const page = await browser.newPage({
     viewport: { width: 320, height: 760 },
     colorScheme: mode === 'shared' ? 'light' : 'dark',
@@ -69,6 +69,10 @@ async function check(browser, origin, files, mode) {
   const errors = [], requests = [];
   page.setDefaultTimeout(8000);
   page.on('pageerror', e => errors.push(e.message));
+  const responses = [];
+  page.on('response', r => {
+    if (r.request().resourceType() === 'script') responses.push(r.headers()['content-encoding']);
+  });
   page.on('request', r => {
     if (r.resourceType() === 'script') requests.push(new URL(r.url()).pathname);
   });
@@ -146,11 +150,12 @@ async function check(browser, origin, files, mode) {
       const expected = [...files].filter(([, file]) => file.onReply).map(([path]) => path);
       assert.deepEqual([...requests].sort(), expected.sort());
     }
+    assert.deepEqual(responses, requests.map(() => encoding));
     const resources = await page.evaluate(() => performance.getEntriesByType('resource')
       .filter(item => item.initiatorType === 'script')
       .map(item => [new URL(item.name).pathname, item.encodedBodySize]));
     for (const [path, bytes] of resources) {
-      if (bytes) assert.equal(bytes, files.get(path).gzip.length);
+      if (bytes) assert.equal(bytes, files.get(path)[encoding].length);
     }
     assert.deepEqual(errors, []);
     assert.deepEqual(await page.evaluate(() => violations), []);
@@ -163,14 +168,22 @@ async function check(browser, origin, files, mode) {
 }
 
 export async function verifyViewerBrowser(files) {
+  let preferBrotli = false, acceptsBrotli = false;
   const server = createServer((req, res) => {
     const file = files.get(req.url);
+    const accepted = (req.headers['accept-encoding'] ?? '').split(',').map(s => s.trim());
     if (req.url === '/') {
+      acceptsBrotli = accepted.includes('br');
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': csp });
       res.end('<!doctype html><div id="plain"></div><div id="conversation"></div><div id="search"></div><div id="edit"></div><script type="module" src="/split.js"></script>');
     } else if (file) {
-      res.writeHead(200, { 'content-type': 'text/javascript', 'content-encoding': 'gzip', 'content-length': file.gzip.length, 'cache-control': 'no-store' });
-      res.end(file.gzip);
+      // Only serve a representation that this browser explicitly advertised.
+      const encoding = preferBrotli && accepted.includes('br') ? 'br' : 'gzip';
+      if (!accepted.includes(encoding)) return res.writeHead(406).end();
+      const bytes = file[encoding];
+      res.writeHead(200, { 'content-type': 'text/javascript', 'content-encoding': encoding,
+        'vary': 'Accept-Encoding', 'content-length': bytes.length, 'cache-control': 'no-store' });
+      res.end(bytes);
     } else {
       res.writeHead(404).end();
     }
@@ -182,10 +195,19 @@ export async function verifyViewerBrowser(files) {
       const browser = name === 'chrome' ? await engines.chromium.launch({ channel: 'chrome' }) : await engines[name].launch();
       try {
         const cases = {};
+        const origin = 'http://127.0.0.1:' + server.address().port;
+        preferBrotli = false;
         for (const mode of ['view', 'shared', 'retry', 'edit-retry', 'close', 'lost']) {
-          cases[mode] = await check(browser, 'http://127.0.0.1:' + server.address().port, files, mode);
+          cases[mode] = await check(browser, origin, files, mode, 'gzip');
         }
-        results[name] = { version: browser.version(), cases };
+        preferBrotli = true;
+        // WebKit on macOS advertises only gzip/deflate over loopback HTTP.
+        const expected = acceptsBrotli ? 'br' : 'gzip';
+        if (name === 'chrome' || name === 'chromium') assert.equal(expected, 'br');
+        for (const mode of ['view', 'shared']) {
+          cases['negotiated-' + mode] = await check(browser, origin, files, mode, expected);
+        }
+        results[name] = { version: browser.version(), negotiated: expected, cases };
       } finally {
         await browser.close();
       }

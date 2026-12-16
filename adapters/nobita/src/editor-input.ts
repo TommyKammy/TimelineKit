@@ -1,12 +1,14 @@
 import { findBlock, setBlockText, sliceRuns } from "@nobita/core";
 import type { createEditor } from "@nobita/element";
+import { allowEditorTab } from "./editor-keyboard.js";
 type Editor = ReturnType<typeof createEditor>;
-/** Bridge text input only when native shadow selection is retargeted. */
-export function installRetargetedTextInput(
+/** Bind the same input policy to both composers for this editor's lifetime. */
+export function installComposerInput(
   root: ShadowRoot,
   signal: AbortSignal,
   getEditor: () => Editor | null,
   isLocked: () => boolean,
+  setComposing: (active: boolean) => void,
   onInsert?: (info: {
     blockId: string;
     start: number;
@@ -15,6 +17,28 @@ export function installRetargetedTextInput(
     next: string;
   }) => void,
 ): void {
+  const capture = { capture: true, signal };
+  allowEditorTab(root, signal, () => {
+    const editor = getEditor();
+    if (editor && !editor.store.selection) editor.focus();
+  });
+  const block = (event: Event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  root.addEventListener("drop", block, capture);
+  root.addEventListener("paste", (event) => {
+    block(event);
+    const editor = getEditor();
+    const id = editor?.store.selection?.focus.blockId;
+    if (!editor || !id || isLocked()) return;
+    const data = (event as ClipboardEvent).clipboardData?.getData("text/plain") ?? "";
+    editor.beforeInput(id, new InputEvent("beforeinput", {
+      inputType: "insertText", data: data.replace(/\r\n?/g, "\n"), cancelable: true,
+    }));
+  }, capture);
+  root.addEventListener("compositionstart", () => setComposing(true), capture);
+  root.addEventListener("compositionend", () => setComposing(false), capture);
   // Some shadow hosts retarget document selection outside the editor. In that
   // case the native beforeinput range is the reliable caret source.
   root.addEventListener(
@@ -87,6 +111,6 @@ export function installRetargetedTextInput(
       editor.focus(block.id, start + next.length);
       onInsert?.({ blockId: block.id, start, end, text, next });
     },
-    { capture: true, signal: signal },
+    capture,
   );
 }

@@ -1,7 +1,8 @@
 /** Minify a bundled optional-browser ESM artifact without unsafe transforms. */
-import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { lstat, readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { minify } from 'terser';
 
 export async function optimizeOptionalBrowser(source) {
@@ -21,34 +22,46 @@ export async function optimizeOptionalBrowser(source) {
   return result.code;
 }
 
+// Generate both representations from the exact bytes used for the identity response.
+export function precompressBrowserAsset(code) {
+  return {
+    gzip: gzipSync(code, { level: constants.Z_BEST_COMPRESSION }),
+    br: brotliCompressSync(code),
+  };
+}
+
 async function run(argv) {
   const args = argv[0] === '--' ? argv.slice(1) : argv;
+  const precompress = args[0] === '--precompress';
+  if (precompress) args.shift();
   if (args.length !== 2 || args.some((arg) => !arg)) {
-    throw new Error('Usage: pnpm build:optional-browser -- <input> <output>');
+    throw new Error('Usage: pnpm build:optional-browser -- [--precompress] <input> <output>');
   }
   const [input, output] = args.map((arg) => resolve(arg));
   const inputStat = await stat(input);
   if (!inputStat.isFile()) throw new Error('Input must be a regular file');
-  let outputStat;
-  try {
-    outputStat = await stat(output);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  if (
-    input === output ||
-    (outputStat &&
-      (!outputStat.isFile() ||
-        (inputStat.dev === outputStat.dev &&
-          inputStat.ino === outputStat.ino) ||
-        (await realpath(input)) === (await realpath(output))))
-  ) {
-    throw new Error('Output must be a different regular file path');
+  const targets = precompress ? [output, output + '.gz', output + '.br'] : [output];
+  // Check the whole set before writing, including aliases between existing sidecars.
+  const seen = [inputStat];
+  for (const path of targets) {
+    const entry = await lstat(path).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (!entry) continue;
+    const file = entry.isSymbolicLink() ? await stat(path) : entry;
+    if (!file.isFile() || seen.some((s) => file.dev === s.dev && file.ino === s.ino))
+      throw new Error('Output must be a different regular file path');
+    seen.push(file);
   }
   const bytes = await readFile(input);
   const source = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   const optimized = await optimizeOptionalBrowser(source);
+  const encoded = precompress && precompressBrowserAsset(optimized);
   await writeFile(output, optimized, 'utf8');
+  if (encoded) {
+    await writeFile(output + '.gz', encoded.gzip);
+    await writeFile(output + '.br', encoded.br);
+  }
 }
 
 if (

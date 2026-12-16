@@ -26,6 +26,17 @@ it('counts a shared chunk once and separates nested lazy imports from first repl
   expect([...editor]).toEqual(['editor', 'optional']);
 });
 
+it.each(['m3', 'editor-input', 'editor-keyboard', 'rich-doc'])(
+  'detects an eager import of %s even without Nobita runtime code',
+  (name) => {
+    const modules = graph();
+    modules.main.inputs = {
+      ['node_modules/@timelinekit/nobita-adapter/dist/' + name + '.js']: { bytesInOutput: 1 },
+    };
+    expect(traceOutputs(modules, 'main').editor.has('main')).toBe(true);
+  },
+);
+
 it('rejects omitted chunks, orphans, external imports and duplicate physical copies', () => {
   const { optional, ...missing } = graph();
   expect(() => traceOutputs(missing, 'main')).toThrow('unaccounted import');

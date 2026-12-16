@@ -1,8 +1,7 @@
 import { actionButton, createElement } from "./dom.js";
 import { sameScope, authError } from "./access.js";
-import { richDataFromDoc } from "./rich-doc.js";
-import { allowEditorTab } from "./editor-keyboard.js";
-import { installRetargetedTextInput } from "./editor-input.js";
+import { draftDoc, richDataFromDoc } from "./rich-doc.js";
+import { installComposerInput } from "./editor-input.js";
 import { adoptRootStyles } from "./styles.js";
 import { createEditor } from "@nobita/element";
 import {
@@ -10,8 +9,6 @@ import {
   setBlockText,
   sliceRuns,
   type Doc,
-  type Block,
-  type InlineRun,
 } from "@nobita/core";
 import {
   validateSubmissionStatus,
@@ -19,7 +16,7 @@ import {
   type ReadonlyScope,
   type ReadonlySubmissionStatus,
 } from "@timelinekit/core";
-import { normalizeRichData, type RichInline } from "@timelinekit/core/v2/rich";
+import { normalizeRichData } from "@timelinekit/core/v2/rich";
 import {
   ATTACHMENT_MIME_TYPES,
   ATTACHMENT_POLICY,
@@ -133,80 +130,6 @@ function collectMentions(doc: Doc): Mention[] {
     flush();
   }
   return result;
-}
-function draftDoc(body: AnnotatedBody, mentions: readonly Mention[]): Doc {
-  let offset = 0,
-    count = 0;
-  const split = (text: string, marks: InlineRun["marks"]): InlineRun[] => {
-    const points = [...text],
-      runs: InlineRun[] = [];
-    let i = 0;
-    while (i < points.length) {
-      const mention = mentions.find((m) => m.start <= offset && offset < m.end);
-      let end = i + 1;
-      while (
-        end < points.length &&
-        mentions.find(
-          (m) => m.start <= offset + end - i && offset + end - i < m.end,
-        ) === mention
-      )
-        end++;
-      const nextMarks: NonNullable<InlineRun["marks"]> = { ...marks };
-      if (mention)
-        nextMarks.mention = { id: mention.userId, label: mention.label };
-      runs.push({ text: points.slice(i, end).join(""), marks: nextMarks });
-      offset += end - i;
-      i = end;
-    }
-    return runs;
-  };
-  const make = (
-    type: "paragraph" | "bulleted",
-    children: readonly RichInline[],
-  ): Block => ({
-    id: `draft-${++count}`,
-    type,
-    props: {},
-    children: [],
-    text: children.flatMap((node) => {
-      if (node.type === "break") {
-        offset++;
-        return [{ text: "\n" }];
-      }
-      const marks: NonNullable<InlineRun["marks"]> = {};
-      for (const mark of node.marks) {
-        if (mark.type === "bold") marks.bold = true;
-        else if (mark.type === "italic") marks.italic = true;
-        else if (mark.type === "link") marks.link = mark.href;
-      }
-      return split(node.text, marks);
-    }),
-  });
-  let blocks: Block[];
-  if (body.format === "plain")
-    blocks = [
-      {
-        id: "draft-1",
-        type: "paragraph",
-        props: {},
-        children: [],
-        text: split(body.text, {}),
-      },
-    ];
-  else {
-    blocks = [];
-    body.data.blocks.forEach((block, index) => {
-      if (index) offset++;
-      if (block.type === "paragraph")
-        blocks.push(make("paragraph", block.children));
-      else
-        block.items.forEach((item, i) => {
-          if (i) offset++;
-          blocks.push(make("bulleted", item.children));
-        });
-    });
-  }
-  return { version: 1, id: "timeline-edit-draft", title: "", blocks };
 }
 /** Isolated M3 composer. The caller supplies an authorized scope and negotiated access generation. */
 export function mountAttachmentComposer(
@@ -664,19 +587,17 @@ export function mountAttachmentComposer(
     render();
   };
   const installEvents = () => {
-    allowEditorTab(root, editorEvents.signal, () => {
-      if (editor && !editor.store.selection) editor.focus();
-    });
     // `root` is the editor's shadow root; released when this editor is replaced or revoked.
     editorEvents.signal.addEventListener(
       "abort",
       adoptRootStyles(root, ".nb-title{display:none}"),
     );
-    installRetargetedTextInput(
+    installComposerInput(
       root,
       editorEvents.signal,
       () => editor,
       () => locked || composing,
+      (value) => { composing = value; },
       ({ blockId, start, end, text, next }) => {
         if (next === "@") {
           saved = {
@@ -691,49 +612,6 @@ export function mountAttachmentComposer(
           void search();
         }
       },
-    );
-    root.addEventListener(
-      "paste",
-      (e) => {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        if (!editor || locked) return;
-        const id = editor.store.selection?.focus.blockId;
-        if (id)
-          editor.beforeInput(
-            id,
-            new InputEvent("beforeinput", {
-              inputType: "insertText",
-              data: (
-                (e as ClipboardEvent).clipboardData?.getData("text/plain") ?? ""
-              ).replace(/\r\n?/g, "\n"),
-              cancelable: true,
-            }),
-          );
-      },
-      { capture: true, signal: editorEvents.signal },
-    );
-    root.addEventListener(
-      "drop",
-      (e) => {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-      },
-      { capture: true, signal: editorEvents.signal },
-    );
-    root.addEventListener(
-      "compositionstart",
-      () => {
-        composing = true;
-      },
-      { capture: true, signal: editorEvents.signal },
-    );
-    root.addEventListener(
-      "compositionend",
-      () => {
-        composing = false;
-      },
-      { capture: true, signal: editorEvents.signal },
     );
   };
   installEvents();

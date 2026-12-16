@@ -578,6 +578,35 @@ try {
       attachments: [],
       mentions: [{ userId: "private-id", label: "Alice", start: 2, end: 8 }],
     };
+    const text = (text, marks = []) => ({ type: "text", text, marks });
+    const paragraph = (...children) => ({ type: "paragraph", children });
+    const multiple = {
+      ...projection,
+      body: {
+        ...body,
+        data: { blocks: [
+          paragraph(text("😀"), { type: "break" }, text("@Al", [{ type: "bold" }]),
+            text("ice", [{ type: "italic" }])),
+          { type: "bulletList", items: [paragraph(text("@Bob")), paragraph(text("😀 @Bob!"))] },
+        ] },
+        plainText: "😀\n@Alice\n@Bob\n😀 @Bob!",
+      },
+      mentions: [
+        projection.mentions[0],
+        { userId: "private-bob", label: "Bob", start: 16, end: 20 },
+      ],
+    };
+    if (!api.renderAttachmentProjection(target, multiple) ||
+        target.querySelector("strong .timeline-mention")?.textContent !== "@Al" ||
+        target.querySelector("em .timeline-mention")?.textContent !== "ice" ||
+        target.querySelector("li:first-child .timeline-mention") ||
+        target.querySelector("li:last-child .timeline-mention")?.textContent !== "@Bob" ||
+        target.innerHTML.includes("private-")) return false;
+    if (!api.renderAttachmentProjection(target, {
+      ...multiple, body: { format: "plain", text: multiple.body.plainText },
+    }) || target.querySelectorAll("br").length !== 3 ||
+      [...target.querySelectorAll(".timeline-mention")].map(x => x.textContent).join() !== "@Alice,@Bob")
+      return false;
     const ok = api.renderAttachmentProjection(target, projection);
     return (
       ok &&
