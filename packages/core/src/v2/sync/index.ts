@@ -552,7 +552,8 @@ export function applySyncPage(
   if (page.nextCursor && page.nextCursor === state.nextCursor) return reset(generation, 'gap');
   if (replacing && page.entries.at(-1)?.entry.id !== requestedCursor.newerFrom)
     return reset(generation, 'gap');
-  const byId = new Map((replacing ? [] : state.baseline).map((item) => [item.entry.id, item]));
+  const previous = new Map(state.baseline.map((item) => [item.entry.id, item]));
+  const byId = replacing ? new Map<string, SyncEntry>() : previous;
   const overlays = new Map(state.overlay.map((item) => [item.entryId, item]));
   const fences = new Map(
     state.fences.map((item) => [item.entryId, item.version]),
@@ -584,10 +585,18 @@ export function applySyncPage(
       fences.set(entry.entry.id, entry.entry.projectionVersion);
       adopted = true;
     }
-    const prior = byId.get(entry.entry.id);
-    if (prior && !update && canonicalJson(prior) !== canonicalJson(entry))
-      return reset(generation, 'gap');
-    if (!prior)
+    const prior = previous.get(entry.entry.id);
+    if (prior && !update) {
+      // A replacement page can outrun the stream even before its first delta.
+      // Compare against the old window without carrying its rows into the new one.
+      if (replacing) {
+        if (!monotonic(prior, entry)) return reset(generation, 'gap');
+        if (entry.entry.projectionVersion > prior.entry.projectionVersion)
+          fences.set(entry.entry.id, entry.entry.projectionVersion);
+      } else if (canonicalJson(prior) !== canonicalJson(entry))
+        return reset(generation, 'gap');
+    }
+    if (replacing || !prior)
       byId.set(
         entry.entry.id,
         update?.type === 'upsert' ? update.entry : entry,

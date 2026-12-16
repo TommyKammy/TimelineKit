@@ -256,6 +256,59 @@ describe('M5 sync reducer', () => {
     });
     expect(JSON.stringify(caught)).not.toContain('"text":"new"');
   });
+  it('fences a newer-page anchor ahead of the stream without an overlay', () => {
+    const id = page.entries[0].entry.id;
+    const anchor = row(id, 'v3', 3);
+    const next = applySyncPage(
+      start(),
+      {
+        ...syncPage({ ...page, entries: [row('next', 'next'), anchor], nextCursor: 'older-2' }),
+        companions: [companion(anchor)],
+      },
+      1,
+      { newerFrom: id },
+    );
+    expect(next).toMatchObject({
+      phase: 'live', checkpoint: 'c0', overlay: [], fences: [{ entryId: id, version: 3 }],
+    });
+    const delayed = delta('c0', 'c1', [
+      { type: 'upsert', placement: 'existing', entry: row(id, 'v2', 2) },
+      { type: 'upsert', placement: 'existing', entry: row('next', 'updated', 2) },
+    ]);
+    const advanced = applySyncFrame(next, delayed, 1);
+    expect(advanced).toMatchObject({ phase: 'live', checkpoint: 'c1' });
+    expect(visibleSyncRows(advanced)?.entries.map(textOf)).toEqual(['updated', 'v3']);
+    expect(visibleSyncRows(advanced)?.companions).toEqual([companion(anchor)]);
+    expect(applySyncFrame(advanced, delayed, 1)).toBe(advanced);
+    const caught = applySyncFrame(advanced, delta('c1', 'c2', [
+      { type: 'upsert', placement: 'existing', entry: anchor, companion: companion(anchor) },
+    ]), 1);
+    expect(caught).toMatchObject({ phase: 'live', checkpoint: 'c2', fences: [] });
+    expect(applySyncFrame(caught, delta('c2', 'c3', delayed.changes), 1)).toMatchObject({
+      phase: 'reset_required', reason: 'gap',
+    });
+    expect(applySyncFrame(next, delta('c0', 'c1', [
+      { type: 'remove', entryId: id },
+    ]), 1)).toMatchObject({ phase: 'reset_required', reason: 'gap' });
+    expect(applySyncFrame(next, { ...delayed, accessVersion: 'other' }, 1)).toMatchObject({
+      phase: 'revoked',
+    });
+  });
+  it('does not fence an unchanged anchor or accept conflicting newer-page versions', () => {
+    const anchor = page.entries[0];
+    const id = anchor.entry.id;
+    const replace = (value: unknown) => applySyncPage(
+      start(), syncPage({ ...page, entries: [row('next', 'next'), value], nextCursor: null }),
+      1, { newerFrom: id },
+    );
+    expect(replace(anchor)).toMatchObject({ phase: 'live', fences: [] });
+    expect(replace(row(id, 'different', 1))).toMatchObject({ phase: 'reset_required', reason: 'gap' });
+    const ahead = replace(row(id, 'v3', 3));
+    expect(applySyncPage(
+      ahead, syncPage({ ...page, entries: [row(id, 'v2', 2)], nextCursor: 'older-3' }),
+      1, { newerFrom: id },
+    )).toMatchObject({ phase: 'reset_required', reason: 'gap' });
+  });
   it('prevents stale visible content after a deleted marker', () => {
     const id = page.entries[0].entry.id;
     const current = row(id, 'old');
