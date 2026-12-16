@@ -34,7 +34,7 @@ import {
 // @ts-ignore Node type stripping requires an explicit .ts path.
 import { scopedRoutes, error, sameScope, statusError, checkpoint, readJson } from './browser-http.ts';
 // @ts-ignore Node type stripping requires explicit .ts.
-import { HostError, type HostErrorCode } from './errors.ts';
+import { HostError, TargetUnavailableError, type HostErrorCode } from './errors.ts';
 import type { SyncFrameDecision } from './sync-http-client.js';
 import { consumeFrames } from './sse-parser.js';
 
@@ -80,6 +80,7 @@ export interface ConversationHttpClient {
     anchorId: string | null,
     signal: AbortSignal,
     replyId?: string,
+    stageView?: (commit: () => void) => void,
   ): Promise<ConversationSnapshot>;
   page(
     surface: ConversationSurface,
@@ -157,6 +158,7 @@ export function createConversationHttpClient(
     surface: ConversationSurface,
     body?: string,
     staleCode: HostErrorCode = 'VIEW_CHANGED',
+    anchored = false,
   ): Promise<unknown> {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (method === 'POST') {
@@ -180,6 +182,7 @@ export function createConversationHttpClient(
       throw error(staleCode);
     }
     if (!response.ok) {
+      if (anchored && response.status === 404) throw new TargetUnavailableError();
       if (current()) {
         if (response.status === 401) clear();
         else if (response.status === 403) revokeSurface(surface);
@@ -220,6 +223,7 @@ export function createConversationHttpClient(
     anchorId: string | null,
     signal: AbortSignal,
     replyId?: string,
+    stageView?: (commit: () => void) => void,
   ) {
     const key = surfaceKey(surface);
     if (anchorId !== null) segment(anchorId);
@@ -245,6 +249,7 @@ export function createConversationHttpClient(
           surface,
           undefined,
           'UNAVAILABLE',
+          anchorId !== null,
         ),
       );
       if (
@@ -275,10 +280,13 @@ export function createConversationHttpClient(
         throw error('VIEW_CHANGED');
       }
       if (existing) {
-        existing.viewId = value.value.sync.page.viewId;
-        existing.viewGeneration = Symbol();
-        for (const reader of existing.readers)
-          void reader.cancel().catch(() => {});
+        const commit = () => {
+          existing.viewId = value.value.sync.page.viewId;
+          existing.viewGeneration = Symbol();
+          for (const reader of existing.readers) void reader.cancel().catch(() => {});
+        };
+        if (stageView) stageView(commit);
+        else commit();
       } else {
         if (contexts.size >= 500) throw error('CONTRACT_INVALID');
         contexts.set(key, {

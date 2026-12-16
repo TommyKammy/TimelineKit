@@ -513,6 +513,7 @@ class HeadlessTimelineController implements TimelineController {
 
   /** Monotonic token for one list operation, including its recovery fetches. */
   #operationSerial = 0;
+  #dataRevision = 0;
 
   #activeAbort: AbortController | null = null;
 
@@ -704,6 +705,7 @@ class HeadlessTimelineController implements TimelineController {
   async loadAround(target: EntryTarget, filter: TimelineFilter, signal: AbortSignal) {
     if (this.#destroyed || signal.aborted) return 'cancelled' as const;
     const { accessVersion, context, pagination, phase } = this.#state;
+    const revision = this.#dataRevision;
     if (phase === 'loading' || pagination.loadingMore) return 'blocked' as const;
     if (!accessVersion || !isIdentifier(target.entryId)) return 'unavailable' as const;
     const normalized = normalizeFilter(filter);
@@ -721,6 +723,7 @@ class HeadlessTimelineController implements TimelineController {
         target, accessVersion, { signal: abort.signal },
       );
       if (abort.signal.aborted || !this.#isOperationCurrent(operation)) return 'cancelled' as const;
+      if (revision !== this.#dataRevision) return 'cancelled' as const;
       if (result.status !== 'ready') return result.status;
       const page = result.page;
       if (sumEntryBytes(page.entries) > this.#maxRetainedBytes) return 'failed' as const;
@@ -1130,6 +1133,7 @@ class HeadlessTimelineController implements TimelineController {
       throw new TypeError('invalidate.reason must be "access" or "data"');
     }
     if (reason === 'data') {
+      this.#dataRevision++;
       if (!this.#state.stale) {
         this.#update({ stale: true });
       } else {

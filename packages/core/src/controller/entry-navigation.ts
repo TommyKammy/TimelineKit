@@ -8,14 +8,14 @@ function validId(id: string): boolean {
 }
 
 /** One return point per navigation sequence. Store identifiers and offsets only. */
-export function createEntryNavigation<P extends EntryTarget>(
+export function createEntryNavigation<P extends Partial<EntryTarget>>(
   capture: () => P | undefined,
-  move: (target: EntryTarget, options: RevealOptions & { signal: AbortSignal }, restore?: P) => Promise<RevealResult>,
+  move: (target: EntryTarget | P, options: RevealOptions & { signal: AbortSignal }, restore?: P) => Promise<RevealResult>,
 ): TimelineNavigation & { reset(): void } {
   let origin: P | undefined;
   let active: AbortController | undefined;
   const cancelled = { status: 'cancelled' } as const;
-  async function run(target: EntryTarget | undefined, options: RevealOptions = {}, restore?: P): Promise<RevealResult> {
+  async function run(target: EntryTarget | P | undefined, options: RevealOptions = {}, restore?: P): Promise<RevealResult> {
     const previous = active;
     const request = new AbortController();
     active = request;
@@ -24,7 +24,8 @@ export function createEntryNavigation<P extends EntryTarget>(
     const { signal } = request;
     try {
       if (signal.aborted || options.signal?.aborted) return cancelled;
-      if (!target || !validId(target.entryId) ||
+      // Only an internally captured position can represent an empty window.
+      if (!target || (target.entryId === undefined ? !restore : !validId(target.entryId)) ||
           (target.parentEntryId !== undefined && !validId(target.parentEntryId)) ||
           (target.projectionVersion !== undefined &&
             (!Number.isSafeInteger(target.projectionVersion) || target.projectionVersion < 1)))

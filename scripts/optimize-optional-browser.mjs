@@ -10,8 +10,9 @@ export async function optimizeOptionalBrowser(source) {
   }
   const result = await minify(source, {
     module: true,
-    // esbuild already folds expressions. Recombining sequences hurts gzip on the editor.
-    compress: { sequences: false, inline: false, comparisons: false },
+    // Keep esbuild's control flow and shared functions. Rewriting them grows the
+    // gzip payload of the packed editor with the reference history bindings.
+    compress: { sequences: false, inline: false, comparisons: false, if_return: false, reduce_funcs: false },
     mangle: true,
     format: { ascii_only: true },
   });

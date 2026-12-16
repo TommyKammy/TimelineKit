@@ -17,7 +17,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 // @ts-ignore Node type stripping requires an explicit .ts specifier.
-import { HostError, httpStatusFor, messageForCode } from './errors.ts';
+import { HostError, TargetUnavailableError, httpStatusFor, messageForCode } from './errors.ts';
 // @ts-ignore Node type stripping requires an explicit .ts specifier.
 import type { DemoLoginUser, ReferenceHostServer, ReferenceHostServerOptions, ReferenceHostServerFaults, } from './types.ts';
 // @ts-ignore Node type stripping requires an explicit .ts specifier.
@@ -926,7 +926,8 @@ export async function createReferenceHostServer(
               : hostCode === 'CURSOR_EXPIRED' || hostCode === 'VIEW_CHANGED' ? 'CURSOR_EXPIRED'
               : hostCode === 'IDEMPOTENCY_CONFLICT' ? 'IDEMPOTENCY_CONFLICT'
               : hostCode === 'CONTRACT_INVALID' ? 'INVALID_REQUEST' : 'UNAVAILABLE';
-            status = error instanceof HostError ? httpStatusFor(hostCode) : 503;
+            status = error instanceof TargetUnavailableError ? 404 :
+              error instanceof HostError ? httpStatusFor(hostCode) : 503;
             sendJson(response, status, {schemaVersion:2, code:mapped});
           } else {
             status = sendError(response, error);

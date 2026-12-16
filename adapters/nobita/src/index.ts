@@ -1,3 +1,4 @@
+import { codeOf, sameScope } from "./access.js";
 import { actionButton, createElement } from "./dom.js";
 import { validateSubmissionStatus, type Audience, type ReadonlyScope } from "@timelinekit/core";
 import { createEditor } from "@nobita/element";
@@ -120,10 +121,10 @@ export function createRichSubmissionCoordinator(options: {
     try {
       const result = lookup ? await options.transport.lookup(request.submissionId) : await options.transport.submit(request);
       const checked = validateSubmissionStatus(result);
-      if (!checked.ok || (checked.value.status === "committed" && (checked.value.receipt.submissionId !== request.submissionId || checked.value.receipt.scope.tenantId !== options.scope.tenantId || checked.value.receipt.scope.subject.type !== options.scope.subject.type || checked.value.receipt.scope.subject.id !== options.scope.subject.id))) { if (alive) publish({status:"expired",request}); }
+      if (!checked.ok || (checked.value.status === "committed" && (checked.value.receipt.submissionId !== request.submissionId || !sameScope(checked.value.receipt.scope, options.scope)))) { if (alive) publish({status:"expired",request}); }
       else if (alive) publish({status:checked.value.status,request});
     } catch (error) {
-      const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+      const code = codeOf(error);
       if (code === "FORBIDDEN" || code === "UNAUTHENTICATED") { alive = false; state = Object.freeze({status:"idle"}); options.onAccessLost?.(); }
       else if (alive) publish({status:"unknown",request});
     }

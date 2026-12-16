@@ -1,5 +1,5 @@
 import { actionButton, createElement } from "./dom.js";
-import { sameScope as equalScope, authError as denied } from "./access.js";
+import { codeOf, sameScope as equalScope, authError as denied } from "./access.js";
 import { createEntryNavigation, resolveEntryUrl, type CreateEntryUrl, type EntryTarget, type RevealOptions, type RevealResult } from "@timelinekit/core/controller";
 import type { ReadonlyScope, Audience } from "@timelinekit/core";
 import {
@@ -49,6 +49,7 @@ export interface ConversationTransport {
     anchorId: string | null,
     signal: AbortSignal,
     replyId?: string,
+    stageView?: (commit: () => void) => void,
   ): Promise<ConversationSnapshot>;
   page(
     surface: ConversationSurface,
@@ -95,6 +96,7 @@ type Labels = Partial<
     | "refresh"
     | "older"
     | "latest"
+    | "draftBlocked"
     | "unread"
     | "copy" | "copied" | "copyFailed"
     | "jump"
@@ -226,6 +228,7 @@ export function mountConversationView(
   container.append(app);
   adoptStyles(app);
   let main: SurfaceHandle;
+  const latestListeners = new Set<() => void>();
   const navigation = createEntryNavigation<Position>(
     () => main.position(),
     (target, opts, restore) => main.move(target, opts, restore),
@@ -234,6 +237,7 @@ export function mountConversationView(
     if (!alive) return;
     alive = false;
     navigation.reset();
+    latestListeners.clear();
     main.destroy();
     disposeSensitive();
     options.transport.clear?.();
@@ -385,12 +389,14 @@ export function mountConversationView(
     };
     const notifyEntries = (
       entries: readonly import("@timelinekit/core/v2/sync").SyncEntry[],
+      snapshot = true,
     ) => {
       for (const item of entries) {
         const e = item.entry;
         if (e.projectionVersion > 1 || e.contentState !== "visible")
           options.onContentChange?.({
             entryId: e.id,
+            ...(snapshot && { snapshot: true }),
             projectionVersion: e.projectionVersion,
             contentState: e.contentState,
           });
@@ -1072,8 +1078,9 @@ export function mountConversationView(
       target.focus({ preventScroll: true });
       return true;
     };
-    const dirty = (except?: string) =>
-      [...rows].some(([id, row]) => id !== except && row.thread?.hasDraft?.()) ||
+    const dirty = (except?: string, retained?: readonly import("@timelinekit/core/v2/sync").SyncEntry[]) =>
+      [...rows].some(([id, row]) => id !== except && row.thread?.hasDraft?.() &&
+        !retained?.some(item => item.entry.id === id)) ||
       [...sensitive.keys()].some(handle => handle.hasDraft?.());
     const start = async (
       anchor: string | null = anchorId, signal?: AbortSignal, replyId?: string, minimum?: number,
@@ -1106,11 +1113,10 @@ export function mountConversationView(
       signal?.addEventListener("abort", abort, { once: true });
       status.textContent = labels.connecting ?? "Connecting";
       try {
+        // Keep the current stream and paging identity if editing starts during the read.
+        let commitView: (() => void) | undefined;
         const snapshot = await options.transport.snapshot(
-          surface,
-          anchor,
-          c.signal,
-          replyId,
+          surface, anchor, c.signal, replyId, commit => { commitView = commit; },
         );
         if (!active || c.signal.aborted || epoch !== generation) return;
         const result = initializeConversation(snapshot, epoch);
@@ -1139,8 +1145,11 @@ export function mountConversationView(
           hardReset();
           return;
         }
-        if (signal && surface.kind === "main" && dirty()) {
+        // A refresh can safely reuse a mounted thread when its root is retained.
+        // Direct navigation also checks drafts before fetching.
+        if (surface.kind === "main" && state && dirty(undefined, signal ? undefined : result.value.sync.baseline)) {
           connect();
+          status.textContent = labels.draftBlocked ?? "Finish your draft before leaving.";
           return "blocked" as const;
         }
         surfaceAccess = result.value.sync.accessVersion;
@@ -1151,6 +1160,7 @@ export function mountConversationView(
             status.textContent = labels.limit ?? "Display limit reached";
           return;
         }
+        commitView?.();
         state = result.value;
         if (expiredRead && readOp === expiredRead) {
           readOp = null;
@@ -1183,14 +1193,12 @@ export function mountConversationView(
         return "ready" as const;
       } catch (e) {
         if (!active || c.signal.aborted || epoch !== generation) return;
+        if (anchor && typeof e === "object" && e && "targetUnavailable" in e && e.targetUnavailable === true) {
+          connect();
+          return "unavailable" as const;
+        }
         fail(e);
-        if (
-          active &&
-          typeof e === "object" &&
-          e !== null &&
-          "code" in e &&
-          e.code === "CONTRACT_INVALID"
-        ) {
+        if (active && codeOf(e) === "CONTRACT_INVALID") {
           hardReset();
           return;
         }
@@ -1221,7 +1229,8 @@ export function mountConversationView(
         .stream(surface, state.sync.checkpoint, {
           signal: c.signal,
           onOpen: () => {
-            if (active && !c.signal.aborted && epoch === generation)
+            if (active && !c.signal.aborted && epoch === generation &&
+                status.textContent === (labels.connecting ?? "Connecting"))
               status.textContent = labels.live ?? "Live";
           },
           onFrame: (frame) => {
@@ -1251,7 +1260,7 @@ export function mountConversationView(
                     contentState: "removed",
                   });
                 else if (retained || change.entry.entry.contentState !== "visible")
-                  notifyEntries([change.entry]);
+                  notifyEntries([change.entry], false);
               }
             }
             if (!retained) {
@@ -1294,12 +1303,7 @@ export function mountConversationView(
             revoke();
             return;
           }
-          if (
-            typeof e === "object" &&
-            e !== null &&
-            "code" in e &&
-            e.code === "CONTRACT_INVALID"
-          ) {
+          if (codeOf(e) === "CONTRACT_INVALID") {
             hardReset();
             return;
           }
@@ -1386,13 +1390,7 @@ export function mountConversationView(
       } catch (e) {
         if (active && !c.signal.aborted) {
           fail(e);
-          if (
-            active &&
-            typeof e === "object" &&
-            e !== null &&
-            "code" in e &&
-            e.code === "CURSOR_EXPIRED"
-          ) {
+          if (active && codeOf(e) === "CURSOR_EXPIRED") {
             hardReset();
             void start(null);
           } else if (active)
@@ -1406,8 +1404,11 @@ export function mountConversationView(
         }
       }
     };
-    refresh.onclick = () => void start(null);
-    latest.onclick = () => void start(null);
+    refresh.onclick = latest.onclick = async () => {
+      if (await start(null) !== "ready" || !active || surface.kind !== "main") return;
+      navigation.reset();
+      for (const listener of latestListeners) listener();
+    };
     older.onclick = () => void olderPage();
     jump.onclick = () => {
       const entryId = readValue()?.firstUnreadEntryId;
@@ -1514,7 +1515,9 @@ export function mountConversationView(
         const result = await start(id, opts.signal, parent ? entryId : undefined, parent ? undefined : projectionVersion);
         if (!alive) return { status: "unavailable" };
         if (!active || opts.signal.aborted || generation !== epoch) return { status: "cancelled" };
-        if (result !== "ready") return { status: result === "blocked" ? "blocked" : "failed" };
+        // A stale deep link may have superseded the initial load before any rows were mounted.
+        if (result === "unavailable" && !state) void start(null);
+        if (result !== "ready") return { status: result ?? "failed" };
         row = rows.get(id);
       }
       if (!row || !row.li.isConnected || row.li.dataset.contentState === "redacted")
@@ -1571,6 +1574,10 @@ export function mountConversationView(
   main = makeSurface(app, { kind: "main" }, null);
   return Object.freeze({
     budget,
+    onLatest(listener: () => void) {
+      if (alive) latestListeners.add(listener);
+      return () => latestListeners.delete(listener);
+    },
     revealEntry: navigation.revealEntry,
     restorePosition: navigation.restorePosition,
     openThread: (rootId: string, audience: Audience, anchorId?: string) =>
@@ -1593,6 +1600,7 @@ export function mountConversationView(
       }
       alive = false;
       navigation.reset();
+      latestListeners.clear();
       main.destroy();
       disposeSensitive();
       options.transport.clear?.();

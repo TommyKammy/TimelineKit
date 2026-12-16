@@ -13,13 +13,23 @@ export function createEntryUrl({ entryId, parentEntryId }: EntryTarget): string 
 }
 
 /** Bind once per authorized subject. Call openCurrent after mounting the view. */
-export function bindEntryHistory(view: TimelineNavigation, report?: (result: RevealResult) => void) {
+export function bindEntryHistory(
+  view: TimelineNavigation & { onLatest?(listener: () => void): () => void },
+  report?: (result: RevealResult) => void,
+) {
   const base = route();
   const scroll = history.scrollRestoration;
   history.scrollRestoration = 'manual';
   let active: AbortController | undefined;
   let disposed = false;
   let current = location.href;
+  const unsubscribe = view.onLatest?.(() => {
+    if (disposed || route() !== base) return;
+    active?.abort();
+    if (new URLSearchParams(location.hash.slice(1)).has('entry'))
+      history.replaceState(history.state, '', base);
+    current = location.href;
+  });
 
   async function move(target: EntryTarget | undefined, options: RevealOptions, mode: 'push' | 'replace' | 'pop'): Promise<RevealResult> {
     const cancelled = { status: 'cancelled' } as const;
@@ -62,6 +72,7 @@ export function bindEntryHistory(view: TimelineNavigation, report?: (result: Rev
     destroy() {
       if (disposed) return;
       disposed = true;
+      unsubscribe?.();
       active?.abort();
       window.removeEventListener('popstate', openCurrent);
       history.scrollRestoration = scroll;

@@ -70,9 +70,9 @@ describe('reply reservation',()=>{
       expect(anchored.anchorId).toBe(ids[0]);
       expect(anchored.sync.page.entries.map(row=>row.entry.id)).toContain(ids[0]);
       expect(()=>host.conversationSnapshot(alice,{scope:scopeA,surface:{kind:'main'},limit:2,anchorId:ids[0]!}))
-        .toThrow(expect.objectContaining({code:'ACCESS_DENIED'}));
+        .toThrow(expect.objectContaining({code:'UNAVAILABLE',targetUnavailable:true}));
       expect(()=>host.conversationSnapshot(alice,{scope:scopeA,surface,limit:2,anchorId:root.receipt.entryId}))
-        .toThrow(expect.objectContaining({code:'ACCESS_DENIED'}));
+        .toThrow(expect.objectContaining({code:'UNAVAILABLE',targetUnavailable:true}));
     } finally {host.close();removeTempDir(dir);}
   });
   it('replays conversation pages with a stable next cursor and checks current access',()=>{
@@ -169,7 +169,7 @@ describe('reply reservation',()=>{
         const marker=host.issueReadMarker(reader,{schemaVersion:2,scope:scopeA,surface,targetId}).marker;
         return host.markRead(reader,{schemaVersion:2,scope:scopeA,surface,marker,operationId});
       };
-      expect(()=>host.conversationSnapshot(reader,{...input,anchorId:hidden})).toThrow(expect.objectContaining({code:'ACCESS_DENIED'}));
+      expect(()=>host.conversationSnapshot(reader,{...input,anchorId:hidden})).toThrow(expect.objectContaining({code:'UNAVAILABLE',targetUnavailable:true}));
       expect(mark(visible,'read-participants')).toMatchObject({read:{unread:0}});
       host.updateAccess(reader,adminAccess(scopeA.subject));
       const expanded=host.conversationSnapshot(reader,input);

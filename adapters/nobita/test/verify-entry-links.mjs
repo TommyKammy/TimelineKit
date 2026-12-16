@@ -53,6 +53,8 @@ export async function verifyEntryLinks({ browser, engine, host, scope, server, i
   await focused(ids[1]);
   assert.equal(await length(), historySize + 1);
   assert.equal(posts.length, 1);
+  // The adjacent row was edited before the search. Its snapshot must not retire the cursor.
+  assert.equal(await page.getByText('already edited', { exact: true }).count(), 1);
   await button('Next result').click();
   await focused(ids[0]);
   assert.equal(posts.length, 2);
@@ -71,8 +73,9 @@ export async function verifyEntryLinks({ browser, engine, host, scope, server, i
   await results.nth(1).locator('button').click();
   await focused(deleted.entryId);
   assert.equal(await page.locator('main').getByText('removed parent').count(), 0);
-  assert.equal(await button('Copy link').count(), 1);
-  await button('Copy link').click();
+  const removed = page.locator('main [data-entry-id="' + deleted.parentEntryId + '"]');
+  assert.equal(await removed.getByRole('button', { name: 'Copy link' }).count(), 1);
+  await removed.getByRole('button', { name: 'Copy link' }).click();
   await button('Link copied').waitFor();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   assert.equal(copied, base + '#' + new URLSearchParams({ entry: deleted.entryId, parent: deleted.parentEntryId }));
@@ -87,9 +90,24 @@ export async function verifyEntryLinks({ browser, engine, host, scope, server, i
   await focused(deleted.entryId);
   await button('Show new content').first().waitFor();
   const tab = await context.newPage();
+  await tab.bringToFront();
   await tab.goto(copied);
   await focused(deleted.entryId, tab);
+  await tab.getByRole('button', { name: 'Show new content' }).first().click();
+  await tab.waitForURL(base);
+  await tab.locator('main [data-entry-id="' + newest + '"]').waitFor();
+  await tab.reload();
+  await tab.locator('main [data-entry-id="' + newest + '"]').waitFor();
   await tab.close();
+
+  const staleTab = await context.newPage();
+  await staleTab.bringToFront();
+  await staleTab.goto(base + '#entry=missing');
+  await staleTab.waitForFunction(() => globalThis.lastResult?.status === 'unavailable');
+  await staleTab.locator('main [data-entry-id="' + newest + '"]').waitFor();
+  // Firefox can wait for the first SSE heartbeat (15 s) before exposing the stream.
+  await staleTab.getByText('Live', { exact: true }).first().waitFor({ timeout: 22000 });
+  await staleTab.close();
   await page.bringToFront();
   assert.equal((await page.evaluate(target => links.revealEntry(target), visible)).status, 'shown');
   await focused(visible.entryId);

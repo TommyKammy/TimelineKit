@@ -169,8 +169,8 @@ pnpm verify:bundles    # 再ビルドして記録済みのサイズ・SHA-256 �
 | Fixture | 実際に使う API | 実測 combined gzip | 予算 | 差 |
 |---|---|---:|---:|---:|
 | A pure core | `validateTimelineEntry`、`toEntryDisplayView`、`createTextPreview` | 6,135 B | 10 KiB | 4,105 B under |
-| B core + controller | A + `createTimelineController` の list / submit / status lookup | 15,828 B | 20 KiB | 4,652 B under |
-| C element + composer | `createTimeline`、`/define`、標準 CSS、`ja`、plain composer | 37,939 B | 45 KiB | 8,141 B under |
+| B core + controller | A + `createTimelineController` の list / submit / status lookup | 15,848 B | 20 KiB | 4,632 B under |
+| C element + composer | `createTimeline`、`/define`、標準 CSS、`ja`、plain composer | 38,088 B | 45 KiB | 7,992 B under |
 
 2026-11-30 時点の旧値（6,057 / 15,494 / 34,255 B）は履歴です。macOS の Homebrew Node（システム zlib 1.2.12）で測った 6,114 / 15,576 / 35,250 B も履歴で、[bundle-homebrew-node26-2026-11-30.json](measurements/bundle-homebrew-node26-2026-11-30.json) と [.md](measurements/bundle-homebrew-node26-2026-11-30.md) に保存しています。現行値は公式 Node 26.13.0 配布ビルド（zlib 1.3.2.1-motley-456ae73 / Brotli 1.2.0）の測定で、raw と Brotli は旧値と同一、gzip だけが異なります。その後 C は 35,379 B から 36,534 B（+1,155 B）になりました。strict CSP 用の constructed stylesheet、ホスト操作 `entryActions`、任意 CSS 変数 3 つを追加したソース変更によるもので、A / B は変わりません。
 

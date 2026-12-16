@@ -47,7 +47,16 @@ function seed(deleted) {
 
 let server;
 try {
-  const ids = Array.from({ length: 31 }, (_, i) => comment('承認 item ' + i));
+  const ids = Array.from({ length: 32 }, (_, i) => comment('承認 item ' + i));
+  const previous = ids.splice(1, 1)[0];
+  const edit = {
+    schemaVersion: 2, scope, operationId: 'previous', targetId: previous,
+    expectedWriteRevision: host.editProjection(session, scope, previous).writeRevision,
+    audience: 'participants', action: 'edit', body: { format: 'plain', text: 'already edited' },
+    attachments: [], mentions: [],
+  };
+  host.reserveEdit(session, edit);
+  assert.equal(host.commitEdit(session, edit).status, 'committed');
   const stale = new Map(['chromium', 'chrome', 'firefox', 'webkit'].map(engine => [engine, comment('obsolete' + engine)]));
   const deleted = seed(true), visible = seed(false), newest = comment('latest');
   const version = host.attachmentCapabilities(session, scope).accessVersion;
@@ -133,6 +142,11 @@ try {
         return [(await stale).status, current.status, slowSignal.aborted, document.activeElement.dataset.entryId];
       }, { visible, newest });
       assert.deepEqual(race, ['cancelled', 'shown', true, newest]);
+      for (const target of [{ entryId: 'missing' }, { entryId: deleted.parentEntryId },
+        { ...visible, entryId: 'missing' }]) {
+        assert.equal((await reveal(target)).status, 'unavailable');
+        assert.equal((await reveal({ entryId: newest })).status, 'shown');
+      }
       const before = snapshots.length;
       assert.equal((await reveal(deleted)).status, 'shown');
       assert.deepEqual(snapshots.slice(before), [deleted.parentEntryId, deleted.entryId]);
@@ -142,14 +156,40 @@ try {
       assert.equal((await restore()).status, 'shown');
       assert.equal((await reveal(visible)).status, 'shown');
       const editor = page.locator('#conversation [contenteditable=true]:visible').first();
+      // A snapshot requested while clean may finish after typing starts.
+      let resume, arrived;
+      const gate = new Promise(resolve => { resume = resolve; });
+      const waiting = new Promise(resolve => { arrived = resolve; });
+      await page.route('**/conversation-snapshot?*', async route => {
+        const response = await route.fetch();
+        arrived();
+        await gate;
+        await route.fulfill({ response });
+      }, { times: 1 });
+      const late = reveal({ entryId: newest });
+      await waiting;
       await editor.click();
       await page.keyboard.insertText('入力中');
+      resume();
+      assert.equal((await late).status, 'blocked');
+      await page.locator('#conversation').getByRole('button', { name: 'Load older' }).first().click();
+      await page.locator('#conversation [data-entry-id="' + deleted.parentEntryId + '"]').waitFor();
+      await editor.click();
       const loaded = snapshots.length;
       assert.equal((await reveal(visible)).status, 'shown');
-      assert.equal((await reveal(deleted)).status, 'blocked');
+      assert.equal((await reveal({ entryId: newest })).status, 'blocked');
       assert.equal((await restore()).status, 'blocked');
       assert.equal(snapshots.length, loaded);
       assert.equal(await editor.evaluate(node => node.matches(':focus') && node.textContent.includes('入力中')), true);
+      for (const name of ['Show new content', 'Refresh']) {
+        const button = page.locator('#conversation').getByRole('button', { name, exact: true }).first();
+        await button.click();
+        await page.getByText('Finish your draft before leaving.').waitFor();
+        assert.equal(await editor.textContent(), '入力中');
+      }
+      assert.equal((await reveal({ ...visible, entryId: 'missing' })).status, 'unavailable');
+      assert.equal((await reveal(visible)).status, 'shown');
+      assert.equal(await editor.textContent(), '入力中');
       // Force an in-flight read of another reply in the same thread. Revocation
       // must purge the mounted editor and its draft even when transport ignores abort.
       const lost = await page.evaluate(async target => {

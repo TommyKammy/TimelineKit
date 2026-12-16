@@ -1,5 +1,5 @@
 import { actionButton, createElement } from "./dom.js";
-import { sameScope, authError as denied } from "./access.js";
+import { codeOf, sameScope, authError as denied } from "./access.js";
 import {
   initializeSync,
   applySyncFrame,
@@ -53,11 +53,7 @@ export function mountSyncView(
     attachments?: AttachmentComposerTransport;
     budget?: RetentionBudget;
     onAccessLost?(): void;
-    onContentChange?(change: {
-      entryId: string;
-      projectionVersion: number | null;
-      contentState: "visible" | "deleted" | "redacted" | "removed";
-    }): void;
+    onContentChange?(change: import("./search.js").SearchChange): void;
     labels?: Partial<
       Record<
         | "refresh"
@@ -166,6 +162,7 @@ export function mountSyncView(
         if (e.projectionVersion > 1 || e.contentState !== "visible")
           options.onContentChange({
             entryId: e.id,
+            snapshot: true,
             projectionVersion: e.projectionVersion,
             contentState: e.contentState,
           });
@@ -428,10 +425,7 @@ export function mountSyncView(
           revoke();
           return;
         }
-        const code =
-          typeof error === "object" && error !== null && "code" in error
-            ? error.code
-            : undefined;
+        const code = codeOf(error);
         if (code === "CONTRACT_INVALID" || code === "CURSOR_EXPIRED") {
           recover();
           return;
@@ -560,10 +554,7 @@ export function mountSyncView(
         revoke();
         return;
       }
-      const code =
-        typeof error === "object" && error !== null && "code" in error
-          ? error.code
-          : undefined;
+      const code = codeOf(error);
       if (code === "CURSOR_EXPIRED") {
         recover();
         return;

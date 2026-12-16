@@ -91,7 +91,7 @@ Use `density: 'compact'` and `controls: { filter: false, refresh: false, details
 when the host supplies these controls. A trusted host can bind mentions in
 `onComposerMount({ textarea, container, signal })` and release them on abort.
 Check both `hasDraft` and `frozen` from `getDraftState()` before closing the pane.
-See the [M4 Prood integration and measurements](docs/measurements/v0.3-m4.md).
+See the [M4 Prood integration and measurements](docs/measurements/v0.3-m4.md) and the [subsequent regression fixes and sizes](docs/measurements/v0.3-review-fixes.md).
 
 ## Development
 
@@ -113,8 +113,8 @@ Cumulative production fixture totals (combined gzip of emitted JS/CSS), not inst
 | Fixture | Combined gzip | Budget | Result |
 |---|---:|---:|---|
 | A pure core | 6,135 B | 10 KiB | PASS (4,105 B under) |
-| B core + controller | 15,828 B | 20 KiB | PASS (4,652 B under) |
-| C element + plain composer | 37,939 B | 45 KiB | PASS (8,141 B under) |
+| B core + controller | 15,848 B | 20 KiB | PASS (4,632 B under) |
+| C element + plain composer | 38,088 B | 45 KiB | PASS (7,992 B under) |
 
 `pnpm verify:bundles` compares gzip and Brotli bytes, so it needs the official nodejs.org Node 26.13.0 build; the measurement files record the zlib and Brotli versions it requires.
 

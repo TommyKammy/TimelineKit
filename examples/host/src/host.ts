@@ -94,7 +94,7 @@ import type { ActorView, Audience, PlainBody, StructuredBody, Scope, SubmissionS
 import type { CommentingTimelineProvider } from '@timelinekit/core/controller';
 
 // @ts-ignore Node type stripping requires an explicit .ts specifier.
-import { HostError, toProviderError, } from './errors.ts';
+import { HostError, TargetUnavailableError, toProviderError } from './errors.ts';
 // @ts-ignore Node type stripping requires an explicit .ts specifier.
 import { isoFromMs, readTransaction, writeTransaction, type HostDatabase, openHostDatabase, } from './sqlite.ts';
 // @ts-ignore Node type stripping requires an explicit .ts specifier.
@@ -2207,17 +2207,24 @@ export function createReferenceTimelineHost(
       if (!c || c.tenant_id!==session.tenantId || c.viewer_key!==session.viewerKey || c.scope_key!==ctx.key || c.surface_kind!==surface.kind || c.root_id!==parts.root || c.audience!==parts.audience || c.access_version!==ctx.accessVersion || Number(c.expires_at_ms)<=nowMs()) throw new HostError('CURSOR_EXPIRED');
       upper=Number(c.upper_position);before=Number(c.before_position);viewId=c.view_id;expires=Number(c.expires_at_ms);
     } else if (anchorId) {
-      if (replyId && surface.kind === 'main') {
-        // A deleted root is only an anchor when its authorized reply belongs to it.
-        const root = v2Target(ctx.key, anchorId, ctx.clause);
-        if (!root || (root.audience !== 'participants' && root.audience !== 'internal')) throw new HostError('ACCESS_DENIED');
-        const thread = { kind: 'thread' as const, rootId: anchorId, audience: root.audience as Audience };
-        const authorized = replyRoot(session, scope, anchorId, thread.audience, false);
-        visibleConversationTarget(authorized, thread, replyId);
-        before = Number(root.position) + 1;
-      } else {
-        const target=visibleConversationTarget(ctx,surface,anchorId);
-        before=Number(target.position)+1;
+      // readContext above has already authorized this surface. Only the target
+      // lookup may be translated to a miss, never a session or scope failure.
+      try {
+        if (replyId && surface.kind === 'main') {
+          // A deleted root is only an anchor when its authorized reply belongs to it.
+          const root = v2Target(ctx.key, anchorId, ctx.clause);
+          if (!root || (root.audience !== 'participants' && root.audience !== 'internal')) throw new TargetUnavailableError();
+          const thread = { kind: 'thread' as const, rootId: anchorId, audience: root.audience as Audience };
+          const authorized = replyRoot(session, scope, anchorId, thread.audience, false);
+          visibleConversationTarget(authorized, thread, replyId);
+          before = Number(root.position) + 1;
+        } else {
+          const target = visibleConversationTarget(ctx, surface, anchorId);
+          before = Number(target.position) + 1;
+        }
+      } catch (error) {
+        if (error instanceof HostError && error.code === 'ACCESS_DENIED') throw new TargetUnavailableError();
+        throw error;
       }
     }
     const audienceClauseSql=ctx.clause.replace(/\baudience\b/g,'e.audience');

@@ -6,7 +6,7 @@ import { bindEntryHistory, createEntryUrl } from '../../../examples/host/src/ent
 const { scope, accessVersion } = globalThis.bootstrap;
 const view = mountConversationView(document.querySelector('main'), {
   scope, accessVersion, createEntryUrl,
-  transport: createConversationHttpClient({ ...bootstrap, limit: 1 }),
+  transport: createConversationHttpClient({ ...bootstrap, limit: 2 }),
   attachments: () => ({}), newOperationId: () => crypto.randomUUID(),
   onAccessLost: () => { globalThis.lost = true; },
   onContentChange: change => search.invalidate(change),

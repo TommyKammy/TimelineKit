@@ -1,6 +1,6 @@
 import { actionButton, createElement } from "./dom.js";
 import type { EntryTarget, RevealOptions, RevealResult, TimelineNavigation } from "@timelinekit/core/controller";
-import { sameScope as scopeEqual, authError } from "./access.js";
+import { codeOf, sameScope as scopeEqual, authError } from "./access.js";
 import type { RetentionBudget } from "./retention.js";
 import { adoptStyles } from "./styles.js";
 import type { ReadonlyScope } from "@timelinekit/core";
@@ -21,12 +21,12 @@ export interface SearchTransport {
   clear?(): void;
 }
 export type SearchChange = {
+  /** Already present when reading a page, not necessarily changed since the query. */
+  snapshot?: boolean;
   entryId: string;
   projectionVersion: number | null;
   contentState: "visible" | "deleted" | "redacted" | "removed";
 };
-const codeOf = (e: unknown) =>
-  typeof e === "object" && e !== null && "code" in e ? String(e.code) : "";
 let nextSearchId = 0;
 /** A search view belongs to a single viewer/scope/access generation. */
 export function mountSearchView(
@@ -477,7 +477,10 @@ export function mountSearchView(
           else input.focus();
         }
       }
-      if (fences.get(change.entryId) === "hidden") {
+      const hidden = fences.get(change.entryId) === "hidden";
+      if (change.snapshot && !old &&
+          !(hidden && [...rows.values()].some(row => row.parentEntryId === change.entryId))) return;
+      if (hidden) {
         for (const [id, row] of rows)
           if (row.parentEntryId === change.entryId) {
             const focused = row.element.contains(document.activeElement);

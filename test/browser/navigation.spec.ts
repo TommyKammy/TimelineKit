@@ -99,6 +99,48 @@ test('only the latest authorized anchor can replace a filtered window or restore
   expect(data.calls.slice(0, 4)).toEqual(['slow:comment.created', 'new:*', 'last:*', 'evt_t2_comment_1:comment.created']);
 });
 
+test('restore an empty filter and reject a pre-invalidation anchor', async ({ page }) => {
+  await openFixture(page);
+  await setupHarness(page, 'setupFunctional');
+  await waitForLoadedEntries(page);
+  const result = await page.evaluate(async () => {
+    const h = window.__tk!;
+    const view = h.instance!;
+    const controller = view.controller;
+    const first = h.entries[0]!;
+    const filter = { eventTypes: ['no.matches'] };
+    await controller.setFilter(filter);
+    const before = controller.getState().entries.length;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    h.provider.listAround = async ({ entryId, scope }) => {
+      if (entryId === 'stale') await gate;
+      return {
+        scope, accessVersion: 'access-t2', viewId: 'at-' + entryId,
+        nextCursor: null, entries: [{ ...first, id: entryId }],
+        capabilities: { commentAudiences: [], maxCommentBytes: 0 },
+      };
+    };
+    const shown = await view.revealEntry({ entryId: 'found' }, { clearFilter: true });
+    const restored = await view.restorePosition();
+    const after = controller.getState();
+    const pending = view.revealEntry({ entryId: 'stale' }, { clearFilter: true });
+    controller.invalidate({ reason: 'data' });
+    release();
+    const late = await pending;
+    const state = controller.getState();
+    return {
+      before, shown, restored, filter: after.filter, count: after.entries.length, late,
+      stale: state.stale, current: state.filter, visible: !!view.findVisibleEntry('stale'),
+    };
+  });
+  expect(result).toMatchObject({
+    before: 0, shown: { status: 'shown' }, restored: { status: 'shown' }, count: 0,
+    filter: { eventTypes: ['no.matches'] }, current: { eventTypes: ['no.matches'] },
+    late: { status: 'cancelled' }, stale: true, visible: false,
+  });
+});
+
 test('100 round trips preserve the nested scroll offset, draft and focus without loading extra pages', async ({ page }) => {
   await openFixture(page);
   await setupHarness(page, 'setupFunctional', { commenting: true });
