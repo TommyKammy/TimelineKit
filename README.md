@@ -77,6 +77,22 @@ visible entry, or `null` for missing, unloaded, deleted or redacted entries.
 It does not fetch data. Look up the row again after a refresh or scope change.
 See the [v0.2.1 release notes](docs/release-notes-v0.2.1.md).
 
+The v0.3 development build adds `revealEntry({ entryId, parentEntryId?, projectionVersion? })`
+and `restorePosition()` to both standard APIs and the conversation view. Unloaded
+v1 targets require the optional `provider.listAround`. See the [M2 navigation guide and measurements](docs/measurements/v0.3-m2.md).
+
+Pass `createEntryUrl` to enable link copying for host-approved entries, including in readonly views.
+Use `mountSearchView` with `navigation` to step through results and restore focus to the selected hit.
+The [M3 integration and size report](docs/measurements/v0.3-m3.md) includes the reference host's history adapter.
+
+### Embedding in a task pane
+
+Use `density: 'compact'` and `controls: { filter: false, refresh: false, details: false }`
+when the host supplies these controls. A trusted host can bind mentions in
+`onComposerMount({ textarea, container, signal })` and release them on abort.
+Check both `hasDraft` and `frozen` from `getDraftState()` before closing the pane.
+See the [M4 Prood integration and measurements](docs/measurements/v0.3-m4.md).
+
 ## Development
 
 ```sh
@@ -97,8 +113,8 @@ Cumulative production fixture totals (combined gzip of emitted JS/CSS), not inst
 | Fixture | Combined gzip | Budget | Result |
 |---|---:|---:|---|
 | A pure core | 6,135 B | 10 KiB | PASS (4,105 B under) |
-| B core + controller | 15,604 B | 20 KiB | PASS (4,876 B under) |
-| C element + plain composer | 36,675 B | 45 KiB | PASS (9,405 B under) |
+| B core + controller | 15,828 B | 20 KiB | PASS (4,652 B under) |
+| C element + plain composer | 37,939 B | 45 KiB | PASS (8,141 B under) |
 
 `pnpm verify:bundles` compares gzip and Brotli bytes, so it needs the official nodejs.org Node 26.13.0 build; the measurement files record the zlib and Brotli versions it requires.
 

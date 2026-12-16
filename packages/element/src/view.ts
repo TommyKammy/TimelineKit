@@ -20,7 +20,9 @@ import {
   type Scope,
   type TimelineEntry,
 } from '@timelinekit/core';
+import { createEntryNavigation, resolveEntryUrl, type CreateEntryUrl } from '@timelinekit/core/controller';
 import type {
+  EntryTarget, RevealOptions, RevealResult,
   TimelineController,
   TimelineControllerState,
 } from '@timelinekit/core/controller';
@@ -29,6 +31,7 @@ import type {
   EntryRendererContext,
   EntryRendererHandle,
   TimelineDictionary,
+  TimelineEmbedOptions,
   TimelineDomEventDetail,
   TimelineDomEventName,
   TimelineEntryAction,
@@ -69,7 +72,7 @@ const STANDARD_EVENT_TYPES: ReadonlySet<string> = new Set([
  */
 const MULTIPLE_FILTER_VALUE = '\u0000timeline-multiple-filters\u0000';
 
-export type TimelineDisplaySettings = {
+export type TimelineDisplaySettings = TimelineEmbedOptions & {
   readonly locale: string;
   readonly timeZone: string;
   readonly dictionary: TimelineDictionary;
@@ -79,6 +82,7 @@ export type TimelineDisplaySettings = {
   /** Result lookup is possible: the provider implements both methods (even when readonly). */
   readonly canResolve: boolean;
   readonly renderers: ReadonlyMap<string, EntryRenderer>;
+  readonly createEntryUrl?: CreateEntryUrl;
   readonly onOpenEntry?: TimelineOpenEntryHandler;
   readonly entryActions?: TimelineEntryActionsResolver;
 };
@@ -90,6 +94,12 @@ export type TimelineDispatch = <K extends TimelineDomEventName>(
 
 let viewSerial = 0;
 let bodySerial = 0;
+
+type Position = EntryTarget & {
+  filter: TimelineControllerState['filter'];
+  top: number;
+  focus?: WeakRef<HTMLElement>;
+};
 
 type Row = {
   readonly key: string;
@@ -201,162 +211,167 @@ function normalizeHandle(value: unknown): EntryRendererHandle | null {
 }
 
 export class TimelineView {
-  private readonly parent: ParentNode;
-  private readonly dispatch: TimelineDispatch;
-  private settings: TimelineDisplaySettings;
-  private translate: Translate;
+  readonly #parent: ParentNode;
+  readonly #dispatch: TimelineDispatch;
+  #settings: TimelineDisplaySettings;
+  #translate: Translate;
 
-  private readonly root: HTMLDivElement;
-  private readonly heading: HTMLHeadingElement;
-  private readonly filterLabel: HTMLLabelElement;
-  private readonly filterSelect: HTMLSelectElement;
-  private readonly filterHint: HTMLParagraphElement;
-  private readonly refreshButton: HTMLButtonElement;
-  private readonly statusEl: HTMLParagraphElement;
-  private readonly announcer: HTMLParagraphElement;
-  private readonly listEl: HTMLDivElement;
-  private readonly emptyEl: HTMLDivElement;
-  private readonly emptyFallback: HTMLParagraphElement;
-  private readonly paginationEl: HTMLDivElement;
-  private readonly loadOlderButton: HTMLButtonElement;
-  private readonly latestButton: HTMLButtonElement;
-  private readonly composerRegion: HTMLDivElement;
-  private readonly composerSlot: HTMLSlotElement;
-  private readonly composerHost: HTMLDivElement;
-  private readonly composer: TimelineComposer;
-  private readonly filterField: HTMLDivElement;
-  private readonly extraSlot: HTMLSlotElement;
+  readonly #root: HTMLDivElement;
+  readonly #heading: HTMLHeadingElement;
+  readonly #filterLabel: HTMLLabelElement;
+  readonly #filterSelect: HTMLSelectElement;
+  readonly #filterHint: HTMLParagraphElement;
+  readonly #refreshButton: HTMLButtonElement;
+  readonly #statusEl: HTMLParagraphElement;
+  readonly #announcer: HTMLParagraphElement;
+  readonly #listEl: HTMLDivElement;
+  readonly #emptyEl: HTMLDivElement;
+  readonly #emptyFallback: HTMLParagraphElement;
+  readonly #paginationEl: HTMLDivElement;
+  readonly #loadOlderButton: HTMLButtonElement;
+  readonly #latestButton: HTMLButtonElement;
+  readonly #composerRegion: HTMLDivElement;
+  readonly #composerSlot: HTMLSlotElement;
+  readonly #composerHost: HTMLDivElement;
+  readonly #composer: TimelineComposer;
+  readonly #filterField: HTMLDivElement;
+  readonly #extraSlot: HTMLSlotElement;
 
-  private controller: TimelineController | null = null;
-  private readonly rows = new Map<string, Row>();
-  private groups: HTMLElement[] = [];
-  private contextKey = '';
-  private knownTypes = new Set<string>();
-  private filterSignature = '';
-  private renderSerial = 0;
-  private suspended = false;
-  private resumePending = false;
-  private destroyed = false;
-  private lastStatusText: string | null = null;
-  private lastAnnounceKey: string | null = null;
+  #controller: TimelineController | null = null;
+  readonly #rows = new Map<string, Row>();
+  readonly #expand = new WeakMap<HTMLElement, () => void>();
+  readonly navigation = createEntryNavigation<Position>(
+    () => this.#position(),
+    (target, options, restore) => this.#move(target, options, restore),
+  );
+  #groups: HTMLElement[] = [];
+  #contextKey = '';
+  #knownTypes = new Set<string>();
+  #filterSignature = '';
+  #renderSerial = 0;
+  #suspended = false;
+  #resumePending = false;
+  #destroyed = false;
+  #lastStatusText: string | null = null;
+  #lastAnnounceKey: string | null = null;
 
   constructor(
     parent: ParentNode,
     settings: TimelineDisplaySettings,
     dispatch: TimelineDispatch,
   ) {
-    this.parent = parent;
-    this.settings = settings;
-    this.translate = createTranslator(settings.dictionary);
-    this.dispatch = dispatch;
+    this.#parent = parent;
+    this.#settings = settings;
+    this.#translate = createTranslator(settings.dictionary);
+    this.#dispatch = dispatch;
     viewSerial += 1;
     const filterId = `timeline-filter-${viewSerial}`;
     const filterHintId = `timeline-filter-hint-${viewSerial}`;
 
-    this.root = createElement('div', 'root');
-    this.root.setAttribute('part', 'root');
+    this.#root = createElement('div', 'root');
+    this.#root.setAttribute('part', 'root');
 
     const header = createElement('div', 'header');
     header.setAttribute('part', 'header');
     const headerTop = createElement('div', 'header-top');
-    this.heading = createElement('h2', 'heading');
-    this.heading.id = `timeline-heading-${viewSerial}`;
+    this.#heading = createElement('h2', 'heading');
+    this.#heading.id = `timeline-heading-${viewSerial}`;
 
     const controls = createElement('div', 'controls');
-    this.filterField = createElement('div', 'field');
-    this.filterLabel = createElement('label', 'field-label');
-    this.filterLabel.htmlFor = filterId;
-    this.filterSelect = createElement('select', 'filter-select');
-    this.filterSelect.id = filterId;
-    this.filterSelect.setAttribute('aria-describedby', filterHintId);
-    this.filterHint = createElement('p', 'field-hint');
-    this.filterHint.id = filterHintId;
-    this.refreshButton = createElement('button', 'refresh');
-    this.refreshButton.type = 'button';
-    this.filterField.append(this.filterLabel, this.filterSelect);
-    controls.append(this.filterField, this.refreshButton);
+    this.#filterField = createElement('div', 'field');
+    this.#filterLabel = createElement('label', 'field-label');
+    this.#filterLabel.htmlFor = filterId;
+    this.#filterSelect = createElement('select', 'filter-select');
+    this.#filterSelect.id = filterId;
+    this.#filterSelect.setAttribute('aria-describedby', filterHintId);
+    this.#filterHint = createElement('p', 'field-hint');
+    this.#filterHint.id = filterHintId;
+    this.#refreshButton = createElement('button', 'refresh');
+    this.#refreshButton.type = 'button';
+    this.#filterField.append(this.#filterLabel, this.#filterSelect);
+    controls.append(this.#filterField, this.#refreshButton);
 
-    headerTop.append(this.heading, controls);
+    headerTop.append(this.#heading, controls);
     const extra = createElement('div', 'header-extra');
-    this.extraSlot = createElement('slot');
-    this.extraSlot.name = 'header-extra';
-    extra.append(this.extraSlot);
-    header.append(headerTop, extra, this.filterHint);
+    this.#extraSlot = createElement('slot');
+    this.#extraSlot.name = 'header-extra';
+    extra.append(this.#extraSlot);
+    header.append(headerTop, extra, this.#filterHint);
 
-    this.statusEl = createElement('p', 'status');
-    this.statusEl.setAttribute('part', 'status');
-    this.announcer = createElement('p', 'visually-hidden');
-    this.announcer.setAttribute('role', 'status');
-    this.announcer.setAttribute('aria-live', 'polite');
-    this.announcer.setAttribute('aria-atomic', 'true');
+    this.#statusEl = createElement('p', 'status');
+    this.#statusEl.setAttribute('part', 'status');
+    this.#announcer = createElement('p', 'visually-hidden');
+    this.#announcer.setAttribute('role', 'status');
+    this.#announcer.setAttribute('aria-live', 'polite');
+    this.#announcer.setAttribute('aria-atomic', 'true');
 
-    this.listEl = createElement('div', 'list');
-    this.listEl.setAttribute('part', 'list');
+    this.#listEl = createElement('div', 'list');
+    this.#listEl.setAttribute('part', 'list');
 
-    this.emptyEl = createElement('div', 'empty');
-    this.emptyEl.hidden = true;
+    this.#emptyEl = createElement('div', 'empty');
+    this.#emptyEl.hidden = true;
     const emptySlot = createElement('slot');
     emptySlot.name = 'empty-state';
-    this.emptyFallback = createElement('p', 'empty-title');
-    emptySlot.append(this.emptyFallback);
-    this.emptyEl.append(emptySlot);
+    this.#emptyFallback = createElement('p', 'empty-title');
+    emptySlot.append(this.#emptyFallback);
+    this.#emptyEl.append(emptySlot);
 
-    this.paginationEl = createElement('div', 'pagination');
-    this.paginationEl.setAttribute('part', 'pagination');
-    this.loadOlderButton = createElement('button', 'load-older');
-    this.loadOlderButton.type = 'button';
-    this.latestButton = createElement('button', 'latest');
-    this.latestButton.type = 'button';
-    this.paginationEl.append(this.loadOlderButton, this.latestButton);
+    this.#paginationEl = createElement('div', 'pagination');
+    this.#paginationEl.setAttribute('part', 'pagination');
+    this.#loadOlderButton = createElement('button', 'load-older');
+    this.#loadOlderButton.type = 'button';
+    this.#latestButton = createElement('button', 'latest');
+    this.#latestButton.type = 'button';
+    this.#paginationEl.append(this.#loadOlderButton, this.#latestButton);
 
-    this.composerRegion = createElement('div', 'composer');
-    this.composerRegion.setAttribute('part', 'composer');
-    this.composerRegion.hidden = true;
-    this.composerSlot = createElement('slot');
-    this.composerSlot.name = 'composer';
-    this.composerHost = createElement('div', 'composer-standard');
-    this.composerRegion.append(this.composerSlot, this.composerHost);
-    this.composer = new TimelineComposer(
-      this.composerHost,
+    this.#composerRegion = createElement('div', 'composer');
+    this.#composerRegion.setAttribute('part', 'composer');
+    this.#composerRegion.hidden = true;
+    this.#composerSlot = createElement('slot');
+    this.#composerSlot.name = 'composer';
+    this.#composerHost = createElement('div', 'composer-standard');
+    this.#composerRegion.append(this.#composerSlot, this.#composerHost);
+    this.#composer = new TimelineComposer(
+      this.#composerHost,
       {
         canComment: settings.canComment,
         canResolve: settings.canResolve,
       },
-      this.translate,
+      this.#translate,
       dispatch,
     );
-    this.composerSlot.addEventListener('slotchange', () => {
-      this.updateComposerVisibility();
+    this.#composerSlot.addEventListener('slotchange', () => {
+      this.#updateComposerVisibility();
     });
 
-    this.root.append(
+    this.#root.append(
       header,
-      this.statusEl,
-      this.announcer,
-      this.listEl,
-      this.emptyEl,
-      this.paginationEl,
-      this.composerRegion,
+      this.#statusEl,
+      this.#announcer,
+      this.#listEl,
+      this.#emptyEl,
+      this.#paginationEl,
+      this.#composerRegion,
     );
-    this.parent.append(this.root);
+    this.#parent.append(this.#root);
 
-    this.refreshButton.addEventListener('click', () => {
-      this.run(() => this.controller?.refresh());
+    this.#refreshButton.addEventListener('click', () => {
+      this.#run(() => this.#controller?.refresh());
     });
-    this.loadOlderButton.addEventListener('click', () => {
-      this.run(() => this.controller?.loadMore());
+    this.#loadOlderButton.addEventListener('click', () => {
+      this.#run(() => this.#controller?.loadMore());
     });
-    this.latestButton.addEventListener('click', () => {
-      this.run(() => this.controller?.refresh());
+    this.#latestButton.addEventListener('click', () => {
+      this.#run(() => this.#controller?.refresh());
     });
-    this.filterSelect.addEventListener('change', () => {
-      const value = this.filterSelect.value;
+    this.#filterSelect.addEventListener('change', () => {
+      const value = this.#filterSelect.value;
       if (value === MULTIPLE_FILTER_VALUE) {
         // The synthetic option only reflects the current multi-type filter.
         // It has no target state of its own.
         return;
       }
-      const active = this.controller?.getState().filter.eventTypes ?? [];
+      const active = this.#controller?.getState().filter.eventTypes ?? [];
       const next = value ? [value] : [];
       if (
         active.length === next.length &&
@@ -364,19 +379,19 @@ export class TimelineView {
       ) {
         return;
       }
-      this.run(() =>
-        this.controller?.setFilter(value ? { eventTypes: [value] } : {}),
+      this.#run(() =>
+        this.#controller?.setFilter(value ? { eventTypes: [value] } : {}),
       );
     });
 
-    this.applyStaticCopy();
-    this.renderShell();
-    this.updateComposerVisibility();
+    this.#applyStaticCopy();
+    this.#renderShell();
+    this.#updateComposerVisibility();
   }
 
   /** Runs an async controller operation without unhandled rejections. */
-  private run(operation: () => Promise<unknown> | undefined): void {
-    if (this.destroyed) {
+  #run(operation: () => Promise<unknown> | undefined): void {
+    if (this.#destroyed) {
       return;
     }
     try {
@@ -395,11 +410,11 @@ export class TimelineView {
 
   /** Attaches the controller for action wiring; the runtime owns the subscription. */
   attach(controller: TimelineController): void {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    this.controller = controller;
-    this.composer.attach(controller);
+    this.#controller = controller;
+    this.#composer.attach(controller);
   }
 
   /**
@@ -408,56 +423,58 @@ export class TimelineView {
    * `readonly` change re-mounts host-rendered rows so their context is current.
    */
   replaceSettings(settings: TimelineDisplaySettings): void {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    const previous = this.settings;
-    this.settings = settings;
-    this.translate = createTranslator(settings.dictionary);
-    this.applyStaticCopy();
+    const previous = this.#settings;
+    this.#settings = settings;
+    this.#translate = createTranslator(settings.dictionary);
+    this.#applyStaticCopy();
+    this.#updateComposerVisibility();
     const readonlyChanged = previous.readonly !== settings.readonly;
-    if (readonlyChanged || previous.entryActions !== settings.entryActions) {
-      this.refreshRowControls(readonlyChanged);
+    if (readonlyChanged || previous.entryActions !== settings.entryActions ||
+        previous.createEntryUrl !== settings.createEntryUrl) {
+      this.#refreshRowControls(readonlyChanged);
     }
   }
 
-  private refreshRowControls(remountRendered: boolean): void {
+  #refreshRowControls(remountRendered: boolean): void {
     // Invalidate every affected row before any host code runs. Renderer
     // teardown and action resolvers may re-enter the controller; a nested
     // render then re-creates each invalidated row with the current settings
     // instead of reusing it under its unchanged projection key.
     const remount: Row[] = [];
     if (remountRendered) {
-      for (const [key, row] of [...this.rows.entries()]) {
+      for (const [key, row] of [...this.#rows.entries()]) {
         if (row.handle !== null) {
-          this.rows.delete(key);
+          this.#rows.delete(key);
           remount.push(row);
         }
       }
     }
-    const kept = [...this.rows.entries()];
+    const kept = [...this.#rows.entries()];
     // Any render already in progress belongs to the previous settings.
-    this.renderSerial += 1;
+    this.#renderSerial += 1;
     for (const row of remount) {
-      if (this.destroyed) {
+      if (this.#destroyed) {
         return;
       }
       row.destroy();
     }
     for (const [key, row] of kept) {
-      if (this.destroyed) {
+      if (this.#destroyed) {
         return;
       }
       // A nested context/access change may have discarded the row.
-      if (this.rows.get(key) === row) {
+      if (this.#rows.get(key) === row) {
         row.syncActions();
       }
     }
-    if (this.destroyed || remount.length === 0) {
+    if (this.#destroyed || remount.length === 0) {
       return;
     }
     // Re-create invalidated rows that no nested render already replaced.
-    const state = this.controller?.getState();
+    const state = this.#controller?.getState();
     if (state) {
       this.render(state);
     }
@@ -465,17 +482,17 @@ export class TimelineView {
 
   /** Shows the unconfigured shell (no provider/context yet, or invalid). */
   showUnconfigured(): void {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    this.controller = null;
-    this.composer.clear();
-    this.resetRows();
-    this.lastStatusText = null;
-    this.lastAnnounceKey = null;
-    this.announcer.textContent = '';
-    this.renderShell();
-    this.updateComposerVisibility();
+    this.#controller = null;
+    this.#composer.clear();
+    this.#resetRows();
+    this.#lastStatusText = null;
+    this.#lastAnnounceKey = null;
+    this.#announcer.textContent = '';
+    this.#renderShell();
+    this.#updateComposerVisibility();
   }
 
   showConfigurationProblem(): void {
@@ -488,29 +505,29 @@ export class TimelineView {
    * contexts are recomputed.
    */
   setDisplay(settings: TimelineDisplaySettings): void {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    this.settings = settings;
-    this.translate = createTranslator(settings.dictionary);
-    this.suspended = true;
-    this.renderSerial += 1;
+    this.#settings = settings;
+    this.#translate = createTranslator(settings.dictionary);
+    this.#suspended = true;
+    this.#renderSerial += 1;
     try {
-      this.resetRows();
+      this.#resetRows();
     } finally {
-      this.suspended = false;
+      this.#suspended = false;
     }
-    this.applyStaticCopy();
-    this.filterSignature = '';
-    const state = this.controller?.getState();
+    this.#applyStaticCopy();
+    this.#filterSignature = '';
+    const state = this.#controller?.getState();
     if (state) {
       this.render(state);
     } else {
-      this.renderShell();
+      this.#renderShell();
     }
-    if (this.resumePending) {
-      this.resumePending = false;
-      const latest = this.controller?.getState();
+    if (this.#resumePending) {
+      this.#resumePending = false;
+      const latest = this.#controller?.getState();
       if (latest) {
         this.render(latest);
       }
@@ -518,78 +535,83 @@ export class TimelineView {
   }
 
   destroy(): void {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    this.destroyed = true;
-    this.renderSerial += 1;
-    this.controller = null;
-    this.composer.destroy();
-    this.resetRows();
-    this.root.remove();
+    this.#destroyed = true;
+    this.#renderSerial += 1;
+    this.#controller = null;
+    this.navigation.reset();
+    this.#composer.destroy();
+    this.#resetRows();
+    this.#root.remove();
   }
 
-  private applyStaticCopy(): void {
-    const t = this.translate;
-    this.heading.textContent = t('timeline.label');
-    this.filterLabel.textContent = t('timeline.filterLabel');
-    this.filterHint.textContent = t('timeline.filterHint');
-    this.refreshButton.textContent = t('timeline.refresh');
-    this.loadOlderButton.textContent = t('timeline.loadOlder');
-    this.latestButton.textContent = t('timeline.latest');
-    this.emptyFallback.textContent = t('timeline.empty.title');
-    const allOption = this.filterSelect.querySelector('option[data-all]');
+  #applyStaticCopy(): void {
+    const { density, controls } = this.#settings;
+    this.#root.classList.toggle('compact', density === 'compact');
+    this.#root.classList.toggle('no-details', controls?.details === false);
+    this.#filterField.hidden = this.#filterHint.hidden = controls?.filter === false;
+    this.#refreshButton.hidden = controls?.refresh === false;
+    const t = this.#translate;
+    this.#heading.textContent = t('timeline.label');
+    this.#filterLabel.textContent = t('timeline.filterLabel');
+    this.#filterHint.textContent = t('timeline.filterHint');
+    this.#refreshButton.textContent = t('timeline.refresh');
+    this.#loadOlderButton.textContent = t('timeline.loadOlder');
+    this.#latestButton.textContent = t('timeline.latest');
+    this.#emptyFallback.textContent = t('timeline.empty.title');
+    const allOption = this.#filterSelect.querySelector('option[data-all]');
     if (allOption) {
       allOption.textContent = t('timeline.filterAll');
     }
-    this.composer.setSettings(
+    this.#composer.setSettings(
       {
-        canComment: this.settings.canComment,
-        canResolve: this.settings.canResolve,
+        canComment: this.#settings.canComment,
+        canResolve: this.#settings.canResolve,
       },
-      this.translate,
+      this.#translate,
     );
   }
 
-  private eventTypeLabel(eventType: string): string {
+  #eventTypeLabel(eventType: string): string {
     const label = ownString(
-      this.settings.dictionary,
+      this.#settings.dictionary,
       `eventType.${eventType}`,
     );
     return label ?? eventType;
   }
 
-  private renderShell(): void {
-    this.heading.textContent = this.translate('timeline.label');
-    if (this.lastStatusText === null) {
-      this.statusEl.textContent = this.translate(
+  #renderShell(): void {
+    this.#heading.textContent = this.#translate('timeline.label');
+    if (this.#lastStatusText === null) {
+      this.#statusEl.textContent = this.#translate(
         'timeline.status.unconfigured',
       );
-      this.lastStatusText = this.statusEl.textContent;
+      this.#lastStatusText = this.#statusEl.textContent;
     }
-    this.refreshButton.disabled = true;
-    this.filterSelect.disabled = true;
-    this.filterField.hidden = false;
-    this.paginationEl.hidden = true;
-    this.emptyEl.hidden = true;
-    this.listEl.setAttribute('aria-busy', 'false');
+    this.#refreshButton.disabled = true;
+    this.#filterSelect.disabled = true;
+    this.#paginationEl.hidden = true;
+    this.#emptyEl.hidden = true;
+    this.#listEl.setAttribute('aria-busy', 'false');
   }
 
   render(state: TimelineControllerState): void {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    if (this.suspended) {
-      this.resumePending = true;
+    if (this.#suspended) {
+      this.#resumePending = true;
       return;
     }
-    const serial = (this.renderSerial += 1);
+    const serial = (this.#renderSerial += 1);
     // Group reconciliation may move a focused row between date sections. Keep
     // the legal, still-connected focus target; never restore focus to a row
     // that an access/context change removed.
-    const previousFocus = this.deepActiveElement();
+    const previousFocus = this.#deepActiveElement();
     const focusInside =
-      previousFocus !== null && this.root.contains(previousFocus);
+      previousFocus !== null && this.#root.contains(previousFocus);
     const contextKey = [
       state.generations.access,
       state.context.viewerKey,
@@ -597,8 +619,10 @@ export class TimelineView {
       state.context.scope.subject.type,
       state.context.scope.subject.id,
     ].join('\u0000');
-    if (contextKey !== this.contextKey) {
-      this.contextKey = contextKey;
+    if (contextKey !== this.#contextKey) {
+      this.#contextKey = contextKey;
+      this.navigation.reset();
+      if (serial !== this.#renderSerial) return;
       // A new scope/viewer/access generation is a boundary: the previous live
       // announcement and its duplicate-suppression key belong to the old
       // generation. Clear both so stale copy is not left in the polite region
@@ -610,10 +634,10 @@ export class TimelineView {
       // synchronously re-enter the controller. A nested render then owns the
       // newer announcement, and this outer render returns below without
       // erasing it.
-      this.lastAnnounceKey = null;
-      this.announcer.textContent = '';
-      this.resetRows();
-      if (serial !== this.renderSerial) {
+      this.#lastAnnounceKey = null;
+      this.#announcer.textContent = '';
+      this.#resetRows();
+      if (serial !== this.#renderSerial) {
         return;
       }
     }
@@ -629,7 +653,7 @@ export class TimelineView {
     for (const eventType of state.filter.eventTypes ?? []) {
       types.add(eventType);
     }
-    this.knownTypes = types;
+    this.#knownTypes = types;
 
     const desired: Row[] = [];
     const seen = new Set<string>();
@@ -639,70 +663,142 @@ export class TimelineView {
         continue;
       }
       seen.add(key);
-      let row = this.rows.get(key);
+      let row = this.#rows.get(key);
       if (!row) {
-        row = this.createRow(entry);
-        if (this.destroyed || serial !== this.renderSerial) {
+        row = this.#createRow(entry);
+        if (this.#destroyed || serial !== this.#renderSerial) {
           row.destroy();
           return;
         }
-        this.rows.set(key, row);
+        this.#rows.set(key, row);
       }
       desired.push(row);
     }
 
-    for (const [key, row] of [...this.rows.entries()]) {
+    for (const [key, row] of [...this.#rows.entries()]) {
       if (!seen.has(key)) {
-        this.rows.delete(key);
+        this.#rows.delete(key);
         row.destroy();
-        if (this.destroyed || serial !== this.renderSerial) {
+        if (this.#destroyed || serial !== this.#renderSerial) {
           return;
         }
       }
     }
 
-    this.placeGroups(desired);
-    if (this.destroyed || serial !== this.renderSerial) {
+    this.#placeGroups(desired);
+    if (this.#destroyed || serial !== this.#renderSerial) {
       return;
     }
-    this.restoreFocus(previousFocus, focusInside);
+    this.#restoreFocus(previousFocus, focusInside);
     // focus() is synchronous host-observable behavior: a `focusin` listener may
     // have re-entered the controller (context/access switch, refresh, destroy).
     // A nested render then owns the DOM; do not repaint this superseded state's
     // filter, controls, busy flag, or status over it.
-    if (this.destroyed || serial !== this.renderSerial) {
+    if (this.#destroyed || serial !== this.#renderSerial) {
       return;
     }
 
-    this.renderFilter(state);
-    this.renderControls(state);
-    this.renderEmpty(state);
-    this.renderListBusy(state);
-    this.renderStatus(state);
-    if (this.destroyed || serial !== this.renderSerial) {
+    this.#renderFilter(state);
+    this.#renderControls(state);
+    this.#renderEmpty(state);
+    this.#renderListBusy(state);
+    this.#renderStatus(state);
+    if (this.#destroyed || serial !== this.#renderSerial) {
       return;
     }
-    this.composer.render(state);
-    if (this.destroyed || this.controller?.getState() !== state) {
+    this.#composer.render(state);
+    if (this.#destroyed || this.#controller?.getState() !== state) {
       return;
     }
-    const announcement = this.composer.takeAnnouncement();
+    const announcement = this.#composer.takeAnnouncement();
     if (announcement !== null) {
-      this.announcer.textContent = announcement;
+      this.#announcer.textContent = announcement;
     }
-    this.updateComposerVisibility();
+    this.#updateComposerVisibility();
   }
 
   findVisibleEntry(entryId: string): HTMLElement | null {
-    const entry = this.controller?.getState().entries.find(item => item.id === entryId);
+    const entry = this.#controller?.getState().entries.find(item => item.id === entryId);
     if (entry?.contentState !== 'visible') return null;
-    const row = this.rows.get(`${entry.id}\u0000${entry.projectionVersion}`);
-    return row && this.listEl.contains(row.li) ? row.li : null;
+    const row = this.#rows.get(`${entry.id}\u0000${entry.projectionVersion}`);
+    return row && this.#listEl.contains(row.li) ? row.li : null;
   }
 
-  private renderFilter(state: TimelineControllerState): void {
-    const t = this.translate;
-    const types = [...this.knownTypes].sort();
+  #scrollParent(): HTMLElement {
+    let node: HTMLElement | null = this.#root;
+    while (node) {
+      if (/(auto|scroll)/.test(getComputedStyle(node).overflowY) &&
+          node.scrollHeight > node.clientHeight) return node;
+      node = node.parentElement ?? ((node.getRootNode() as ShadowRoot).host as HTMLElement | null);
+    }
+    return document.documentElement;
+  }
+
+  #position(): Position | undefined {
+    const state = this.#controller?.getState();
+    if (!state) return;
+    const scroller = this.#scrollParent();
+    const edge = scroller === document.documentElement ? 0 : scroller.getBoundingClientRect().top;
+    const focus = this.#deepActiveElement();
+    let first: Position | undefined;
+    for (const entry of state.entries) {
+      const row = this.#rows.get(`${entry.id}\u0000${entry.projectionVersion}`);
+      if (!row || entry.contentState !== 'visible') continue;
+      const { top, bottom } = row.li.getBoundingClientRect();
+      const point = { entryId: entry.id, top: top - edge, filter: state.filter,
+        ...(focus instanceof HTMLElement && focus !== document.body ? { focus: new WeakRef(focus) } : {}) };
+      first ??= point;
+      if (bottom > edge) return point;
+    }
+    return first;
+  }
+
+  async #move(
+    target: EntryTarget,
+    options: RevealOptions & { signal: AbortSignal },
+    restore?: Position,
+  ): Promise<RevealResult> {
+    const controller = this.#controller;
+    const { entryId, projectionVersion } = target;
+    if (!controller || this.#destroyed || options.signal.aborted) return { status: 'cancelled' };
+    if (target.parentEntryId !== undefined) return { status: 'unsupported' };
+    const current = controller.getState();
+    const find = () => controller.getState().entries.find(e => e.id === entryId);
+    let entry = find();
+    if (entry && entry.contentState !== 'visible') return { status: 'unavailable' };
+    if (!entry || current.stale || (projectionVersion && entry.projectionVersion < projectionVersion) ||
+        restore || (options.clearFilter && current.filter.eventTypes?.length)) {
+      const filter = restore?.filter ?? (options.clearFilter ? {} : current.filter);
+      const status = await controller.loadAround(target, filter, options.signal);
+      if (options.signal.aborted || this.#destroyed) return { status: 'cancelled' };
+      if (status !== 'ready' && !(status === 'unsupported' && restore && entry)) {
+        if (restore && status === 'unavailable') await controller.refresh();
+        return { status };
+      }
+      entry = find();
+    }
+    const row = this.findVisibleEntry(entryId);
+    if (!row || !entry || !row.isConnected) return { status: 'unavailable' };
+    if (!restore) for (const button of row.querySelectorAll<HTMLElement>('.body-toggle'))
+      this.#expand.get(button)?.();
+    this.#root.querySelector('.navigation-target')?.classList.remove('navigation-target');
+    if (options.highlight !== false && !restore) row.classList.add('navigation-target');
+    row.tabIndex = -1;
+    row.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    if (restore) {
+      const scroller = this.#scrollParent();
+      const edge = scroller === document.documentElement ? 0 : scroller.getBoundingClientRect().top;
+      scroller.scrollBy({ top: row.getBoundingClientRect().top - edge - restore.top, behavior: 'instant' });
+    }
+    const focus = restore?.focus?.deref();
+    if (options.focus !== false && !options.signal.aborted)
+      (focus?.isConnected ? focus : row).focus({ preventScroll: true });
+    return { status: 'shown', changed: !!projectionVersion && entry.projectionVersion > projectionVersion };
+  }
+
+  #renderFilter(state: TimelineControllerState): void {
+    const t = this.#translate;
+    const types = [...this.#knownTypes].sort();
     const active = state.filter.eventTypes ?? [];
     const multiple = active.length > 1;
     // The option set depends on the active filter as well: with two or more
@@ -713,8 +809,8 @@ export class TimelineView {
       types.join('\u0000'),
       multiple ? active.join('\u0000') : '',
     ].join('\u0000');
-    if (signature !== this.filterSignature) {
-      this.filterSignature = signature;
+    if (signature !== this.#filterSignature) {
+      this.#filterSignature = signature;
       const all = createElement('option', undefined, t('timeline.filterAll'));
       all.value = '';
       all.setAttribute('data-all', '');
@@ -723,7 +819,7 @@ export class TimelineView {
         const current = createElement(
           'option',
           undefined,
-          active.map((type) => this.eventTypeLabel(type)).join(', '),
+          active.map((type) => this.#eventTypeLabel(type)).join(', '),
         );
         current.value = MULTIPLE_FILTER_VALUE;
         current.setAttribute('data-multiple', '');
@@ -734,45 +830,45 @@ export class TimelineView {
         const option = createElement(
           'option',
           undefined,
-          this.eventTypeLabel(type),
+          this.#eventTypeLabel(type),
         );
         option.value = type;
         options.push(option);
       }
-      this.filterSelect.replaceChildren(...options);
+      this.#filterSelect.replaceChildren(...options);
     }
     if (multiple) {
-      this.filterSelect.value = MULTIPLE_FILTER_VALUE;
+      this.#filterSelect.value = MULTIPLE_FILTER_VALUE;
     } else {
-      this.filterSelect.value = active.length === 1 ? (active[0] ?? '') : '';
+      this.#filterSelect.value = active.length === 1 ? (active[0] ?? '') : '';
     }
-    this.filterSelect.disabled = this.controller === null;
+    this.#filterSelect.disabled = this.#controller === null;
   }
 
-  private renderControls(state: TimelineControllerState): void {
+  #renderControls(state: TimelineControllerState): void {
     const loading = state.phase === 'loading';
-    this.refreshButton.disabled = loading || this.controller === null;
-    this.filterSelect.disabled = this.controller === null;
+    this.#refreshButton.disabled = loading || this.#controller === null;
+    this.#filterSelect.disabled = this.#controller === null;
     const hasCursor = state.nextCursor !== null;
-    this.loadOlderButton.hidden = !hasCursor;
-    this.loadOlderButton.disabled =
+    this.#loadOlderButton.hidden = !hasCursor;
+    this.#loadOlderButton.disabled =
       loading || state.pagination.loadingMore || !hasCursor;
     const cursorExpired = state.error?.code === 'CURSOR_EXPIRED';
     const showLatest =
       state.pagination.displayWindow === 'older' || cursorExpired;
-    this.latestButton.hidden = !showLatest;
-    this.latestButton.disabled = loading;
-    this.paginationEl.hidden = !hasCursor && !showLatest;
+    this.#latestButton.hidden = !showLatest;
+    this.#latestButton.disabled = loading;
+    this.#paginationEl.hidden = !hasCursor && !showLatest;
   }
 
-  private renderEmpty(state: TimelineControllerState): void {
-    this.emptyEl.hidden = !(
+  #renderEmpty(state: TimelineControllerState): void {
+    this.#emptyEl.hidden = !(
       state.phase === 'ready' && state.entries.length === 0
     );
   }
 
-  private renderListBusy(state: TimelineControllerState): void {
-    this.listEl.setAttribute(
+  #renderListBusy(state: TimelineControllerState): void {
+    this.#listEl.setAttribute(
       'aria-busy',
       state.phase === 'loading' || state.pagination.loadingMore
         ? 'true'
@@ -780,42 +876,47 @@ export class TimelineView {
     );
   }
 
-  private renderStatus(state: TimelineControllerState): void {
+  #renderStatus(state: TimelineControllerState): void {
     const status = buildTimelineStatus(
       state,
-      this.translate,
-      (eventType) => this.eventTypeLabel(eventType),
+      this.#translate,
+      (eventType) => this.#eventTypeLabel(eventType),
     );
-    if (status.visible !== this.lastStatusText) {
-      this.statusEl.textContent = status.visible;
-      this.lastStatusText = status.visible;
+    if (status.visible !== this.#lastStatusText) {
+      this.#statusEl.textContent = status.visible;
+      this.#lastStatusText = status.visible;
     }
     if (
       status.announce &&
       status.announceKey !== null &&
-      status.announceKey !== this.lastAnnounceKey
+      status.announceKey !== this.#lastAnnounceKey
     ) {
-      this.lastAnnounceKey = status.announceKey;
-      this.announcer.textContent = status.announce;
+      this.#lastAnnounceKey = status.announceKey;
+      this.#announcer.textContent = status.announce;
     }
   }
 
-  private updateComposerVisibility(): void {
-    if (this.destroyed) {
+  #updateComposerVisibility(): void {
+    if (this.#destroyed) {
       return;
     }
-    const assigned = this.composerSlot.assignedNodes({ flatten: true });
+    const assigned = this.#composerSlot.assignedNodes({ flatten: true });
     const hasContent = assigned.some(
       (node) =>
         node.nodeType === Node.ELEMENT_NODE ||
         (node.nodeType === Node.TEXT_NODE &&
           (node.textContent ?? '').trim() !== ''),
     );
-    this.composer.setHostReplaced(hasContent);
-    this.composerRegion.hidden = !hasContent && !this.composer.isVisible();
+    this.#composer.setHostReplaced(hasContent);
+    this.#composerRegion.hidden = !hasContent && !this.#composer.isVisible();
+    this.#composer.syncMount(this.#settings.onComposerMount, this.#composerRegion);
   }
 
-  private placeGroups(desired: readonly Row[]): void {
+  getDraftState() {
+    return this.#composer.getDraftState();
+  }
+
+  #placeGroups(desired: readonly Row[]): void {
     const runs: { key: string; label: string; rows: Row[] }[] = [];
     for (const row of desired) {
       const last = runs[runs.length - 1];
@@ -826,8 +927,8 @@ export class TimelineView {
           key: row.dayKey,
           label: formatDayLabel(
             row.entry.recordedAt,
-            resolveLocale(this.settings.locale),
-            resolveTimeZone(this.settings.timeZone),
+            resolveLocale(this.#settings.locale),
+            resolveTimeZone(this.#settings.timeZone),
           ),
           rows: [row],
         });
@@ -835,7 +936,7 @@ export class TimelineView {
     }
 
     runs.forEach((run, index) => {
-      const existing = this.groups[index];
+      const existing = this.#groups[index];
       let group: HTMLElement;
       if (existing) {
         group = existing;
@@ -845,7 +946,7 @@ export class TimelineView {
         const list = createElement('ol', 'group-list');
         list.setAttribute('role', 'list');
         group.append(heading, list);
-        this.groups[index] = group;
+        this.#groups[index] = group;
       }
       const heading = group.querySelector<HTMLHeadingElement>('.group-heading');
       if (heading && heading.textContent !== run.label) {
@@ -871,18 +972,18 @@ export class TimelineView {
       }
     });
 
-    for (let index = runs.length; index < this.groups.length; index += 1) {
-      this.groups[index]?.remove();
+    for (let index = runs.length; index < this.#groups.length; index += 1) {
+      this.#groups[index]?.remove();
     }
-    this.groups.length = runs.length;
+    this.#groups.length = runs.length;
 
-    let groupCursor: Node | null = this.listEl.firstChild;
-    for (const group of this.groups) {
+    let groupCursor: Node | null = this.#listEl.firstChild;
+    for (const group of this.#groups) {
       if (group === groupCursor) {
         groupCursor = groupCursor.nextSibling;
         continue;
       }
-      this.listEl.insertBefore(group, groupCursor);
+      this.#listEl.insertBefore(group, groupCursor);
     }
     while (groupCursor) {
       const next: Node | null = groupCursor.nextSibling;
@@ -891,19 +992,19 @@ export class TimelineView {
     }
   }
 
-  private resetRows(): void {
-    const rows = [...this.rows.values()];
-    this.rows.clear();
+  #resetRows(): void {
+    const rows = [...this.#rows.values()];
+    this.#rows.clear();
     for (const row of rows) {
       row.destroy();
     }
-    for (const group of this.groups) {
+    for (const group of this.#groups) {
       group.remove();
     }
-    this.groups = [];
+    this.#groups = [];
   }
 
-  private createRow(entry: TimelineEntry): Row {
+  #createRow(entry: TimelineEntry): Row {
     const li = createElement('li');
     li.className = `entry family-${entry.family}`;
     li.setAttribute(
@@ -916,11 +1017,11 @@ export class TimelineView {
 
     let handle: EntryRendererHandle | null = null;
     if (entry.contentState !== 'visible') {
-      li.append(this.buildMeta(entry, false, false));
+      li.append(this.#buildMeta(entry, false, false));
       const restricted = createElement(
         'p',
         'restricted',
-        this.translate(
+        this.#translate(
           entry.contentState === 'deleted'
             ? 'timeline.entry.restricted.deleted'
             : 'timeline.entry.restricted.redacted',
@@ -928,17 +1029,18 @@ export class TimelineView {
       );
       li.append(restricted);
     } else {
-      li.append(this.buildMeta(entry, true, true));
+      li.append(this.#buildMeta(entry, true, true));
       const content = createElement('div', 'content');
-      const renderer = this.settings.renderers.get(entry.eventType);
+      content.setAttribute('part', 'content');
+      const renderer = this.#settings.renderers.get(entry.eventType);
       let mounted = false;
       if (renderer) {
         const context: EntryRendererContext = Object.freeze({
-          locale: this.settings.locale,
-          timeZone: this.settings.timeZone,
-          readonly: this.settings.readonly,
+          locale: this.#settings.locale,
+          timeZone: this.#settings.timeZone,
+          readonly: this.#settings.readonly,
           onOpenEntry: () => {
-            this.openEntry(entry);
+            this.#openEntry(entry);
           },
         });
         try {
@@ -960,7 +1062,7 @@ export class TimelineView {
           }
         }
         content.replaceChildren();
-        this.renderStandard(entry, content);
+        this.#renderStandard(entry, content);
       }
       li.append(content);
       if (entry.occurredAt) {
@@ -969,7 +1071,7 @@ export class TimelineView {
           createElement(
             'span',
             'occurred-label',
-            `${this.translate('timeline.entry.occurredLabel')} `,
+            `${this.#translate('timeline.entry.occurredLabel')} `,
           ),
         );
         const time = createElement(
@@ -977,8 +1079,8 @@ export class TimelineView {
           'time',
           formatExactDateTime(
             entry.occurredAt,
-            resolveLocale(this.settings.locale),
-            resolveTimeZone(this.settings.timeZone),
+            resolveLocale(this.#settings.locale),
+            resolveTimeZone(this.#settings.timeZone),
           ),
         );
         time.dateTime = entry.occurredAt;
@@ -987,7 +1089,27 @@ export class TimelineView {
       }
     }
 
-    let actions = this.buildActions(entry);
+    const share = () => {
+      const url = entry.contentState === 'visible' &&
+        resolveEntryUrl(this.#settings.createEntryUrl, { entryId: entry.id });
+      if (!url) return;
+      const button = createElement('button', 'entry-action', this.#translate('timeline.entry.copy'));
+      button.type = 'button';
+      button.setAttribute('aria-live', 'polite');
+      button.onclick = async () => {
+        if (this.#destroyed || !button.isConnected || !li.contains(button)) return;
+        try {
+          await navigator.clipboard.writeText(url);
+          button.textContent = this.#translate('timeline.entry.copied');
+        } catch {
+          button.textContent = this.#translate('timeline.entry.copyFailed');
+        }
+      };
+      return button;
+    };
+    let link = share();
+    if (link) li.append(link);
+    let actions = this.#buildActions(entry);
     if (actions) {
       li.append(actions);
     }
@@ -1001,7 +1123,7 @@ export class TimelineView {
       li,
       dayKey: dayKey(
         entry.recordedAt,
-        resolveTimeZone(this.settings.timeZone),
+        resolveTimeZone(this.#settings.timeZone),
       ),
       handle: capturedHandle,
       syncActions: () => {
@@ -1009,12 +1131,16 @@ export class TimelineView {
           return;
         }
         const revision = ++actionRevision;
-        const next = this.buildActions(entry);
+        const nextLink = share();
+        const next = this.#buildActions(entry);
         // A resolver can synchronously change readonly or replace itself.
         // If that re-renders this row's actions, keep the newer result.
         if (destroyed || revision !== actionRevision) {
           return;
         }
+        link?.remove();
+        link = nextLink;
+        if (link) li.append(link);
         actions?.remove();
         actions = next;
         if (next) {
@@ -1038,12 +1164,13 @@ export class TimelineView {
     };
   }
 
-  private buildMeta(
+  #buildMeta(
     entry: TimelineEntry,
     includeActor: boolean,
     includeDetails: boolean,
   ): HTMLDivElement {
     const meta = createElement('div', 'meta');
+    meta.setAttribute('part', 'meta');
     if (includeActor) {
       meta.append(createElement('span', 'actor', entry.actor.label));
       const showAudience =
@@ -1053,7 +1180,7 @@ export class TimelineView {
           createElement(
             'span',
             'audience',
-            this.translate(`timeline.entry.audience.${entry.audience}`),
+            this.#translate(`timeline.entry.audience.${entry.audience}`),
           ),
         );
       }
@@ -1062,7 +1189,7 @@ export class TimelineView {
           createElement(
             'span',
             'initiated-by',
-            this.translate('timeline.entry.initiatedBy', {
+            this.#translate('timeline.entry.initiatedBy', {
               name: entry.initiatedBy.label,
             }),
           ),
@@ -1074,7 +1201,7 @@ export class TimelineView {
       createElement(
         'span',
         'visually-hidden',
-        `${this.translate('timeline.entry.recorded')} `,
+        `${this.#translate('timeline.entry.recorded')} `,
       ),
     );
     const time = createElement(
@@ -1082,8 +1209,8 @@ export class TimelineView {
       'time',
       formatExactDateTime(
         entry.recordedAt,
-        resolveLocale(this.settings.locale),
-        resolveTimeZone(this.settings.timeZone),
+        resolveLocale(this.#settings.locale),
+        resolveTimeZone(this.#settings.timeZone),
       ),
     );
     time.dateTime = entry.recordedAt;
@@ -1093,15 +1220,15 @@ export class TimelineView {
       const details = createElement(
         'button',
         'details',
-        this.translate('timeline.entry.details'),
+        this.#translate('timeline.entry.details'),
       );
       details.type = 'button';
       details.setAttribute(
         'aria-label',
-        `${this.translate('timeline.entry.details')}: ${entry.summary}`,
+        `${this.#translate('timeline.entry.details')}: ${entry.summary}`,
       );
       details.addEventListener('click', () => {
-        this.openEntry(entry);
+        this.#openEntry(entry);
       });
       meta.append(details);
     }
@@ -1113,9 +1240,9 @@ export class TimelineView {
    * entries; the resolver is host code and its failures drop only this row's
    * actions. Labels are text, and the buttons are styled by TIMELINE_CSS.
    */
-  private buildActions(entry: TimelineEntry): HTMLDivElement | null {
-    const resolve = this.settings.entryActions;
-    if (!resolve || this.settings.readonly || entry.contentState !== 'visible') {
+  #buildActions(entry: TimelineEntry): HTMLDivElement | null {
+    const resolve = this.#settings.entryActions;
+    if (!resolve || this.#settings.readonly || entry.contentState !== 'visible') {
       return null;
     }
     let result: unknown;
@@ -1123,26 +1250,26 @@ export class TimelineView {
       result = resolve(
         entry,
         Object.freeze({
-          locale: this.settings.locale,
-          timeZone: this.settings.timeZone,
+          locale: this.#settings.locale,
+          timeZone: this.#settings.timeZone,
         }),
       );
     } catch {
       return null;
     }
-    if (this.destroyed || !Array.isArray(result) || result.length === 0) {
+    if (this.#destroyed || !Array.isArray(result) || result.length === 0) {
       return null;
     }
-    const contextKey = this.contextKey;
+    const contextKey = this.#contextKey;
     const time = formatExactDateTime(
       entry.recordedAt,
-      resolveLocale(this.settings.locale),
-      resolveTimeZone(this.settings.timeZone),
+      resolveLocale(this.#settings.locale),
+      resolveTimeZone(this.#settings.timeZone),
     );
     const group = createElement('div', 'entry-actions');
     group.setAttribute('part', 'entry-actions');
     group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', this.translate('timeline.entry.actions'));
+    group.setAttribute('aria-label', this.#translate('timeline.entry.actions'));
     const seen = new Set<string>();
     for (const candidate of result as readonly unknown[]) {
       const action = readAction(candidate);
@@ -1156,7 +1283,7 @@ export class TimelineView {
       button.setAttribute(
         'aria-label',
         action.accessibleLabel ??
-          this.translate('timeline.entry.actionLabel', {
+          this.#translate('timeline.entry.actionLabel', {
             action: action.label,
             actor: entry.actor.label,
             time,
@@ -1164,22 +1291,22 @@ export class TimelineView {
       );
       button.disabled = action.disabled;
       button.addEventListener('click', () => {
-        this.selectAction(entry, action, contextKey);
+        this.#selectAction(entry, action, contextKey);
       });
       group.append(button);
     }
     return seen.size > 0 ? group : null;
   }
 
-  private selectAction(
+  #selectAction(
     entry: TimelineEntry,
     action: ActionSnapshot,
     contextKey: string,
   ): void {
     if (
-      this.destroyed ||
-      this.settings.readonly ||
-      this.contextKey !== contextKey
+      this.#destroyed ||
+      this.#settings.readonly ||
+      this.#contextKey !== contextKey
     ) {
       return;
     }
@@ -1205,7 +1332,7 @@ export class TimelineView {
     }
   }
 
-  private renderStandard(entry: TimelineEntry, target: HTMLElement): void {
+  #renderStandard(entry: TimelineEntry, target: HTMLElement): void {
     if (entry.contentState !== 'visible') {
       return;
     }
@@ -1215,7 +1342,7 @@ export class TimelineView {
     }
     const content = entry.content;
     if (content.kind === 'comment') {
-      this.appendBodyText(
+      this.#appendBodyText(
         target,
         content.body.format === 'plain'
           ? content.body.text
@@ -1225,12 +1352,12 @@ export class TimelineView {
     }
     if (content.kind === 'change') {
       target.append(createElement('p', 'summary', entry.summary));
-      target.append(this.buildChanges(content.changes));
+      target.append(this.#buildChanges(content.changes));
       return;
     }
     target.append(createElement('p', 'summary', entry.summary));
     if (content.body) {
-      this.appendBodyText(
+      this.#appendBodyText(
         target,
         content.body.format === 'plain'
           ? content.body.text
@@ -1245,7 +1372,7 @@ export class TimelineView {
    * duplicated into an attribute or a DOM event. A refresh that keeps the same
    * id+projectionVersion reuses the row, so the expanded state is preserved.
    */
-  private appendBodyText(target: HTMLElement, text: string): void {
+  #appendBodyText(target: HTMLElement, text: string): void {
     const preview = createTextPreview(text);
     const body = createElement(
       'p',
@@ -1262,19 +1389,21 @@ export class TimelineView {
     const toggle = createElement(
       'button',
       'body-toggle',
-      this.translate('timeline.body.showMore'),
+      this.#translate('timeline.body.showMore'),
     );
     toggle.type = 'button';
     toggle.setAttribute('aria-expanded', 'false');
     toggle.setAttribute('aria-controls', body.id);
-    toggle.addEventListener('click', () => {
+    const toggleBody = () => {
       expanded = !expanded;
       body.textContent = expanded ? text : preview.text;
-      toggle.textContent = this.translate(
+      toggle.textContent = this.#translate(
         expanded ? 'timeline.body.showLess' : 'timeline.body.showMore',
       );
       toggle.setAttribute('aria-expanded', String(expanded));
-    });
+    };
+    this.#expand.set(toggle, () => { if (!expanded) toggleBody(); });
+    toggle.addEventListener('click', toggleBody);
     // Keep the disclosure control above the text, like a native <details>
     // summary. Placing it after the body pushed the focused button thousands of
     // pixels down when a long text expanded. The control must stay where the
@@ -1282,7 +1411,7 @@ export class TimelineView {
     target.append(toggle, body);
   }
 
-  private deepActiveElement(): Element | null {
+  #deepActiveElement(): Element | null {
     let active: Element | null = document.activeElement;
     for (;;) {
       const shadow = active?.shadowRoot;
@@ -1293,18 +1422,18 @@ export class TimelineView {
     }
   }
 
-  private restoreFocus(
+  #restoreFocus(
     previousFocus: Element | null,
     focusInside: boolean,
   ): void {
     if (!focusInside || previousFocus === null || !previousFocus.isConnected) {
       return;
     }
-    if (this.deepActiveElement() === previousFocus) {
+    if (this.#deepActiveElement() === previousFocus) {
       return;
     }
     const documentActive = document.activeElement;
-    const rootNode = this.root.getRootNode();
+    const rootNode = this.#root.getRootNode();
     const shadowHost = rootNode instanceof ShadowRoot ? rootNode.host : null;
     if (
       documentActive !== null &&
@@ -1318,7 +1447,7 @@ export class TimelineView {
     }
   }
 
-  private buildChanges(changes: readonly ChangeView[]): HTMLDListElement {
+  #buildChanges(changes: readonly ChangeView[]): HTMLDListElement {
     const list = createElement('dl', 'changes');
     for (const change of changes) {
       const wrapper = createElement('div', 'change');
@@ -1329,9 +1458,9 @@ export class TimelineView {
         createElement(
           'span',
           'visually-hidden',
-          `${this.translate('timeline.change.before')} `,
+          `${this.#translate('timeline.change.before')} `,
         ),
-        this.valueNode(change.before),
+        this.#valueNode(change.before),
       );
       const arrow = createElement('span', 'arrow', '→');
       arrow.setAttribute('aria-hidden', 'true');
@@ -1340,9 +1469,9 @@ export class TimelineView {
         createElement(
           'span',
           'visually-hidden',
-          `${this.translate('timeline.change.after')} `,
+          `${this.#translate('timeline.change.after')} `,
         ),
-        this.valueNode(change.after),
+        this.#valueNode(change.after),
       );
       value.append(before, arrow, after);
       wrapper.append(value);
@@ -1351,15 +1480,15 @@ export class TimelineView {
     return list;
   }
 
-  private valueNode(value: DisplayValue): HTMLSpanElement {
+  #valueNode(value: DisplayValue): HTMLSpanElement {
     const span = createElement('span', 'value');
     if (value.state === 'value') {
       if (value.value === null) {
         span.classList.add('state-value');
-        span.textContent = this.translate('timeline.value.null');
+        span.textContent = this.#translate('timeline.value.null');
       } else if (typeof value.value === 'string' && value.value === '') {
         span.classList.add('state-empty');
-        span.textContent = this.translate('timeline.value.empty');
+        span.textContent = this.#translate('timeline.value.empty');
       } else {
         span.classList.add('state-value');
         span.textContent = String(value.value);
@@ -1367,26 +1496,26 @@ export class TimelineView {
       return span;
     }
     span.classList.add(`state-${value.state}`);
-    span.textContent = this.translate(`timeline.value.${value.state}`);
+    span.textContent = this.#translate(`timeline.value.${value.state}`);
     return span;
   }
 
-  private openEntry(entry: TimelineEntry): void {
-    if (this.destroyed) {
+  #openEntry(entry: TimelineEntry): void {
+    if (this.#destroyed) {
       return;
     }
-    const contextKey = this.contextKey;
+    const contextKey = this.#contextKey;
     const scope = scopeDetail(entry.scope);
     const detail = Object.freeze({ scope, entryId: entry.id });
-    this.dispatch('timeline-entry-open', detail);
+    this.#dispatch('timeline-entry-open', detail);
     // The DOM event is synchronous host code. A listener may have destroyed the
     // view or switched scope/viewer/access. The entry belongs to the previous
     // boundary, so its host callback must not run; an ordinary same-generation
     // refresh or display change keeps this context key and still routes.
-    if (this.destroyed || this.contextKey !== contextKey) {
+    if (this.#destroyed || this.#contextKey !== contextKey) {
       return;
     }
-    const handler = this.settings.onOpenEntry;
+    const handler = this.#settings.onOpenEntry;
     if (handler) {
       try {
         handler(detail);

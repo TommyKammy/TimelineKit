@@ -1,3 +1,4 @@
+import { array } from '../containers.js';
 /** Optional M6 search helpers. Host performs ACL checks and orders results. */
 import type { ReadonlyScope, ValidationResult } from '../../model.js';
 import { LIMITS } from '../../model.js';
@@ -280,27 +281,6 @@ function record(
     output[key as string] = descriptor.value;
   }
   return output;
-}
-function array(input: unknown, max: number): unknown[] {
-  if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype)
-    throw invalid;
-  const descriptors: Record<string, PropertyDescriptor> =
-    Object.getOwnPropertyDescriptors(input);
-  const size: unknown = descriptors.length?.value;
-  if (
-    typeof size !== 'number' ||
-    !Number.isSafeInteger(size) ||
-    size < 0 ||
-    size > max ||
-    Reflect.ownKeys(descriptors).length !== size + 1
-  )
-    throw invalid;
-  return Array.from({ length: size }, (_, i) => {
-    const descriptor = descriptors[String(i)];
-    if (!descriptor || !('value' in descriptor) || !descriptor.enumerable)
-      throw invalid;
-    return descriptor.value;
-  });
 }
 const id = (value: unknown): value is string =>
   typeof value === 'string' &&

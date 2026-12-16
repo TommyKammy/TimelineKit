@@ -1,0 +1,175 @@
+import { DatabaseSync } from 'node:sqlite';
+import { ensureSearchPartitionInTransaction, backfillSearchBatchInTransaction } from '../../../examples/host/src/search-index.ts';
+import { searchIndexTerms } from '../../../packages/core/dist/v2/search/index.js';
+import { verifyEntryLinks } from './verify-entry-links.mjs';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import * as playwright from '@playwright/test';
+import { createReferenceTimelineHost, createServer } from '../../../examples/host/src/index.ts';
+
+const root = resolve(import.meta.dirname, '../../..');
+const { build } = createRequire(join(process.env.NOBITA_DIR, 'packages/element/package.json'))('esbuild');
+const tmp = await mkdtemp(join(tmpdir(), 'tk-direct-'));
+const host = createReferenceTimelineHost({ databasePath: join(tmp, 'host.sqlite') });
+const scope = { tenantId: 't', subject: { type: 'ticket', id: '1' } };
+const session = host.createSession({
+  viewer: { tenantId: 't', viewerKey: 'writer', actor: { kind: 'user', id: 'writer', label: 'Writer' } },
+  access: { scopes: [{ subject: scope.subject, read: ['participants'], comment: ['participants'], viewResults: true }] },
+});
+function comment(id) {
+  const status = host.submitComment(session, {
+    scope, submissionId: id, audience: 'participants', body: { format: 'plain', text: id },
+  });
+  assert.equal(status.status, 'committed');
+  return status.receipt.entryId;
+}
+function seed(deleted) {
+  const parentEntryId = comment(deleted ? 'removed parent' : 'older parent');
+  const command = {
+    schemaVersion: 2, scope, submissionId: 'reply-' + deleted, rootId: parentEntryId, audience: 'participants',
+    body: { format: 'plain', text: 'authorized reply ' + deleted }, attachments: [], mentions: [],
+  };
+  host.reserveReply(session, command);
+  const entryId = host.commitReply(session, command).status.receipt.entryId;
+  if (deleted) {
+    const remove = {
+      schemaVersion: 2, scope, action: 'delete', targetId: parentEntryId, operationId: 'remove',
+      expectedWriteRevision: '1', audience: 'participants',
+    };
+    host.reserveEdit(session, remove);
+    assert.equal(host.commitEdit(session, remove).status, 'committed');
+  }
+  return { entryId, parentEntryId };
+}
+
+let server;
+try {
+  const ids = Array.from({ length: 31 }, (_, i) => comment('承認 item ' + i));
+  const stale = new Map(['chromium', 'chrome', 'firefox', 'webkit'].map(engine => [engine, comment('obsolete' + engine)]));
+  const deleted = seed(true), visible = seed(false), newest = comment('latest');
+  const version = host.attachmentCapabilities(session, scope).accessVersion;
+  const main = { kind: 'main' };
+  for (const input of [
+    { anchorId: deleted.parentEntryId },
+    { anchorId: deleted.parentEntryId, replyId: visible.entryId },
+    { anchorId: visible.parentEntryId, replyId: 'missing' },
+  ]) assert.throws(() => host.conversationSnapshot(session, { scope, surface: main, limit: 1, ...input }));
+  const db = new DatabaseSync(join(tmp, 'host.sqlite'));
+  try {
+    const key = 't\x1fticket\x1f1';
+    db.exec('BEGIN IMMEDIATE');
+    ensureSearchPartitionInTransaction(db, key, 'participants');
+    while (!backfillSearchBatchInTransaction(db, key, 'participants', searchIndexTerms, 128).ready) {}
+    db.exec('COMMIT');
+  } finally { db.close(); }
+  const app = await build({
+    entryPoints: [join(import.meta.dirname, 'entry-links-app.mjs')],
+    bundle: true, write: false, platform: 'browser', format: 'esm',
+  });
+  server = await createServer({ host, port: 0 });
+  const bundle = await build({
+    stdin: { resolveDir: root, contents: `
+      import {createTimeline} from './packages/element/dist/index.js';
+      import {createHttpTimelineProvider} from './examples/host/src/http-provider.ts';
+      import {mountConversationView} from './adapters/nobita/dist/conversation.js';
+      import {createConversationHttpClient} from './examples/host/src/conversation-http-client.ts';
+      globalThis.api={createTimeline,createHttpTimelineProvider,mountConversationView,createConversationHttpClient};` },
+    platform: 'browser', bundle: true, write: false, format: 'esm',
+  });
+  for (const engine of (process.env.TIMELINE_VIEWER_BROWSERS || 'chromium').split(',')) {
+    const browser = engine === 'chrome' ? await playwright.chromium.launch({ channel: 'chrome' }) : await playwright[engine].launch();
+    try {
+      const context = await browser.newContext();
+      await context.addCookies([{ name: 'tk_session', value: session.token, url: server.url, httpOnly: true }]);
+      const page = await context.newPage();
+      page.setDefaultTimeout(7000);
+      const snapshots = [], errors = [], writes = [];
+      page.on('pageerror', e => errors.push(e.message));
+      page.on('request', request => {
+        const url = new URL(request.url());
+        if (url.pathname.endsWith('conversation-snapshot')) snapshots.push(url.searchParams.get('anchorId'));
+        if (request.method() === 'POST') writes.push(url.pathname);
+      });
+      await page.goto(server.url);
+      await page.setContent('<div id="plain"></div><div id="conversation"></div>');
+      await page.addScriptTag({ type: 'module', content: bundle.outputFiles[0].text });
+      await page.waitForFunction(() => globalThis.api);
+      await page.evaluate(({ scope, version, csrfToken }) => {
+        globalThis.standard = api.createTimeline(document.querySelector('#plain'), {
+          provider: api.createHttpTimelineProvider({ baseUrl: location.origin }),
+          context: { scope, viewerKey: 'writer' }, pageSize: 1, createSubmissionId: () => crypto.randomUUID(),
+        });
+        const transport = { ...api.createConversationHttpClient({ scope, accessVersion: version, csrfToken, limit: 1 }) };
+        const snapshot = transport.snapshot;
+        globalThis.delayOnce = () => {
+          transport.snapshot = (surface, anchor, signal, replyId) => {
+            transport.snapshot = snapshot;
+            globalThis.slowSignal = signal;
+            return new Promise(resolve => {
+              globalThis.release = () => resolve(null);
+            });
+          };
+        };
+        globalThis.view = api.mountConversationView(document.querySelector('#conversation'), {
+          transport,
+          scope, accessVersion: version, attachments: () => ({}), newOperationId: () => crypto.randomUUID(),
+        });
+      }, { scope, version, csrfToken: session.csrfToken });
+      await page.waitForFunction(id => standard.findVisibleEntry(id) && document.querySelector('[data-entry-id]'), newest);
+      const reveal = target => page.evaluate(target => view.revealEntry(target), target);
+      const restore = () => page.evaluate(() => view.restorePosition());
+      assert.equal((await page.evaluate(id => standard.revealEntry({ entryId: id }), visible.parentEntryId)).status, 'shown');
+      assert.equal((await page.evaluate(() => standard.restorePosition())).status, 'shown');
+      assert.equal(await page.evaluate(id => standard.findVisibleEntry(id)?.matches(':focus'), newest), true);
+      assert.equal((await page.evaluate(id => standard.revealEntry({ entryId: id }), deleted.parentEntryId)).status, 'unavailable');
+      const race = await page.evaluate(async ({ visible, newest }) => {
+        delayOnce();
+        const stale = view.revealEntry(visible);
+        const current = await view.revealEntry({ entryId: newest });
+        release();
+        return [(await stale).status, current.status, slowSignal.aborted, document.activeElement.dataset.entryId];
+      }, { visible, newest });
+      assert.deepEqual(race, ['cancelled', 'shown', true, newest]);
+      const before = snapshots.length;
+      assert.equal((await reveal(deleted)).status, 'shown');
+      assert.deepEqual(snapshots.slice(before), [deleted.parentEntryId, deleted.entryId]);
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.entryId), deleted.entryId);
+      assert.equal(await page.locator('#conversation [contenteditable=true]').count(), 0);
+      assert(!(await page.locator('#conversation').innerText()).includes('removed parent'));
+      assert.equal((await restore()).status, 'shown');
+      assert.equal((await reveal(visible)).status, 'shown');
+      const editor = page.locator('#conversation [contenteditable=true]:visible').first();
+      await editor.click();
+      await page.keyboard.insertText('入力中');
+      const loaded = snapshots.length;
+      assert.equal((await reveal(visible)).status, 'shown');
+      assert.equal((await reveal(deleted)).status, 'blocked');
+      assert.equal((await restore()).status, 'blocked');
+      assert.equal(snapshots.length, loaded);
+      assert.equal(await editor.evaluate(node => node.matches(':focus') && node.textContent.includes('入力中')), true);
+      // Force an in-flight read of another reply in the same thread. Revocation
+      // must purge the mounted editor and its draft even when transport ignores abort.
+      const lost = await page.evaluate(async target => {
+        delayOnce();
+        const pending = view.revealEntry({ ...target, entryId: 'unloaded' });
+        view.updateAccessVersion('revoked');
+        release();
+        return [(await pending).status, slowSignal.aborted, document.querySelector('#conversation').textContent];
+      }, visible);
+      assert.deepEqual(lost, ['cancelled', true, '']);
+      assert.deepEqual(writes, []);
+      assert.deepEqual(errors, []);
+      await page.evaluate(() => { view.destroy(); standard.destroy(); });
+      await context.close();
+      await verifyEntryLinks({ browser, engine, host, scope, server, ids, deleted, visible, newest, author: session, stale: stale.get(engine), app: app.outputFiles[0].text });
+      console.log(engine, browser.version(), 'v1 + main/thread HTTP navigation passed');
+    } finally { await browser.close(); }
+  }
+} finally {
+  await server?.close();
+  host.close();
+  await rm(tmp, { recursive: true, force: true });
+}

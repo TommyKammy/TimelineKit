@@ -8,6 +8,24 @@ One composer and coordinator belong to one viewer, scope, audience, and access g
 
 The editor body participates in sequential keyboard focus; Tab and Shift+Tab use the browser’s normal traversal to leave it. On macOS WebKit, Alt+Tab and Alt+Shift+Tab may be needed to include buttons according to the browser keyboard-navigation preference. The M2 and M3 editors share a bounded text-input bridge when native shadow selection is retargeted; composing input remains with the editor. The explicit Send button never submits on Enter and is suppressed during composition. Unsupported blocks or marks make snapshot fail; paste inserts literal plain text and drops are blocked. renderRichBody validates known AST data and constructs DOM nodes; unknown or invalid formats display plain text only. The [v0.2 acceptance record](../../docs/v0.2-acceptance-tracking.md) includes the macOS Japanese IME result and the non-blocking VoiceOver follow-up.
 
+## Display first and load the editor on demand
+
+The `/viewer` entry exports `mountConversationView`, `mountEditView`, the safe rich renderer and attachment rendering/download functions. It has no runtime import of Nobita. The existing `/conversation`, `/edits`, `/attachments` and root entries keep their synchronous behavior. The `/sync` display path also avoids importing the editor. Use named imports so the bundler can remove unused features.
+
+```ts
+import { mountConversationView, mountEditView, type EditorLoader } from '@timelinekit/nobita-adapter/viewer';
+
+const loadEditor: EditorLoader = () => import('@timelinekit/nobita-adapter/attachments');
+const view = mountConversationView(threadHost, { ...conversationOptions, loadEditor });
+const edit = mountEditView(rowHost, { ...editOptions, loadEditor });
+```
+
+Omit `loadEditor` to suppress the editor launch controls. Other operations such as deletion, reactions and marking read remain subject to the existing capabilities. Enforce authorization in the host. Opening a thread alone does not start a deferred editor. Use the same loader function across views for one pending load and a shared successful result. A rejected promise is evicted. The host can supply its own retry or asset-version strategy if a browser caches a failed module URL. Localize the loading and failure text with `labels.editorLoading` and `labels.editorRetry`.
+
+Keep the same lifecycle as the synchronous views. On a viewer, scope or target change destroy each handle immediately. On an access change call `updateAccessVersion` on each handle. A late load cannot mount into a destroyed or revoked view. The optional peers still need to be available at build time for this editing example.
+
+Enable ESM code splitting and serve all generated files with the correct JS MIME type under the host CSP. A single-file build can inline a dynamic import. For the reference packed production build, add the exported `optionalBrowserCss` plugin from `scripts/optional-browser-css.mjs` to the esbuild plugins list for both plain and full bundles. It minifies syntax and whitespace in the two known static package stylesheets. Run `pnpm build:optional-browser -- <input> <output>` for each emitted JS file, preserving relative file names between the input and output directories. The CLI alone performs only the final Terser step.
+
 ## Local build and checks
 
 The adapter lives outside the workspace so a plain workspace install never resolves Nobita. With an existing clean checkout at the pinned SHA, set NOBITA_DIR to its absolute path. Build the Nobita core and element packages in that checkout, and build TimelineKit core and element. For a local source build, create ignored development links under adapters/nobita/node_modules: @nobita/core and @nobita/element point to the matching checkout packages, and @timelinekit/core points to this workspace's packages/core. Then run:
@@ -16,7 +34,7 @@ The adapter lives outside the workspace so a plain workspace install never resol
     NOBITA_DIR=/absolute/path/to/Nobita node adapters/nobita/test/packed.mjs
     NOBITA_DIR=/absolute/path/to/Nobita node adapters/nobita/test/http-browser.mjs
 
-The packed check verifies the pinned HEAD and a clean Nobita core/element tree, rebuilds those packages, packs and installs all four packages into an isolated temporary consumer, and exercises Chromium. The HTTP check uses an isolated temporary SQLite database and loopback server, the real browser client, and an HttpOnly test session. Both checks require the pinned checkout's installed dependencies and a Playwright Chromium installation. The packed check compares a minified TimelineKit element bundle with the same bundle plus the real packed adapter, using Node's default gzip compression; it is not the canonical fixture C budget.
+The packed check verifies the pinned HEAD and a clean Nobita core/element tree, rebuilds those packages, packs and installs all five packages into an isolated temporary consumer, and exercises Chromium. The HTTP check uses an isolated temporary SQLite database and loopback server, the real browser client, and an HttpOnly test session. Both checks require the pinned checkout's installed dependencies and a Playwright Chromium installation. The packed check compares a minified TimelineKit element bundle with the same bundle plus the real packed adapter, using Node's default gzip compression; it is not the canonical fixture C budget.
 
 The managed composer exposes `updateAccessVersion` for each authorized capability refresh. Invoke it immediately with the returned version; a mismatch revokes editor and coordinator together. FORBIDDEN and UNAUTHENTICATED transport errors also revoke them. No automatic remote revocation is implied while disconnected. The managed UI accepts optional `labels` for status, lookup, and retry text. It freezes edits during pending or unknown outcomes, resets the editor and undo history after success, and retains rejected drafts for correction. Treat expired outcomes as requiring host reconciliation.
 
@@ -48,7 +66,9 @@ Register host-owned editors and drafts with `registerSensitive(handle, entryId?)
 
 ## Authorized search (optional M6 entry)
 
-Import `mountSearchView` and `createSearchHttpTransport` from `@timelinekit/nobita-adapter/search`. Bind them to the authenticated scope and current access version; supply the host CSRF token and an `onNavigate` callback. Search is submitted explicitly. The same-origin transport sends the query in a JSON POST body and validates bounded responses; it never places the query in a URL. Result highlights are constructed from validated code-point ranges using text nodes, and a reply hit passes both entry and parent IDs to navigation.
+Import `mountSearchView` and `createSearchHttpTransport` from `@timelinekit/nobita-adapter/search`. Bind them to the authenticated scope and current access version; supply the host CSRF token and either the existing `onNavigate` callback or a `navigation` handle. Search is submitted explicitly. The same-origin transport sends the query in a JSON POST body and validates bounded responses; it never places the query in a URL. Result highlights are constructed from validated code-point ranges using text nodes, and a reply hit passes both entry and parent IDs to navigation.
+
+For v0.3, pass `navigation: view` to enable previous, next and back to results. Pass `navigation: bindEntryHistory(view)` when using the reference host's URL scheme. The host routes notification targets and the conversation's unread callback through the same handle. Pass `createEntryUrl` to the conversation view for shareable visible rows. Omit the callback or return null to suppress copying. See the [M3 example](../../docs/measurements/v0.3-m3.md) for lifecycle, authorization and URL handling.
 
 For live integration, pass `onContentChange: change => search.invalidate(change)` to `mountSyncView` and register the search view with `sync.registerSensitive(search)`. Accepted edits, removals, and restricted states retire the search cursor, cancel pending work, and remove affected hits. An authorized reply stays searchable after its parent comment is deleted. Redaction or removal of the parent also removes its reply hits. Ordinary new entries do not invalidate an existing result series. Access loss or an unprovable reset destroys the registered view. Destroy and remount search on viewer or scope changes. The search UI caps displayed results and version fences at 500; when fences overflow, it clears the current results and requires a fresh explicit authorized search.
 

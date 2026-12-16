@@ -393,6 +393,7 @@ export async function createReferenceHostServer(
         'subjectId',
         'limit',
         'cursor',
+        'entryId',
         'eventType',
       ]),
     );
@@ -412,7 +413,9 @@ export async function createReferenceHostServer(
     const eventTypes = url.searchParams
       .getAll('eventType')
       .map((value) => readIdentifier(value, 'eventType'));
+    const entryId = singleParam(url.searchParams, 'entryId');
     const page = host.listPage(session.token, {
+      ...(entryId === undefined ? {} : { entryId }),
       scope,
       ...(eventTypes.length === 0 ? {} : { filter: { eventTypes } }),
       ...(cursor === undefined ? {} : { cursor }),
@@ -519,18 +522,18 @@ export async function createReferenceHostServer(
 
     if ((path === '/api/v2/timeline/conversation-snapshot' || path === '/api/v2/timeline/conversation-page') && method === 'GET') {
       const session=authenticate(request);requireSameOriginRead(request);
-      assertAllowedQuery(url.searchParams,new Set(['tenantId','subjectType','subjectId','limit','cursor','surface','rootId','audience','anchorId']));
+      assertAllowedQuery(url.searchParams,new Set(['tenantId','subjectType','subjectId','limit','cursor','surface','rootId','audience','anchorId','replyId']));
       const rawLimit=singleParam(url.searchParams,'limit');
       if(rawLimit!==undefined && !/^\d+$/u.test(rawLimit)) invalid('invalid limit');
       const kind=singleParam(url.searchParams,'surface');
       const surface=kind==='main' ? {kind:'main' as const} : {kind:'thread' as const,rootId:singleParam(url.searchParams,'rootId') ?? '',audience:singleParam(url.searchParams,'audience') as 'participants'|'internal'};
       if((kind!=='main' && kind!=='thread') || (kind==='main' && (url.searchParams.has('rootId') || url.searchParams.has('audience')))) invalid('invalid surface');
-      const limit=rawLimit===undefined ? 30 : Number(rawLimit),scope=queryScope(url.searchParams),cursor=singleParam(url.searchParams,'cursor'),anchorId=singleParam(url.searchParams,'anchorId');
+      const limit=rawLimit===undefined ? 30 : Number(rawLimit),scope=queryScope(url.searchParams),cursor=singleParam(url.searchParams,'cursor'),anchorId=singleParam(url.searchParams,'anchorId'),replyId=singleParam(url.searchParams,'replyId');
       if(path.endsWith('conversation-snapshot')) {
         if(cursor!==undefined) invalid('invalid cursor');
-        sendJson(response,200,host.conversationSnapshot(session.token,{scope,surface,limit,...(anchorId===undefined ? {} : {anchorId})}));
+        sendJson(response,200,host.conversationSnapshot(session.token,{scope,surface,limit,...(anchorId===undefined ? {} : {anchorId}),...(replyId===undefined ? {} : {replyId})}));
       } else {
-        if(!cursor || anchorId!==undefined) throw new HostError('CURSOR_EXPIRED');
+        if(!cursor || anchorId!==undefined || replyId!==undefined) throw new HostError('CURSOR_EXPIRED');
         sendJson(response,200,host.conversationPage(session.token,{scope,surface,limit,cursor}));
       }
       return;

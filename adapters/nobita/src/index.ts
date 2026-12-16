@@ -1,3 +1,4 @@
+import { actionButton, createElement } from "./dom.js";
 import { validateSubmissionStatus, type Audience, type ReadonlyScope } from "@timelinekit/core";
 import { createEditor } from "@nobita/element";
 import { richDataFromDoc } from "./rich-doc.js";
@@ -41,10 +42,9 @@ function toDoc(data: RichData): Doc {
 /** Mount in the host's composer slot. Destroy and remount on scope, audience or access changes. */
 export function mountNobitaComposer(container: HTMLElement, options: ComposerOptions): ComposerHandle {
   let alive = true, composing = false, sending = false, locked = false;
-  const wrapper = document.createElement("div");
-  const surface = document.createElement("div");
-  const button = document.createElement("button");
-  button.type = "button"; button.textContent = options.sendLabel ?? "Send";
+  const wrapper = createElement("div");
+  const surface = createElement("div");
+  const button = actionButton(options.sendLabel ?? "Send");
   wrapper.append(surface, button); container.append(wrapper);
   const initial = options.initialBody ? validateRichBody(options.initialBody) : null;
   if (options.initialBody && !initial?.ok) { wrapper.remove(); throw Error("Unsupported rich body"); }
@@ -86,29 +86,7 @@ export function mountNobitaComposer(container: HTMLElement, options: ComposerOpt
   }});
 }
 
-/** Build DOM only from a validated canonical AST; unknown versions use plain text. */
-export function renderRichBody(container: HTMLElement, body: {codec:string;formatVersion:number;data:unknown;plainText:string}): void {
-  const validated = body.codec === "timelinekit.richtext" && body.formatVersion === 1 ? normalizeRichData(body.data) : null;
-  container.replaceChildren();
-  if (!validated?.ok || validated.value.plainText !== body.plainText) { container.textContent = body.plainText; return; }
-  const appendInline = (parent: HTMLElement, children: readonly RichInline[]) => {
-    for (const inline of children) {
-      if (inline.type === "break") { parent.append(document.createElement("br")); continue; }
-      let node: Node = document.createTextNode(inline.text);
-      for (const mark of inline.marks) {
-        const element = document.createElement(mark.type === "bold" ? "strong" : mark.type === "italic" ? "em" : "a");
-        if (mark.type === "link") { (element as HTMLAnchorElement).href = mark.href; (element as HTMLAnchorElement).rel = "noopener noreferrer"; }
-        element.append(node); node = element;
-      }
-      parent.append(node);
-    }
-  };
-  for (const block of validated.value.data.blocks) {
-    if (block.type === "paragraph") { const p = document.createElement("p"); appendInline(p,block.children); container.append(p); }
-    else { const ul = document.createElement("ul"); for (const item of block.items) { const li = document.createElement("li"); appendInline(li,item.children); ul.append(li); } container.append(ul); }
-  }
-}
-
+export { renderRichBody } from "./rich-renderer.js";
 
 /** The host provides authorization, capability checks, IDs, transport and current scope. */
 export interface RichSubmissionRequest {
@@ -189,10 +167,10 @@ export function mountManagedNobitaComposer(container: HTMLElement, options: {
   let revoked = false;
   let composer: ComposerHandle;
   let terminalAnnouncement = false;
-  const controls = document.createElement("div");
-  const status = document.createElement("span"); status.setAttribute("role", "status");
-  const lookup = document.createElement("button"); lookup.type = "button"; lookup.textContent = options.labels?.lookup ?? "Check status";
-  const retry = document.createElement("button"); retry.type = "button"; retry.textContent = options.labels?.retry ?? "Retry";
+  const controls = createElement("div");
+  const status = createElement("span"); status.setAttribute("role", "status");
+  const lookup = actionButton(options.labels?.lookup ?? "Check status");
+  const retry = actionButton(options.labels?.retry ?? "Retry");
   controls.append(status,lookup,retry); container.append(controls);
   const invalidate = (notify: boolean) => { if (revoked) return; revoked = true; coordinator.destroy(); composer.destroy(); controls.remove(); if (notify) options.onAccessLost?.(); };
   const coordinator = createRichSubmissionCoordinator({...options,

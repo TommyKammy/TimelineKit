@@ -187,7 +187,8 @@ jobs:
       - name: Offline packed core and adapter consumers
         run: |
           node scripts/verify-consumers.mjs
-          node adapters/nobita/test/packed.mjs
+          TIMELINE_VIEWER_BROWSERS=chromium,firefox,webkit node adapters/nobita/test/packed.mjs
+          TIMELINE_VIEWER_BROWSERS=chromium,firefox,webkit node adapters/nobita/test/navigation-http-browser.mjs
       - name: Conversation transport and reference HTTP tests
         run: pnpm exec vitest run test/conversation-http-client.test.ts test/conversation-http-client.integration.test.ts test/host-conversation-isolation-http.test.ts test/sync-http-client.test.ts test/host-m8-scan-revoke.test.ts test/host-m8-rich-mention.test.ts test/host-m8-checkpoint-rollover.test.ts
       - name: Compound conversation deletion and replay

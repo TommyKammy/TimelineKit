@@ -1,13 +1,9 @@
 /** M4 opt-in edit wire contracts. The authenticated principal comes from the host. */
+import { fields, id, run, scope } from '../entry-input.js';
 import type { Audience, ReadonlyScope, ValidationResult } from '../../model.js';
 import { LIMITS } from '../../model.js';
 import {
-  UNSAFE_KEYS,
   canonicalJson,
-  deepFreeze,
-  hasControlCharacters,
-  hasOnlyValidUnicode,
-  jsonUtf8ByteLength,
   utf8ByteLength,
 } from '../../internal/json.js';
 import {
@@ -94,93 +90,6 @@ export type EditProjection = Readonly<
 
 type Obj = Record<string, unknown>;
 const invalid = Symbol('invalid edit contract');
-const failure = (): ValidationResult<never> => ({
-  ok: false,
-  issues: Object.freeze([Object.freeze({ path: '', code: 'TYPE' as const })]),
-});
-function copy(
-  value: unknown,
-  depth = 0,
-  budget = { nodes: 10000, bytes: LIMITS.entryBytesMax },
-): unknown {
-  if (--budget.nodes < 0 || --budget.bytes < 0 || depth > 16) throw invalid;
-  if (value === null || typeof value === 'boolean') return value;
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) throw invalid;
-    return value;
-  }
-  if (typeof value === 'string') {
-    if (
-      !hasOnlyValidUnicode(value) ||
-      (budget.bytes -= utf8ByteLength(value)) < 0
-    )
-      throw invalid;
-    return value;
-  }
-  if (typeof value !== 'object') throw invalid;
-  const prototype = Object.getPrototypeOf(value);
-  const descriptors: Record<string, PropertyDescriptor> =
-    Object.getOwnPropertyDescriptors(value);
-  if (Array.isArray(value)) {
-    const size: unknown = descriptors.length?.value;
-    if (
-      prototype !== Array.prototype ||
-      typeof size !== 'number' ||
-      !Number.isSafeInteger(size) ||
-      size < 0 ||
-      size > 4096 ||
-      Reflect.ownKeys(descriptors).length !== size + 1
-    )
-      throw invalid;
-    return Array.from({ length: size }, (_, i) => {
-      const d = descriptors[String(i)];
-      if (!d || !('value' in d) || !d.enumerable) throw invalid;
-      return copy(d.value, depth + 1, budget);
-    });
-  }
-  if (prototype !== Object.prototype && prototype !== null) throw invalid;
-  const result: Obj = Object.create(null);
-  for (const key of Reflect.ownKeys(descriptors)) {
-    if (
-      typeof key !== 'string' ||
-      UNSAFE_KEYS.has(key) ||
-      !hasOnlyValidUnicode(key) ||
-      (budget.bytes -= utf8ByteLength(key)) < 0
-    )
-      throw invalid;
-    const d = descriptors[key]!;
-    if (!('value' in d) || !d.enumerable) throw invalid;
-    result[key] = copy(d.value, depth + 1, budget);
-  }
-  return result;
-}
-function run<T>(input: unknown, parse: (v: unknown) => T): ValidationResult<T> {
-  try {
-    const snapshot = copy(input);
-    if (jsonUtf8ByteLength(snapshot) > LIMITS.entryBytesMax) throw invalid;
-    return { ok: true, value: deepFreeze(parse(snapshot)) };
-  } catch {
-    return failure();
-  }
-}
-function fields(
-  value: unknown,
-  keys: string[],
-  optional: string[] = [],
-): value is Obj {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    keys.every((k) => Object.hasOwn(value, k)) &&
-    Object.keys(value).every((k) => keys.includes(k) || optional.includes(k))
-  );
-}
-const id = (v: unknown): v is string =>
-  typeof v === 'string' &&
-  v.length > 0 &&
-  [...v].length <= LIMITS.identifierCharsMax &&
-  !hasControlCharacters(v);
 function timestamp(value: unknown): boolean {
   if (typeof value !== 'string') return false;
   const match =
@@ -203,12 +112,6 @@ function timestamp(value: unknown): boolean {
     Number(match[6]) <= 59
   );
 }
-const scope = (v: unknown): v is ReadonlyScope =>
-  fields(v, ['tenantId', 'subject']) &&
-  id(v.tenantId) &&
-  fields(v.subject, ['type', 'id']) &&
-  id(v.subject.type) &&
-  id(v.subject.id);
 function parseAttachments(value: unknown): {
   original: readonly EditAttachment[];
   converted: unknown[];

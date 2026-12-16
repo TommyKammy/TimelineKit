@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "phase": "T4-P02",
-  "measuredAt": "2026-12-15T22:46:57.471Z",
+  "measuredAt": "2026-12-16T01:10:44.261Z",
   "command": "pnpm measure:bundles",
   "toolchain": {
     "node": "v26.13.0",
@@ -154,9 +154,9 @@
       "withinBudget": true,
       "sizes": {
         "js": {
-          "rawBytes": 71204,
-          "gzipBytes": 15604,
-          "brotliBytes": 13639
+          "rawBytes": 67890,
+          "gzipBytes": 15828,
+          "brotliBytes": 13920
         },
         "css": {
           "present": false,
@@ -165,19 +165,19 @@
           "brotliBytes": 0
         },
         "combined": {
-          "rawBytes": 71204,
-          "gzipBytes": 15604,
-          "brotliBytes": 13639
+          "rawBytes": 67890,
+          "gzipBytes": 15828,
+          "brotliBytes": 13920
         },
-        "artifactSha256": "f13dd7bc6ca4249066e5a436d3be3719c1b6faa55aa8437073b33e38218a6bcf",
-        "artifactSetSha256": "caf2f503a7407c86ce09fce7038ccb47465abc32484e946f0ab96537eb5c4200",
+        "artifactSha256": "11ba6692a4db28961c40fd0ec91989e69cd693f6ca4faec18cb8a2781d588cb8",
+        "artifactSetSha256": "873bc60a7729e6dd150203924ea8ebf11ceb1e6643600d6e2f5bd8d08e64c2bb",
         "artifacts": [
           {
             "path": "bundle.js",
-            "bytes": 71204,
-            "sha256": "f13dd7bc6ca4249066e5a436d3be3719c1b6faa55aa8437073b33e38218a6bcf",
-            "gzipBytes": 15604,
-            "brotliBytes": 13639
+            "bytes": 67890,
+            "sha256": "11ba6692a4db28961c40fd0ec91989e69cd693f6ca4faec18cb8a2781d588cb8",
+            "gzipBytes": 15828,
+            "brotliBytes": 13920
           }
         ],
         "jsFiles": [
@@ -217,9 +217,9 @@
       "withinBudget": true,
       "sizes": {
         "js": {
-          "rawBytes": 164293,
-          "gzipBytes": 36675,
-          "brotliBytes": 31195
+          "rawBytes": 157827,
+          "gzipBytes": 37939,
+          "brotliBytes": 32200
         },
         "css": {
           "present": false,
@@ -228,19 +228,19 @@
           "brotliBytes": 0
         },
         "combined": {
-          "rawBytes": 164293,
-          "gzipBytes": 36675,
-          "brotliBytes": 31195
+          "rawBytes": 157827,
+          "gzipBytes": 37939,
+          "brotliBytes": 32200
         },
-        "artifactSha256": "cd72589823f36612375292719c982d95e2150222b37e68abd83cbcd4cccce1f2",
-        "artifactSetSha256": "d64c6ed53fe8a1f6905142d772e3dd8ac98df4fbc851949c176a42cb2b0905b9",
+        "artifactSha256": "581cf149d1c4d33781007495e453af2034003b399c6be6fedf3ec30066bf3773",
+        "artifactSetSha256": "a241dd98762decea44df53c627041b941de9419863297a7946275437da9504c6",
         "artifacts": [
           {
             "path": "bundle.js",
-            "bytes": 164293,
-            "sha256": "cd72589823f36612375292719c982d95e2150222b37e68abd83cbcd4cccce1f2",
-            "gzipBytes": 36675,
-            "brotliBytes": 31195
+            "bytes": 157827,
+            "sha256": "581cf149d1c4d33781007495e453af2034003b399c6be6fedf3ec30066bf3773",
+            "gzipBytes": 37939,
+            "brotliBytes": 32200
           }
         ],
         "jsFiles": [

@@ -1031,6 +1031,7 @@ export function createReferenceTimelineHost(
       'scope',
       'filter',
       'cursor',
+      'entryId',
       'limit',
     ]);
     const scope = readScope(prop(request, 'scope'));
@@ -1049,7 +1050,10 @@ export function createReferenceTimelineHost(
     const limit = rawLimit;
     const eventTypes = normalizeEventTypes(prop(request, 'filter'));
     const filterKey = filterKeyOf(eventTypes);
+    const anchor = prop(request, 'entryId');
+    const entryId = anchor === undefined ? undefined : readIdentifier(anchor, 'entryId');
     const cursorInput = prop(request, 'cursor');
+    if (entryId && cursorInput !== undefined) invalid('entryId and cursor cannot be combined');
     let cursorId: string | null = null;
     if (cursorInput !== undefined) {
       if (typeof cursorInput !== 'string' || cursorInput.length === 0) {
@@ -1126,6 +1130,14 @@ export function createReferenceTimelineHost(
       } else {
         upper = scopeRow.last_position;
         before = upper + 1;
+        if (entryId) {
+          // Apply the normal ACL and filter again below. Missing, restricted and
+          // mismatched targets all produce an empty, authorized page.
+          const target = db.prepare(`SELECT position FROM timeline_entry
+            WHERE scope_key=? AND entry_id=? AND content_state='visible' AND ${clause}`)
+            .get(scopeKey, entryId) as { position: number } | undefined;
+          before = target ? target.position + 1 : 0;
+        }
         viewId = `view_${randomToken(16)}`;
       }
 
@@ -1167,6 +1179,7 @@ export function createReferenceTimelineHost(
         )
         .all(...params) as unknown as Array<Record<string, unknown>>;
 
+      if (entryId && rows[0]?.entry_id !== entryId) rows.length = 0;
       const mapped: Array<{ entry: TimelineEntry; position: number }> = [];
       for (const row of rows) {
         mapped.push(readEntryRow(row, scope, entryBytesMax));
@@ -2184,7 +2197,7 @@ export function createReferenceTimelineHost(
     if (value.kind==='thread' && (value.audience==='participants' || value.audience==='internal')) return {kind:'thread',rootId:readIdentifier(value.rootId,'rootId'),audience:value.audience};
     return invalid('invalid surface');
   }
-  function conversationPageCore(session:InternalSession,scope:Scope,surface:Conversation.ConversationSurface,limit:number,cursor?:string,anchorId?:string) {
+  function conversationPageCore(session:InternalSession,scope:Scope,surface:Conversation.ConversationSurface,limit:number,cursor?:string,anchorId?:string,replyId?:string) {
     if (!Number.isSafeInteger(limit) || limit<1 || limit>maxPageSize || (surface.kind==='thread' && limit>30)) invalid('invalid conversation page');
     const ctx=readContext(session,scope,surface),parts=surfaceParts(surface);
     let upper=Number(readScopeRow(ctx.key)?.last_position ?? 0),before=upper+1,viewId=randomToken(32);
@@ -2194,8 +2207,18 @@ export function createReferenceTimelineHost(
       if (!c || c.tenant_id!==session.tenantId || c.viewer_key!==session.viewerKey || c.scope_key!==ctx.key || c.surface_kind!==surface.kind || c.root_id!==parts.root || c.audience!==parts.audience || c.access_version!==ctx.accessVersion || Number(c.expires_at_ms)<=nowMs()) throw new HostError('CURSOR_EXPIRED');
       upper=Number(c.upper_position);before=Number(c.before_position);viewId=c.view_id;expires=Number(c.expires_at_ms);
     } else if (anchorId) {
-      const target=visibleConversationTarget(ctx,surface,anchorId);
-      before=Number(target.position)+1;
+      if (replyId && surface.kind === 'main') {
+        // A deleted root is only an anchor when its authorized reply belongs to it.
+        const root = v2Target(ctx.key, anchorId, ctx.clause);
+        if (!root || (root.audience !== 'participants' && root.audience !== 'internal')) throw new HostError('ACCESS_DENIED');
+        const thread = { kind: 'thread' as const, rootId: anchorId, audience: root.audience as Audience };
+        const authorized = replyRoot(session, scope, anchorId, thread.audience, false);
+        visibleConversationTarget(authorized, thread, replyId);
+        before = Number(root.position) + 1;
+      } else {
+        const target=visibleConversationTarget(ctx,surface,anchorId);
+        before=Number(target.position)+1;
+      }
     }
     const audienceClauseSql=ctx.clause.replace(/\baudience\b/g,'e.audience');
     const surfaceSql=surface.kind==='main' ? 'NOT EXISTS (SELECT 1 FROM timeline_reply r WHERE r.scope_key=e.scope_key AND r.entry_id=e.entry_id)' : 'EXISTS (SELECT 1 FROM timeline_reply r WHERE r.scope_key=e.scope_key AND r.entry_id=e.entry_id AND r.root_id=? AND r.audience=?)';
@@ -2247,10 +2270,14 @@ export function createReferenceTimelineHost(
     const page:V2.V2Page={schemaVersion:2,scope,viewId,accessVersion:ctx.accessVersion,entries,nextCursor,capabilities:{edit:true,delete:true}};
     return {ctx,upper,page,companions,parents:entries.map(item=>({entryId:item.entry.id,parentId:surface.kind==='thread' ? surface.rootId : null})),summaries,reactions};
   }
-  function conversationSnapshot(sessionInput:HostSession|string,input:{scope:Scope;surface:Conversation.ConversationSurface;limit:number;anchorId?:string}):Conversation.ConversationSnapshot {
+  function conversationSnapshot(sessionInput:HostSession|string,input:{scope:Scope;surface:Conversation.ConversationSurface;limit:number;anchorId?:string;replyId?:string}):Conversation.ConversationSnapshot {
     const session=resolveSession(sessionInput),scope=readScope(input.scope),surface=checkedSurface(input.surface);
     return writeTransaction(db,()=>{
-      const page=conversationPageCore(session,scope,surface,input.limit,undefined,input.anchorId);
+      if (input.replyId !== undefined) {
+        if (!input.anchorId || surface.kind !== 'main') invalid('reply requires a main anchor');
+        readIdentifier(input.replyId, 'replyId');
+      }
+      const page=conversationPageCore(session,scope,surface,input.limit,undefined,input.anchorId,input.replyId);
       const parts=surfaceParts(surface),token=`cs_${randomToken(32)}`;
       db.prepare('DELETE FROM timeline_conversation_checkpoint WHERE token IN (SELECT token FROM timeline_conversation_checkpoint WHERE expires_at_ms<=? ORDER BY expires_at_ms LIMIT 200)').run(nowMs());
       db.prepare(`DELETE FROM timeline_conversation_checkpoint WHERE token IN (SELECT token FROM timeline_conversation_checkpoint WHERE tenant_id=? AND viewer_key=? AND scope_key=? ORDER BY created_at_ms DESC,token DESC LIMIT -1 OFFSET 999)`).run(session.tenantId,session.viewerKey,page.ctx.key);
@@ -3268,6 +3295,14 @@ export function createReferenceTimelineHost(
 
   function createProviderForToken(token: string): CommentingTimelineProvider {
     return {
+      async listAround({ scope, filter, entryId, limit, signal }) {
+        if (signal.aborted) throw abortError();
+        try {
+          return listPage(token, { scope, filter, entryId, limit });
+        } catch (error) {
+          throw toProviderError(error);
+        }
+      },
       async list(request): Promise<TimelinePage> {
         if (request.signal.aborted) {
           throw abortError();

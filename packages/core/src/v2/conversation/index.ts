@@ -1,3 +1,4 @@
+import { array, record } from '../containers.js';
 /** Negotiated M7 main/thread state; existing M5 wire remains unchanged. */
 import type {
   Audience,
@@ -269,42 +270,6 @@ const fail = (): ValidationResult<never> => ({
   ok: false,
   issues: Object.freeze([Object.freeze({ path: '', code: 'TYPE' as const })]),
 });
-type Obj = Record<string, unknown>;
-function record(input: unknown, keys: readonly string[]): Obj {
-  if (!input || typeof input !== 'object' || Array.isArray(input))
-    throw invalid;
-  const proto = Object.getPrototypeOf(input);
-  if (proto !== Object.prototype && proto !== null) throw invalid;
-  const ds = Object.getOwnPropertyDescriptors(input);
-  if (Reflect.ownKeys(ds).length !== keys.length) throw invalid;
-  const out: Obj = Object.create(null);
-  for (const key of keys) {
-    const d = ds[key];
-    if (!d || !('value' in d) || !d.enumerable) throw invalid;
-    out[key] = d.value;
-  }
-  return out;
-}
-function array(input: unknown, max: number): unknown[] {
-  if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype)
-    throw invalid;
-  const ds: Record<string, PropertyDescriptor> =
-    Object.getOwnPropertyDescriptors(input);
-  const n: unknown = ds.length?.value;
-  if (
-    typeof n !== 'number' ||
-    !Number.isSafeInteger(n) ||
-    n < 0 ||
-    n > max ||
-    Reflect.ownKeys(ds).length !== n + 1
-  )
-    throw invalid;
-  return Array.from({ length: n }, (_, i) => {
-    const d = ds[String(i)];
-    if (!d || !('value' in d) || !d.enumerable) throw invalid;
-    return d.value;
-  });
-}
 const id = (v: unknown): v is string =>
   typeof v === 'string' &&
   v.length > 0 &&

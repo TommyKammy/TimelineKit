@@ -12,7 +12,9 @@
  * system colors, and reduced motion removes transitions.
  */
 
-export const TIMELINE_CSS = `
+export const TIMELINE_CSS: string = `
+.entry.navigation-target { outline: 2px solid var(--timeline-accent, var(--tk-accent)); outline-offset: -2px; }
+
 :host {
   --tk-bg: oklch(0.995 0 0);
   --tk-surface: oklch(1 0 0);
@@ -251,7 +253,7 @@ select:focus-visible {
   align-items: baseline;
   gap: 0.125rem 0.625rem;
   margin: 0 0 0.375rem;
-  font-size: 0.8125rem;
+  font-size: var(--timeline-meta-font-size, 0.8125rem);
   color: var(--timeline-muted, var(--tk-muted));
 }
 
@@ -465,6 +467,7 @@ select:focus-visible {
   gap: 0.5rem;
 }
 
+.compact :is(.heading, .field-label, .field-hint, .composer-label, .composer-hint),
 .visually-hidden:where(:not(:focus-within, :active)) {
   position: absolute !important;
   width: 1px !important;
@@ -564,7 +567,7 @@ select {
 
 .composer-text {
   width: 100%;
-  min-height: 6.5rem;
+  min-height: var(--timeline-composer-min-height, 6.5rem);
   padding: 0.5rem 0.625rem;
   border: 1px solid var(--timeline-control-border, var(--tk-control-border));
   border-radius: 6px;
@@ -731,6 +734,26 @@ select {
     scroll-behavior: auto !important;
   }
 }
+
+.no-details .details { display: none; }
+.content { font-size: var(--timeline-content-font-size, inherit); }
+.compact {
+  font-size: .875rem;
+}
+.compact .header { padding: 0; gap: 0; border: 0; }
+.compact .list { padding-block: .4rem; }
+.compact .entry { padding-block: .4rem; }
+.compact .family-comment:not(.internal) { padding-inline: 0; border: 0; }
+.compact .meta { gap: .4rem; font-size: var(--timeline-meta-font-size, .75rem); }
+.compact .composer-form { padding: .5rem .7rem; gap: .25rem; }
+.compact .composer-text {
+  field-sizing: content;
+  min-height: var(--timeline-composer-min-height, 2rem);
+  max-height: min(8rem, 20dvh);
+  padding: .2rem;
+  font-size: inherit;
+}
+.compact :is(button, select) { min-height: 2rem; padding: .25rem .5rem; font-size: .82rem; }
 
 @media (forced-colors: active) {
   :host {

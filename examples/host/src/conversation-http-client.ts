@@ -32,9 +32,11 @@ import {
   type ReplyLookup,
 } from '../../../packages/core/src/v2/conversation/index.js';
 // @ts-ignore Node type stripping requires an explicit .ts path.
+import { scopedRoutes, error, sameScope, statusError, checkpoint, readJson } from './browser-http.ts';
+// @ts-ignore Node type stripping requires explicit .ts.
 import { HostError, type HostErrorCode } from './errors.ts';
 import type { SyncFrameDecision } from './sync-http-client.js';
-import { consumeSse } from './sse-parser.js';
+import { consumeFrames } from './sse-parser.js';
 
 type Options = {
   scope: ReadonlyScope;
@@ -58,12 +60,6 @@ type StreamOptions = {
     frame: ConversationFrame,
   ) => SyncFrameDecision | Promise<SyncFrameDecision>;
 };
-const MAX_BYTES = 1024 * 1024;
-const error = (code: HostErrorCode) => new HostError(code);
-const sameScope = (a: ReadonlyScope, b: ReadonlyScope) =>
-  a.tenantId === b.tenantId &&
-  a.subject.type === b.subject.type &&
-  a.subject.id === b.subject.id;
 const surfaceKey = (s: ConversationSurface) =>
   s.kind === 'main' ? 'main' : JSON.stringify(['thread', s.rootId, s.audience]);
 const sameSurface = (a: ConversationSurface, b: ConversationSurface) =>
@@ -77,79 +73,13 @@ function segment(v: string): string {
     throw error('CONTRACT_INVALID');
   }
 }
-function statusError(status: number): HostError {
-  return error(
-    status === 401
-      ? 'SESSION_EXPIRED'
-      : status === 403
-        ? 'ACCESS_DENIED'
-        : status === 410
-          ? 'CURSOR_EXPIRED'
-          : status === 429
-            ? 'RATE_LIMITED'
-            : status === 400 || status === 422
-              ? 'CONTRACT_INVALID'
-              : 'UNAVAILABLE',
-  );
-}
-function checkpoint(value: string): boolean {
-  return (
-    typeof value === 'string' &&
-    value.length > 0 &&
-    !/[\u0000-\u001f\u007f]/u.test(value) &&
-    [...value].every((character) => {
-      const cp = character.codePointAt(0)!;
-      return cp < 0xd800 || cp > 0xdfff;
-    }) &&
-    new TextEncoder().encode(value).length <= 8192
-  );
-}
-async function readJson(response: Response): Promise<unknown> {
-  const length = response.headers.get('content-length');
-  if (length !== null && (!/^\d+$/u.test(length) || Number(length) > MAX_BYTES))
-    throw error('CONTRACT_INVALID');
-  if (
-    !/^application\/json(?:\s*;|\s*$)/i.test(
-      response.headers.get('content-type') ?? '',
-    ) ||
-    !response.body
-  )
-    throw error('CONTRACT_INVALID');
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const item = await reader.read();
-      if (item.done) break;
-      size += item.value.length;
-      if (size > MAX_BYTES) {
-        await reader.cancel();
-        throw error('CONTRACT_INVALID');
-      }
-      chunks.push(item.value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.length;
-  }
-  try {
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  } catch {
-    throw error('CONTRACT_INVALID');
-  }
-}
 
 export interface ConversationHttpClient {
   snapshot(
     surface: ConversationSurface,
     anchorId: string | null,
     signal: AbortSignal,
+    replyId?: string,
   ): Promise<ConversationSnapshot>;
   page(
     surface: ConversationSurface,
@@ -190,27 +120,8 @@ export function createConversationHttpClient(
   options: Options,
 ): ConversationHttpClient {
   const fetcher = options.fetchImpl ?? fetch;
-  const origin =
-    typeof location === 'undefined' ? options.baseUrl : location.origin;
-  if (!origin || !options.csrfToken || !checkpoint(options.accessVersion))
-    throw error('CONTRACT_INVALID');
-  const base = new URL(options.baseUrl ?? origin, origin),
-    trusted = new URL(origin);
-  if (
-    base.origin === 'null' ||
-    trusted.origin === 'null' ||
-    base.origin !== trusted.origin ||
-    base.pathname !== '/' ||
-    base.search ||
-    base.hash ||
-    base.username ||
-    base.password
-  )
-    throw error('CONTRACT_INVALID');
-  const scope = Object.freeze({
-    tenantId: options.scope.tenantId,
-    subject: Object.freeze({ ...options.scope.subject }),
-  });
+  if (!options.csrfToken || !checkpoint(options.accessVersion)) throw error('CONTRACT_INVALID');
+  const { scope, url, query: scopeQuery } = scopedRoutes(options);
   const limit = options.limit ?? 30;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 30)
     throw error('CONTRACT_INVALID');
@@ -232,22 +143,12 @@ export function createConversationHttpClient(
     pending.clear();
   }
   const query = (surface: ConversationSurface) => ({
-    ...{
-      tenantId: scope.tenantId,
-      subjectType: scope.subject.type,
-      subjectId: scope.subject.id,
-    },
+    ...scopeQuery(),
     surface: surface.kind,
     ...(surface.kind === 'thread'
       ? { rootId: surface.rootId, audience: surface.audience }
       : {}),
   });
-  function url(path: string, params: Record<string, string> = {}): string {
-    const u = new URL(path, base);
-    if (u.origin !== base.origin) throw error('CONTRACT_INVALID');
-    for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
-    return u.href;
-  }
   async function request(
     path: string,
     method: 'GET' | 'POST',
@@ -271,11 +172,11 @@ export function createConversationHttpClient(
       ...(body === undefined ? {} : { body }),
     });
     if (signal?.aborted) {
-      void response.body?.cancel();
+      void response.body?.cancel().catch(() => {});
       throw signal.reason;
     }
     if (!current()) {
-      void response.body?.cancel();
+      void response.body?.cancel().catch(() => {});
       throw error(staleCode);
     }
     if (!response.ok) {
@@ -318,6 +219,7 @@ export function createConversationHttpClient(
     surface: ConversationSurface,
     anchorId: string | null,
     signal: AbortSignal,
+    replyId?: string,
   ) {
     const key = surfaceKey(surface);
     if (anchorId !== null) segment(anchorId);
@@ -335,6 +237,7 @@ export function createConversationHttpClient(
             ...query(surface),
             limit: String(limit),
             ...(anchorId === null ? {} : { anchorId }),
+            ...(replyId === undefined ? {} : { replyId }),
           }),
           'GET',
           signal,
@@ -719,7 +622,7 @@ export function createConversationHttpClient(
       },
     );
     if (streamOptions.signal.aborted) {
-      void response.body?.cancel();
+      void response.body?.cancel().catch(() => {});
       throw streamOptions.signal.reason;
     }
     if (!currentView()) {
@@ -733,85 +636,11 @@ export function createConversationHttpClient(
       }
       throw statusError(response.status);
     }
-    if (
-      !/^text\/event-stream(?:\s*;|\s*$)/i.test(
-        response.headers.get('content-type') ?? '',
-      ) ||
-      !response.body
-    )
-      throw error('CONTRACT_INVALID');
-    if (!currentView()) {
-      await response.body.cancel();
-      return;
-    }
-    let applied = lastApplied;
-    try {
-      await consumeSse(response.body, {
-        signal: streamOptions.signal,
-        current: currentView,
-        onOpen: streamOptions.onOpen,
-        onReader: (reader, add) => {
-          if (add) c.readers.add(reader);
-          else c.readers.delete(reader);
-        },
-        onEvent: async (event) => {
-          let raw: unknown;
-          try {
-            raw = JSON.parse(event.data);
-          } catch {
-            throw error('CONTRACT_INVALID');
-          }
-          const parsed = validateConversationFrame(raw);
-          if (!parsed.ok) throw error('CONTRACT_INVALID');
-          const frame = parsed.value;
-          if (frame.kind === 'conversation_delta') {
-            if (
-              event.name !== 'delta' ||
-              event.id !== frame.next ||
-              !sameScope(frame.scope, scope) ||
-              !sameSurface(frame.surface, surface) ||
-              frame.viewId !== viewId
-            )
-              throw error('CONTRACT_INVALID');
-            if (frame.accessVersion !== c.accessVersion) {
-              revoke(c);
-              throw error('VIEW_CHANGED');
-            }
-            const decision = await streamOptions.onFrame(frame);
-            if (!currentView()) return false;
-            if (decision.status === 'stop') {
-              revoke(c);
-              return false;
-            }
-            if (
-              decision.status === 'applied' &&
-              decision.checkpoint === frame.next
-            )
-              applied = decision.checkpoint;
-            else if (
-              decision.status !== 'duplicate' ||
-              decision.checkpoint !== applied
-            )
-              throw error('CONTRACT_INVALID');
-            return true;
-          }
-          if (event.name !== 'reset' || event.id !== null)
-            throw error('CONTRACT_INVALID');
-          if (frame.reason === 'access_changed') revoke(c);
-          else revoke(c);
-          await streamOptions.onFrame(frame);
-          return false;
-        },
-      });
-    } catch (cause) {
-      if (
-        currentView() &&
-        cause instanceof HostError &&
-        (cause.code === 'CONTRACT_INVALID' || cause.code === 'VIEW_CHANGED')
-      )
-        revoke(c);
-      throw cause;
-    }
+    await consumeFrames(response, lastApplied, streamOptions, {
+      scope, viewId, accessVersion: c.accessVersion, readers: c.readers,
+      current: currentView, revoke: () => revoke(c), validate: validateConversationFrame,
+      accepts: value => sameSurface(value, surface),
+    });
   }
   return Object.freeze({
     snapshot,

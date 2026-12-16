@@ -1,3 +1,4 @@
+import { array, record } from '../containers.js';
 /** Transport-neutral M5 snapshot/delta reducer; no timers, I/O, or credentials. */
 import type { ReadonlyScope, ValidationResult } from '../../model.js';
 import { LIMITS } from '../../model.js';
@@ -99,43 +100,7 @@ const failure = (): ValidationResult<never> => ({
   ok: false,
   issues: Object.freeze([Object.freeze({ path: '', code: 'TYPE' as const })]),
 });
-type Obj = Record<string, unknown>;
 /** Read closed data descriptors only; nested DTOs are copied by v2 validators. */
-function record(input: unknown, keys: readonly string[]): Obj {
-  if (!input || typeof input !== 'object' || Array.isArray(input))
-    throw invalid;
-  const proto = Object.getPrototypeOf(input);
-  if (proto !== Object.prototype && proto !== null) throw invalid;
-  const descriptors = Object.getOwnPropertyDescriptors(input);
-  if (Reflect.ownKeys(descriptors).length !== keys.length) throw invalid;
-  const result: Obj = Object.create(null);
-  for (const key of keys) {
-    const d = descriptors[key];
-    if (!d || !('value' in d) || !d.enumerable) throw invalid;
-    result[key] = d.value;
-  }
-  return result;
-}
-function array(input: unknown, max: number): unknown[] {
-  if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype)
-    throw invalid;
-  const ds: Record<string, PropertyDescriptor> =
-    Object.getOwnPropertyDescriptors(input);
-  const n: unknown = ds.length?.value;
-  if (
-    typeof n !== 'number' ||
-    !Number.isSafeInteger(n) ||
-    n < 0 ||
-    n > max ||
-    Reflect.ownKeys(ds).length !== n + 1
-  )
-    throw invalid;
-  return Array.from({ length: n }, (_, i) => {
-    const d = ds[String(i)];
-    if (!d || !('value' in d) || !d.enumerable) throw invalid;
-    return d.value;
-  });
-}
 const token = (v: unknown): v is string =>
   typeof v === 'string' &&
   v.length > 0 &&

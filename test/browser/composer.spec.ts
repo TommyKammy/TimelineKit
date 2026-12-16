@@ -451,6 +451,8 @@ test.describe('T3 composer submission states', () => {
     await waitForComposer(page);
     await page.locator(TEXTAREA).fill('pending comment');
     await page.locator(SUBMIT).click();
+    const snapshot = () => page.evaluate(() => window.__tk!.instance!.getDraftState());
+    expect(await snapshot()).toEqual({ hasDraft: true, frozen: true });
 
     await expect(page.locator(TEXTAREA)).toHaveAttribute('readonly', '');
     await expect(page.locator(`${HOST} input[type="radio"][value="internal"]`)).toBeDisabled();
@@ -474,6 +476,7 @@ test.describe('T3 composer submission states', () => {
       .toBe(callsBefore + 1);
     await expect(page.locator(TEXTAREA)).toHaveValue('');
     await expect(page.locator(TEXTAREA)).not.toHaveAttribute('readonly', '');
+    expect(await snapshot()).toEqual({ hasDraft: false, frozen: false });
     // The SDK never inserted a row itself; the only extra row source is the
     // provider list response.
     await expect(page.locator(`${HOST} [part~="entry"]`)).toHaveCount(entriesBefore);

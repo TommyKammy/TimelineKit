@@ -1,0 +1,41 @@
+import { expect, it } from 'vitest';
+
+const { traceOutputs } = await import(
+  new URL('../adapters/nobita/test/viewer-bundles.mjs', import.meta.url).href
+);
+
+function graph() {
+  const edge = (path: string, kind = 'import-statement') => ({ path, kind });
+  const module = (name: string) => ({ ['node_modules/' + name]: { bytesInOutput: 12 } });
+  return {
+    main: { imports: [edge('common'), edge('editor', 'dynamic-import')], inputs: {} },
+    common: { imports: [], inputs: module('@timelinekit/core/dist/index.js') },
+    editor: {
+      imports: [edge('common'), edge('optional', 'dynamic-import')],
+      inputs: module('@nobita/element/dist/editor.js'),
+    },
+    optional: { imports: [edge('common')], inputs: module('@nobita/element/dist/collaboration.js') },
+  };
+}
+
+it('counts a shared chunk once and separates nested lazy imports from first reply', () => {
+  const { initial, onReply, all, editor } = traceOutputs(graph(), 'main');
+  expect([...initial]).toEqual(['main', 'common']);
+  expect([...onReply]).toEqual(['main', 'common', 'editor']);
+  expect([...all]).toEqual(['main', 'common', 'editor', 'optional']);
+  expect([...editor]).toEqual(['editor', 'optional']);
+});
+
+it('rejects omitted chunks, orphans, external imports and duplicate physical copies', () => {
+  const { optional, ...missing } = graph();
+  expect(() => traceOutputs(missing, 'main')).toThrow('unaccounted import');
+  expect(() => traceOutputs({ ...graph(), orphan: optional }, 'main')).toThrow('orphan');
+  const duplicate = graph();
+  duplicate.main.inputs = {
+    'other/node_modules/@timelinekit/core/dist/index.js': { bytesInOutput: 42 },
+  };
+  expect(() => traceOutputs(duplicate, 'main')).toThrow('duplicate module');
+  const external = graph();
+  Object.assign(external.main.imports[0]!, { external: true });
+  expect(() => traceOutputs(external, 'main')).toThrow('external dependency');
+});

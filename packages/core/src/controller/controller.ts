@@ -22,6 +22,7 @@ import {
   type TimelineFilter,
   type TimelinePage,
 } from '../model.js';
+import { createNavigationLookup } from './navigation.js';
 import { validateSubmissionStatus, validateTimelinePage } from '../validate.js';
 import {
   canonicalJson,
@@ -37,6 +38,7 @@ import {
   PROVIDER_ERROR_CODES,
   TimelineSubmissionUnavailableError,
   type ControllerContractViolation,
+  type EntryTarget,
   type GetSubmissionStatusRequest,
   type InvalidateInput,
   type ProviderErrorCode,
@@ -457,36 +459,39 @@ function violationForPage(issues: readonly { code: string }[]): ControllerContra
     : 'PAGE_SERIES_BROKEN';
 }
 
+// The cache and scheduler regression probes use reflection on a few TS-private
+// members. Keep their names stable while allowing native private names elsewhere.
 class HeadlessTimelineController implements TimelineController {
-  private readonly listCall: (request: TimelineListRequest) => Promise<unknown>;
+  readonly #navigation: ReturnType<typeof createNavigationLookup>;
+  readonly #listCall: (request: TimelineListRequest) => Promise<unknown>;
 
-  private readonly submitCall:
+  readonly #submitCall:
     | ((request: SubmitCommentRequest) => Promise<unknown>)
     | null;
 
-  private readonly statusCall:
+  readonly #statusCall:
     | ((request: GetSubmissionStatusRequest) => Promise<unknown>)
     | null;
 
-  private readonly createSubmissionId: () => string;
+  readonly #createSubmissionId: () => string;
 
-  private readonly pageSize: number;
+  readonly #pageSize: number;
 
-  private readonly retentionLimit: number;
+  readonly #retentionLimit: number;
 
-  private readonly maxRetainedBytes: number;
+  readonly #maxRetainedBytes: number;
 
-  private readonly onSubmissionDetached:
+  readonly #onSubmissionDetached:
     | ((info: SubmissionDetachedInfo) => void)
     | undefined;
 
-  private readonly submissionScheduler: TimelineSubmissionScheduler | undefined;
+  readonly #submissionScheduler: TimelineSubmissionScheduler | undefined;
 
-  private readonly submissionPollIntervalMs: number;
+  readonly #submissionPollIntervalMs: number;
 
-  private readonly listeners = new Set<TimelineStateListener>();
+  readonly #listeners = new Set<TimelineStateListener>();
 
-  private state: TimelineControllerState;
+  #state: TimelineControllerState;
 
   private entryIndex: EntryIndex = new Map();
 
@@ -502,16 +507,16 @@ class HeadlessTimelineController implements TimelineController {
    * a different disclosure context. It is reset only when the scope/access
    * context itself is replaced or explicitly discarded, and when destroyed.
    */
-  private accessBaseline: string | null = null;
+  #accessBaseline: string | null = null;
 
-  private requestSerial = 0;
+  #requestSerial = 0;
 
   /** Monotonic token for one list operation, including its recovery fetches. */
-  private operationSerial = 0;
+  #operationSerial = 0;
 
-  private activeAbort: AbortController | null = null;
+  #activeAbort: AbortController | null = null;
 
-  private destroyed = false;
+  #destroyed = false;
 
   /**
    * Submission work is bound to one logical submission attempt: the frozen
@@ -521,28 +526,28 @@ class HeadlessTimelineController implements TimelineController {
    */
   private submissionEpoch = 0;
 
-  private submitSerial = 0;
+  #submitSerial = 0;
 
-  private statusSerial = 0;
+  #statusSerial = 0;
 
-  private submitInFlight = false;
+  #submitInFlight = false;
 
-  private statusInFlight = false;
+  #statusInFlight = false;
 
   /** True while a host ID generator runs; re-entrant submits are ignored. */
-  private submissionStarting = false;
+  #submissionStarting = false;
 
-  private submissionAbort: AbortController | null = null;
+  #submissionAbort: AbortController | null = null;
 
-  private statusAbort: AbortController | null = null;
+  #statusAbort: AbortController | null = null;
 
-  private submissionScope: Scope | null = null;
+  #submissionScope: Scope | null = null;
 
-  private detachedSubmissionId: string | null = null;
+  #detachedSubmissionId: string | null = null;
 
   private autoTimerHandle: unknown = null;
 
-  private autoTimerToken = 0;
+  #autoTimerToken = 0;
 
   constructor(options: TimelineControllerOptions) {
     const optionRecord: unknown = options;
@@ -560,14 +565,15 @@ class HeadlessTimelineController implements TimelineController {
     if (typeof list !== 'function') {
       throw new TypeError('options.provider.list must be a function');
     }
-    this.listCall = (request: TimelineListRequest): Promise<unknown> =>
+    this.#listCall = (request: TimelineListRequest): Promise<unknown> =>
       (list as (this: unknown, request: TimelineListRequest) => Promise<unknown>).call(
         provider,
         request,
       );
+    this.#navigation = createNavigationLookup(options.provider, () => this.invalidate({ reason: 'access' }));
     const submitComment = memberValue(provider, 'submitComment');
     const getSubmissionStatus = memberValue(provider, 'getSubmissionStatus');
-    this.submitCall =
+    this.#submitCall =
       typeof submitComment === 'function' && typeof getSubmissionStatus === 'function'
         ? (request: SubmitCommentRequest): Promise<unknown> =>
             (
@@ -577,7 +583,7 @@ class HeadlessTimelineController implements TimelineController {
               ) => Promise<unknown>
             ).call(provider, request)
         : null;
-    this.statusCall =
+    this.#statusCall =
       typeof getSubmissionStatus === 'function' && typeof submitComment === 'function'
         ? (request: GetSubmissionStatusRequest): Promise<unknown> =>
             (
@@ -594,11 +600,11 @@ class HeadlessTimelineController implements TimelineController {
     if (typeof createSubmissionId !== 'function') {
       throw new TypeError('options.createSubmissionId must be a function');
     }
-    this.createSubmissionId = createSubmissionId as () => string;
-    this.submissionScheduler = readScheduler(
+    this.#createSubmissionId = createSubmissionId as () => string;
+    this.#submissionScheduler = readScheduler(
       ownValue(optionRecord, 'submissionScheduler'),
     );
-    this.submissionPollIntervalMs = readLimit(
+    this.#submissionPollIntervalMs = readLimit(
       ownValue(optionRecord, 'submissionPollIntervalMs'),
       2000,
       0,
@@ -609,24 +615,24 @@ class HeadlessTimelineController implements TimelineController {
     if (detach !== undefined && typeof detach !== 'function') {
       throw new TypeError('options.onSubmissionDetached must be a function');
     }
-    this.onSubmissionDetached = detach as
+    this.#onSubmissionDetached = detach as
       | ((info: SubmissionDetachedInfo) => void)
       | undefined;
-    this.pageSize = readLimit(
+    this.#pageSize = readLimit(
       ownValue(optionRecord, 'pageSize'),
       LIMITS.pageSizeDefault,
       1,
       LIMITS.pageSizeMax,
       'pageSize',
     );
-    this.retentionLimit = readLimit(
+    this.#retentionLimit = readLimit(
       ownValue(optionRecord, 'retentionLimit'),
       LIMITS.retainedEntriesMax,
       1,
       LIMITS.retainedEntriesMax,
       'retentionLimit',
     );
-    this.maxRetainedBytes = readLimit(
+    this.#maxRetainedBytes = readLimit(
       ownValue(optionRecord, 'maxRetainedBytes'),
       LIMITS.retainedDtoBytesMax,
       LIMITS.pageResponseBytesMax,
@@ -634,7 +640,7 @@ class HeadlessTimelineController implements TimelineController {
       'maxRetainedBytes',
     );
 
-    this.state = Object.freeze({
+    this.#state = Object.freeze({
       context,
       filter,
       phase: 'idle',
@@ -654,52 +660,84 @@ class HeadlessTimelineController implements TimelineController {
   }
 
   getState(): TimelineControllerState {
-    return this.state;
+    return this.#state;
   }
 
   subscribe(listener: TimelineStateListener): () => void {
-    if (this.destroyed || typeof listener !== 'function') {
+    if (this.#destroyed || typeof listener !== 'function') {
       return () => undefined;
     }
-    this.listeners.add(listener);
+    this.#listeners.add(listener);
     return () => {
-      this.listeners.delete(listener);
+      this.#listeners.delete(listener);
     };
   }
 
   async refresh(): Promise<void> {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    const operation = this.nextOperation();
-    const previousRequest = this.detachActiveRequest();
+    const operation = this.#nextOperation();
+    const previousRequest = this.#detachActiveRequest();
     // Commit the new list generation before any host abort listener can run.
-    this.commit({
+    this.#commit({
       phase: 'loading',
-      generations: this.generations({ list: 1 }),
+      generations: this.#generations({ list: 1 }),
       error: null,
       contractViolation: null,
-      pagination: this.pagination({
+      pagination: this.#pagination({
         loadingMore: false,
         autoFollowStopped: false,
       }),
     });
-    this.abortListRequest(previousRequest);
-    if (!this.isOperationCurrent(operation)) {
+    this.#abortListRequest(previousRequest);
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
-    this.notify();
-    if (!this.isOperationCurrent(operation)) {
+    this.#notify();
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
-    await this.fetchFirstPageSeries(operation, true);
+    await this.#fetchFirstPageSeries(operation, true);
+  }
+
+  async loadAround(target: EntryTarget, filter: TimelineFilter, signal: AbortSignal) {
+    if (this.#destroyed || signal.aborted) return 'cancelled' as const;
+    const { accessVersion, context, pagination, phase } = this.#state;
+    if (phase === 'loading' || pagination.loadingMore) return 'blocked' as const;
+    if (!accessVersion || !isIdentifier(target.entryId)) return 'unavailable' as const;
+    const normalized = normalizeFilter(filter);
+    const operation = this.#nextOperation();
+    const previous = this.#detachActiveRequest();
+    const abort = new AbortController();
+    this.#activeAbort = abort;
+    const cancel = () => abort.abort();
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      this.#abortListRequest(previous);
+      if (abort.signal.aborted) return 'cancelled' as const;
+      const result = await this.#navigation.around(
+        { scope: context.scope, filter: normalized, limit: this.#effectivePageSize() },
+        target, accessVersion, { signal: abort.signal },
+      );
+      if (abort.signal.aborted || !this.#isOperationCurrent(operation)) return 'cancelled' as const;
+      if (result.status !== 'ready') return result.status;
+      const page = result.page;
+      if (sumEntryBytes(page.entries) > this.#maxRetainedBytes) return 'failed' as const;
+      this.#commit({ filter: normalized, generations: this.#generations({ list: 1 }) });
+      this.#acceptFirstPage(operation, page, false, new Set(page.nextCursor ? [page.nextCursor] : []), 'older');
+      return this.#isOperationCurrent(operation) ? 'ready' as const : 'cancelled' as const;
+    } finally {
+      signal.removeEventListener('abort', cancel);
+      if (this.#activeAbort === abort) this.#activeAbort = null;
+    }
   }
 
   async loadMore(): Promise<void> {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    const state = this.state;
+    const state = this.#state;
     if (
       state.pagination.loadingMore ||
       state.phase === 'loading' ||
@@ -707,18 +745,18 @@ class HeadlessTimelineController implements TimelineController {
     ) {
       return;
     }
-    const operation = this.nextOperation();
-    const previousRequest = this.detachActiveRequest();
-    this.commit({
+    const operation = this.#nextOperation();
+    const previousRequest = this.#detachActiveRequest();
+    this.#commit({
       error: null,
       contractViolation: null,
-      pagination: this.pagination({
+      pagination: this.#pagination({
         loadingMore: true,
         autoFollowStopped: false,
       }),
     });
-    this.abortListRequest(previousRequest);
-    if (!this.isOperationCurrent(operation)) {
+    this.#abortListRequest(previousRequest);
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
     const startCursor = state.nextCursor;
@@ -729,34 +767,34 @@ class HeadlessTimelineController implements TimelineController {
     // still covers the complete committed history plus this overlay.
     const newCursors = new Set<string>();
     newCursors.add(startCursor);
-    this.notify();
-    if (!this.isOperationCurrent(operation)) {
+    this.#notify();
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
     let cursor: string = startCursor;
     let followCount = 0;
     for (;;) {
-      if (!this.isOperationCurrent(operation)) {
+      if (!this.#isOperationCurrent(operation)) {
         return;
       }
-      const outcome = await this.requestPage(operation, cursor);
+      const outcome = await this.#requestPage(operation, cursor);
       if (
-        !this.isCurrent(outcome.token) ||
-        !this.isOperationCurrent(operation)
+        !this.#isCurrent(outcome.token) ||
+        !this.#isOperationCurrent(operation)
       ) {
         return;
       }
       if (!outcome.ok) {
-        await this.handleListError(operation, outcome.error, false, true);
+        await this.#handleListError(operation, outcome.error, false, true);
         return;
       }
-      const validated = this.validatePage(outcome.page);
+      const validated = this.#validatePage(outcome.page);
       if (validated === null) {
-        await this.seriesBroken(operation, 'PAGE_SERIES_BROKEN', true);
+        await this.#seriesBroken(operation, 'PAGE_SERIES_BROKEN', true);
         return;
       }
       if (!validated.ok) {
-        await this.seriesBroken(
+        await this.#seriesBroken(
           operation,
           violationForPage(validated.issues),
           true,
@@ -768,21 +806,21 @@ class HeadlessTimelineController implements TimelineController {
       // the access context must be discarded/re-fetched (with detach) rather
       // than being rejected as a mere series break.
       if (
-        this.state.accessVersion !== null &&
-        page.accessVersion !== this.state.accessVersion
+        this.#state.accessVersion !== null &&
+        page.accessVersion !== this.#state.accessVersion
       ) {
-        await this.recoverAccess(operation, true);
+        await this.#recoverAccess(operation, true);
         return;
       }
-      if (this.state.viewId !== null && page.viewId !== this.state.viewId) {
-        await this.seriesBroken(operation, 'PAGE_SERIES_BROKEN', true);
+      if (this.#state.viewId !== null && page.viewId !== this.#state.viewId) {
+        await this.#seriesBroken(operation, 'PAGE_SERIES_BROKEN', true);
         return;
       }
       if (
         page.nextCursor !== null &&
-        this.isCursorSeen(page.nextCursor, newCursors)
+        this.#isCursorSeen(page.nextCursor, newCursors)
       ) {
-        this.cursorRepeated(operation);
+        this.#cursorRepeated(operation);
         return;
       }
       if (page.nextCursor !== null) {
@@ -797,22 +835,22 @@ class HeadlessTimelineController implements TimelineController {
         cursor = page.nextCursor;
         continue;
       }
-      const merge = this.mergePage(page);
+      const merge = this.#mergePage(page);
       if (merge.kind === 'conflict') {
-        await this.seriesBroken(operation, merge.violation, true);
+        await this.#seriesBroken(operation, merge.violation, true);
         return;
       }
       if (merge.kind === 'overflow') {
-        this.update({
+        this.#update({
           phase: 'error',
           error: contractError(),
           contractViolation: 'PAGE_SERIES_BROKEN',
-          pagination: this.pagination({ loadingMore: false }),
+          pagination: this.#pagination({ loadingMore: false }),
           stale: false,
         });
         return;
       }
-      this.applyLoadMore(
+      this.#applyLoadMore(
         operation,
         page,
         merge,
@@ -824,26 +862,26 @@ class HeadlessTimelineController implements TimelineController {
   }
 
   async setContext(context: TimelineContext): Promise<void> {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
     const normalized = normalizeContext(context);
-    if (contextEquals(normalized, this.state.context)) {
+    if (contextEquals(normalized, this.#state.context)) {
       return;
     }
-    const operation = this.nextOperation();
-    const previousRequest = this.detachActiveRequest();
-    const submissionWork = this.detachSubmissionWork();
-    const detached = this.takeDetachment('context-change');
+    const operation = this.#nextOperation();
+    const previousRequest = this.#detachActiveRequest();
+    const submissionWork = this.#detachSubmissionWork();
+    const detached = this.#takeDetachment('context-change');
     this.seenCursors = new Set();
-    this.rebuildIndex(EMPTY_ENTRIES);
-    this.accessBaseline = null;
+    this.#rebuildIndex(EMPTY_ENTRIES);
+    this.#accessBaseline = null;
     // Commit the new context, empty display/session state, and the release of
     // the old request/submission ownership before any host code can run.
-    this.commit({
+    this.#commit({
       context: normalized,
-      generations: this.generations({ session: 1, access: 1, list: 1 }),
-      ...this.clearedDisplay(),
+      generations: this.#generations({ session: 1, access: 1, list: 1 }),
+      ...this.#clearedDisplay(),
       phase: 'loading',
       stale: false,
       error: null,
@@ -854,79 +892,79 @@ class HeadlessTimelineController implements TimelineController {
     // The detach callback runs against the committed new state and owns any
     // operation it starts. Old handles are aborted afterwards, so a re-entrant
     // refresh/setContext cannot have its own request or timer cancelled here.
-    this.notifyDetachment(detached);
-    this.abortListRequest(previousRequest);
-    this.disposeSubmissionWork(submissionWork);
-    if (!this.isOperationCurrent(operation)) {
+    this.#notifyDetachment(detached);
+    this.#abortListRequest(previousRequest);
+    this.#disposeSubmissionWork(submissionWork);
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
-    this.notify();
-    if (!this.isOperationCurrent(operation)) {
+    this.#notify();
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
-    await this.fetchFirstPageSeries(operation, true);
+    await this.#fetchFirstPageSeries(operation, true);
   }
 
   async setFilter(filter: TimelineFilter): Promise<void> {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
     const normalized = normalizeFilter(filter);
-    if (filterKey(normalized) === filterKey(this.state.filter)) {
+    if (filterKey(normalized) === filterKey(this.#state.filter)) {
       return;
     }
-    const operation = this.nextOperation();
-    const previousRequest = this.detachActiveRequest();
+    const operation = this.#nextOperation();
+    const previousRequest = this.#detachActiveRequest();
     this.seenCursors = new Set();
-    this.rebuildIndex(EMPTY_ENTRIES);
+    this.#rebuildIndex(EMPTY_ENTRIES);
     // The access comparison baseline deliberately survives a filter change:
     // state.accessVersion is display state, not the access context identity.
-    this.commit({
+    this.#commit({
       filter: normalized,
-      generations: this.generations({ list: 1 }),
-      ...this.clearedDisplay(),
+      generations: this.#generations({ list: 1 }),
+      ...this.#clearedDisplay(),
       phase: 'loading',
       stale: false,
       error: null,
       contractViolation: null,
       pagination: resetPagination(),
     });
-    this.abortListRequest(previousRequest);
-    if (!this.isOperationCurrent(operation)) {
+    this.#abortListRequest(previousRequest);
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
-    this.notify();
-    if (!this.isOperationCurrent(operation)) {
+    this.#notify();
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
-    await this.fetchFirstPageSeries(operation, true);
+    await this.#fetchFirstPageSeries(operation, true);
   }
 
   async submit(input: TimelineSubmitInput): Promise<void> {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
     // A second submit while one is unresolved stops without I/O, a new ID, or
     // a state change. The UI disables the control; this guard is the contract.
-    if (isUnresolvedSubmission(this.state.submission)) {
+    if (isUnresolvedSubmission(this.#state.submission)) {
       return;
     }
-    if (this.submissionStarting) {
+    if (this.#submissionStarting) {
       return;
     }
-    if (this.submitCall === null || this.statusCall === null) {
+    if (this.#submitCall === null || this.#statusCall === null) {
       throw new TimelineSubmissionUnavailableError();
     }
-    const normalized = normalizeSubmitInput(input, this.state.capabilities);
+    const normalized = normalizeSubmitInput(input, this.#state.capabilities);
     const epochBefore = this.submissionEpoch;
-    this.submissionStarting = true;
+    this.#submissionStarting = true;
     let submissionId: string;
     try {
-      submissionId = this.createSubmissionId();
+      submissionId = this.#createSubmissionId();
     } finally {
-      this.submissionStarting = false;
+      this.#submissionStarting = false;
     }
-    if (this.destroyed || epochBefore !== this.submissionEpoch) {
+    if (this.#destroyed || epochBefore !== this.submissionEpoch) {
       // The host ID generator re-entered and invalidated/destroyed the
       // controller. The generated ID is discarded and no request is sent.
       return;
@@ -937,28 +975,28 @@ class HeadlessTimelineController implements TimelineController {
     // A previous logical submission may still have a late request in flight.
     // Detach its handles internally first; the host abort runs only after the
     // new sending state is committed and a re-entry has been re-checked.
-    const previousSubmissionAbort = this.submissionAbort;
-    const previousStatusAbort = this.statusAbort;
-    this.submissionAbort = null;
-    this.statusAbort = null;
-    this.submitInFlight = false;
-    this.statusInFlight = false;
-    this.submitSerial += 1;
-    this.statusSerial += 1;
+    const previousSubmissionAbort = this.#submissionAbort;
+    const previousStatusAbort = this.#statusAbort;
+    this.#submissionAbort = null;
+    this.#statusAbort = null;
+    this.#submitInFlight = false;
+    this.#statusInFlight = false;
+    this.#submitSerial += 1;
+    this.#statusSerial += 1;
     const scope = deepFreeze({
-      tenantId: this.state.context.scope.tenantId,
+      tenantId: this.#state.context.scope.tenantId,
       subject: deepFreeze({
-        type: this.state.context.scope.subject.type,
-        id: this.state.context.scope.subject.id,
+        type: this.#state.context.scope.subject.type,
+        id: this.#state.context.scope.subject.id,
       }),
     }) as Scope;
     const epoch = (this.submissionEpoch += 1);
-    this.submissionScope = scope;
-    this.detachedSubmissionId = null;
-    this.update({
-      contractViolation: this.state.contractViolation?.startsWith('SUBMISSION_')
+    this.#submissionScope = scope;
+    this.#detachedSubmissionId = null;
+    this.#update({
+      contractViolation: this.#state.contractViolation?.startsWith('SUBMISSION_')
         ? null
-        : this.state.contractViolation,
+        : this.#state.contractViolation,
       submission: deepFreeze({
         phase: 'sending',
         audience: normalized.audience,
@@ -976,11 +1014,11 @@ class HeadlessTimelineController implements TimelineController {
     });
     // Host abort boundary after the committed sending state. Only the captured
     // old handles are aborted, never a newer operation's controller.
-    this.abortQuietly(previousSubmissionAbort);
-    this.abortQuietly(previousStatusAbort);
+    this.#abortQuietly(previousSubmissionAbort);
+    this.#abortQuietly(previousStatusAbort);
     if (
-      this.destroyed ||
-      !this.isSubmissionAttemptCurrent(epoch, submissionId)
+      this.#destroyed ||
+      !this.#isSubmissionAttemptCurrent(epoch, submissionId)
     ) {
       return;
     }
@@ -994,24 +1032,24 @@ class HeadlessTimelineController implements TimelineController {
   }
 
   async resolveSubmission(): Promise<void> {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    const submission = this.state.submission;
+    const submission = this.#state.submission;
     if (!isUnresolvedSubmission(submission) || submission.submissionId === null) {
       return;
     }
-    if (this.statusInFlight || this.statusCall === null) {
+    if (this.#statusInFlight || this.#statusCall === null) {
       return;
     }
-    await this.performStatusLookup();
+    await this.#performStatusLookup();
   }
 
   async retrySubmission(): Promise<void> {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    const submission = this.state.submission;
+    const submission = this.#state.submission;
     if (
       submission.phase !== 'unknown' ||
       submission.submissionId === null ||
@@ -1020,19 +1058,19 @@ class HeadlessTimelineController implements TimelineController {
     ) {
       return;
     }
-    if (this.statusInFlight || this.submitInFlight) {
+    if (this.#statusInFlight || this.#submitInFlight) {
       return;
     }
-    if (this.submitCall === null || this.statusCall === null) {
+    if (this.#submitCall === null || this.#statusCall === null) {
       return;
     }
     const retryEpoch = this.submissionEpoch;
     const retryId = submission.submissionId;
-    const outcome = await this.performStatusLookup();
+    const outcome = await this.#performStatusLookup();
     if (
-      this.destroyed ||
+      this.#destroyed ||
       outcome !== 'unknown' ||
-      !this.isSubmissionAttemptCurrent(retryEpoch, retryId)
+      !this.#isSubmissionAttemptCurrent(retryEpoch, retryId)
     ) {
       return;
     }
@@ -1040,22 +1078,22 @@ class HeadlessTimelineController implements TimelineController {
     // explicit re-send of the stored payload with the same ID. It is not proof
     // that nothing was saved. Re-check the logical submission after the lookup
     // notification could have re-entered the controller.
-    const current = this.state.submission;
+    const current = this.#state.submission;
     if (
       current.submissionId === null ||
       current.submissionId !== retryId ||
       current.body === null ||
       current.phase !== 'unknown' ||
       current.reconciliationRequired ||
-      this.statusInFlight ||
-      this.submitInFlight ||
-      this.submissionScope === null
+      this.#statusInFlight ||
+      this.#submitInFlight ||
+      this.#submissionScope === null
     ) {
       return;
     }
     // Capture the logical resend identity before the host clearTimeout. The
     // clear must not lend a newer operation's epoch or scope to this payload.
-    const capturedScope = this.submissionScope;
+    const capturedScope = this.#submissionScope;
     if (capturedScope === null) {
       return;
     }
@@ -1063,14 +1101,14 @@ class HeadlessTimelineController implements TimelineController {
     const capturedSubmissionId = current.submissionId;
     const capturedAudience = current.audience;
     const capturedBody = current.body;
-    const timerToken = this.clearAutoTimer();
+    const timerToken = this.#clearAutoTimer();
     if (
-      this.destroyed ||
-      this.statusInFlight ||
-      this.submitInFlight ||
-      timerToken !== this.autoTimerToken ||
+      this.#destroyed ||
+      this.#statusInFlight ||
+      this.#submitInFlight ||
+      timerToken !== this.#autoTimerToken ||
       capturedEpoch !== this.submissionEpoch ||
-      capturedSubmissionId !== this.state.submission.submissionId
+      capturedSubmissionId !== this.#state.submission.submissionId
     ) {
       return;
     }
@@ -1084,7 +1122,7 @@ class HeadlessTimelineController implements TimelineController {
   }
 
   invalidate(input: InvalidateInput): void {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
     const reason = ownValue(input, 'reason');
@@ -1092,25 +1130,25 @@ class HeadlessTimelineController implements TimelineController {
       throw new TypeError('invalidate.reason must be "access" or "data"');
     }
     if (reason === 'data') {
-      if (!this.state.stale) {
-        this.update({ stale: true });
+      if (!this.#state.stale) {
+        this.#update({ stale: true });
       } else {
-        this.notify();
+        this.#notify();
       }
       return;
     }
-    this.nextOperation();
-    const previousRequest = this.detachActiveRequest();
-    const submissionWork = this.detachSubmissionWork();
-    const detached = this.takeDetachment('access');
+    this.#nextOperation();
+    const previousRequest = this.#detachActiveRequest();
+    const submissionWork = this.#detachSubmissionWork();
+    const detached = this.#takeDetachment('access');
     this.seenCursors = new Set();
-    this.rebuildIndex(EMPTY_ENTRIES);
-    this.accessBaseline = null;
+    this.#rebuildIndex(EMPTY_ENTRIES);
+    this.#accessBaseline = null;
     // Commit the mandatory discard before the host detach callback, subscriber
     // notifications, or the old request's abort listeners run.
-    this.commit({
-      ...this.clearedDisplay(),
-      generations: this.generations({ access: 1 }),
+    this.#commit({
+      ...this.#clearedDisplay(),
+      generations: this.#generations({ access: 1 }),
       phase: 'idle',
       stale: false,
       error: null,
@@ -1118,31 +1156,31 @@ class HeadlessTimelineController implements TimelineController {
       pagination: resetPagination(),
       submission: initialSubmissionState(),
     });
-    this.notifyDetachment(detached);
-    this.abortListRequest(previousRequest);
-    this.disposeSubmissionWork(submissionWork);
-    this.notify();
+    this.#notifyDetachment(detached);
+    this.#abortListRequest(previousRequest);
+    this.#disposeSubmissionWork(submissionWork);
+    this.#notify();
   }
 
   destroy(): void {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
-    this.destroyed = true;
-    this.nextOperation();
-    const previousRequest = this.detachActiveRequest();
-    const submissionWork = this.detachSubmissionWork();
-    const detached = this.takeDetachment('destroy');
-    this.listeners.clear();
-    this.accessBaseline = null;
+    this.#destroyed = true;
+    this.#nextOperation();
+    const previousRequest = this.#detachActiveRequest();
+    const submissionWork = this.#detachSubmissionWork();
+    const detached = this.#takeDetachment('destroy');
+    this.#listeners.clear();
+    this.#accessBaseline = null;
     // Release the controller-owned display caches (canonical entry copies and
     // seen cursors) before the host detach callback. This cannot clear a
     // Map/Set a host may have retained, and no heap/GC guarantee is claimed.
-    this.rebuildIndex(EMPTY_ENTRIES);
+    this.#rebuildIndex(EMPTY_ENTRIES);
     this.seenCursors = new Set();
-    this.state = Object.freeze({
-      ...this.state,
-      ...this.clearedDisplay(),
+    this.#state = Object.freeze({
+      ...this.#state,
+      ...this.#clearedDisplay(),
       phase: 'destroyed',
       stale: false,
       error: null,
@@ -1151,37 +1189,37 @@ class HeadlessTimelineController implements TimelineController {
       submission: initialSubmissionState(),
     });
     // A destroy detach is delivered before destroy() completes, as documented.
-    this.notifyDetachment(detached);
-    this.abortListRequest(previousRequest);
-    this.disposeSubmissionWork(submissionWork);
+    this.#notifyDetachment(detached);
+    this.#abortListRequest(previousRequest);
+    this.#disposeSubmissionWork(submissionWork);
   }
 
-  private generations(
+  #generations(
     bump: Partial<Omit<TimelineGenerations, never>>,
   ): TimelineGenerations {
     return deepFreeze({
-      session: this.state.generations.session + (bump.session ?? 0),
-      access: this.state.generations.access + (bump.access ?? 0),
-      list: this.state.generations.list + (bump.list ?? 0),
+      session: this.#state.generations.session + (bump.session ?? 0),
+      access: this.#state.generations.access + (bump.access ?? 0),
+      list: this.#state.generations.list + (bump.list ?? 0),
     });
   }
 
-  private pagination(
+  #pagination(
     patch: Partial<TimelinePaginationState>,
   ): TimelinePaginationState {
-    return deepFreeze({ ...this.state.pagination, ...patch });
+    return deepFreeze({ ...this.#state.pagination, ...patch });
   }
 
   /** Providers never receive a limit larger than the retention budget. */
-  private effectivePageSize(): number {
-    return Math.min(this.pageSize, this.retentionLimit);
+  #effectivePageSize(): number {
+    return Math.min(this.#pageSize, this.#retentionLimit);
   }
 
-  private validatePage(page: unknown): ReturnType<typeof validateTimelinePage> | null {
+  #validatePage(page: unknown): ReturnType<typeof validateTimelinePage> | null {
     try {
       return validateTimelinePage(page, {
-        expectedScope: this.state.context.scope,
-        limits: { pageSizeMax: this.effectivePageSize() },
+        expectedScope: this.#state.context.scope,
+        limits: { pageSizeMax: this.#effectivePageSize() },
       });
     } catch {
       return null;
@@ -1189,25 +1227,25 @@ class HeadlessTimelineController implements TimelineController {
   }
 
   /** Internal state commit only. Host code must run after this returns. */
-  private commit(patch: Partial<TimelineControllerState>): void {
-    this.state = Object.freeze({ ...this.state, ...patch });
+  #commit(patch: Partial<TimelineControllerState>): void {
+    this.#state = Object.freeze({ ...this.#state, ...patch });
   }
 
-  private update(patch: Partial<TimelineControllerState>): void {
-    this.commit(patch);
-    this.notify();
+  #update(patch: Partial<TimelineControllerState>): void {
+    this.#commit(patch);
+    this.#notify();
   }
 
-  private notify(): void {
-    if (this.destroyed) {
+  #notify(): void {
+    if (this.#destroyed) {
       return;
     }
-    for (const listener of [...this.listeners]) {
-      if (this.destroyed) {
+    for (const listener of [...this.#listeners]) {
+      if (this.#destroyed) {
         return;
       }
       try {
-        listener(this.state);
+        listener(this.#state);
       } catch {
         // One faulty subscriber must not stop the others or the controller.
       }
@@ -1219,9 +1257,9 @@ class HeadlessTimelineController implements TimelineController {
    * re-check `isOperationCurrent` before invoking any host code (abort,
    * scheduler, subscriber, or detach callback).
    */
-  private nextOperation(): number {
-    this.operationSerial += 1;
-    return this.operationSerial;
+  #nextOperation(): number {
+    this.#operationSerial += 1;
+    return this.#operationSerial;
   }
 
   /**
@@ -1230,20 +1268,20 @@ class HeadlessTimelineController implements TimelineController {
    * new state is committed, so an abort listener that re-enters cannot clobber
    * a newer request handle or serial.
    */
-  private detachActiveRequest(): AbortController | null {
-    const abort = this.activeAbort;
-    this.activeAbort = null;
-    this.requestSerial += 1;
+  #detachActiveRequest(): AbortController | null {
+    const abort = this.#activeAbort;
+    this.#activeAbort = null;
+    this.#requestSerial += 1;
     return abort;
   }
 
   /** Aborts one handle captured by an earlier internal ownership step. */
-  private abortListRequest(abort: AbortController | null): void {
-    this.abortQuietly(abort);
+  #abortListRequest(abort: AbortController | null): void {
+    this.#abortQuietly(abort);
   }
 
   /** Host boundary; only ever called with a captured (old-owned) handle. */
-  private abortQuietly(abort: AbortController | null): void {
+  #abortQuietly(abort: AbortController | null): void {
     if (abort === null) {
       return;
     }
@@ -1259,74 +1297,74 @@ class HeadlessTimelineController implements TimelineController {
    * generations, request serials, in-flight flags, abort handles, and the
    * scheduled timer. No host code runs here.
    */
-  private detachSubmissionWork(): DetachedSubmissionWork {
+  #detachSubmissionWork(): DetachedSubmissionWork {
     this.submissionEpoch += 1;
-    this.submitSerial += 1;
-    this.statusSerial += 1;
-    this.submitInFlight = false;
-    this.statusInFlight = false;
-    const submission = this.submissionAbort;
-    const status = this.statusAbort;
-    this.submissionAbort = null;
-    this.statusAbort = null;
+    this.#submitSerial += 1;
+    this.#statusSerial += 1;
+    this.#submitInFlight = false;
+    this.#statusInFlight = false;
+    const submission = this.#submissionAbort;
+    const status = this.#statusAbort;
+    this.#submissionAbort = null;
+    this.#statusAbort = null;
     const timer = this.autoTimerHandle;
     this.autoTimerHandle = null;
-    this.autoTimerToken += 1;
+    this.#autoTimerToken += 1;
     return { submission, status, timer };
   }
 
   /** Aborts/cancels captured submission work after the new state is committed. */
-  private disposeSubmissionWork(work: DetachedSubmissionWork): void {
-    this.abortQuietly(work.submission);
-    this.abortQuietly(work.status);
-    if (this.submissionScheduler !== undefined && work.timer !== null) {
+  #disposeSubmissionWork(work: DetachedSubmissionWork): void {
+    this.#abortQuietly(work.submission);
+    this.#abortQuietly(work.status);
+    if (this.#submissionScheduler !== undefined && work.timer !== null) {
       try {
-        this.submissionScheduler.clearTimeout(work.timer);
+        this.#submissionScheduler.clearTimeout(work.timer);
       } catch {
         // A host scheduler defect cannot break controller teardown.
       }
     }
   }
 
-  private isOperationCurrent(operation: number): boolean {
-    return !this.destroyed && operation === this.operationSerial;
+  #isOperationCurrent(operation: number): boolean {
+    return !this.#destroyed && operation === this.#operationSerial;
   }
 
-  private isCurrent(token: number): boolean {
-    return !this.destroyed && token === this.requestSerial;
+  #isCurrent(token: number): boolean {
+    return !this.#destroyed && token === this.#requestSerial;
   }
 
-  private async requestPage(
+  async #requestPage(
     operation: number,
     cursor: string | undefined,
   ): Promise<ListOutcome> {
-    const previousRequest = this.detachActiveRequest();
-    this.abortListRequest(previousRequest);
+    const previousRequest = this.#detachActiveRequest();
+    this.#abortListRequest(previousRequest);
     // An abort listener may have started a newer operation. In that case this
     // attempt is stale and must not install its handle/token over the newer
     // request (empty-page follow-up and completed-signal listeners included).
-    if (!this.isOperationCurrent(operation)) {
+    if (!this.#isOperationCurrent(operation)) {
       return { token: -1, ok: false, error: null };
     }
     const abort = new AbortController();
-    this.activeAbort = abort;
-    const token = (this.requestSerial += 1);
+    this.#activeAbort = abort;
+    const token = (this.#requestSerial += 1);
     const request: TimelineListRequest = {
-      scope: this.state.context.scope,
-      filter: this.state.filter,
-      limit: this.effectivePageSize(),
+      scope: this.#state.context.scope,
+      filter: this.#state.filter,
+      limit: this.#effectivePageSize(),
       signal: abort.signal,
       ...(cursor === undefined ? {} : { cursor }),
     };
     try {
-      const page = await this.listCall(Object.freeze(request));
+      const page = await this.#listCall(Object.freeze(request));
       return { token, ok: true, page };
     } catch (error) {
       return { token, ok: false, error };
     }
   }
 
-  private async fetchFirstPageSeries(
+  async #fetchFirstPageSeries(
     operation: number,
     allowRecovery: boolean,
   ): Promise<void> {
@@ -1336,18 +1374,18 @@ class HeadlessTimelineController implements TimelineController {
     let seriesAccessVersion: string | null = null;
     const seenCursors = new Set<string>();
     for (;;) {
-      if (!this.isOperationCurrent(operation)) {
+      if (!this.#isOperationCurrent(operation)) {
         return;
       }
-      const outcome = await this.requestPage(operation, cursor);
+      const outcome = await this.#requestPage(operation, cursor);
       if (
-        !this.isCurrent(outcome.token) ||
-        !this.isOperationCurrent(operation)
+        !this.#isCurrent(outcome.token) ||
+        !this.#isOperationCurrent(operation)
       ) {
         return;
       }
       if (!outcome.ok) {
-        await this.handleListError(
+        await this.#handleListError(
           operation,
           outcome.error,
           true,
@@ -1355,33 +1393,33 @@ class HeadlessTimelineController implements TimelineController {
         );
         return;
       }
-      const validated = this.validatePage(outcome.page);
+      const validated = this.#validatePage(outcome.page);
       if (validated === null) {
-        this.firstPageInvalid(operation, 'PAGE_SERIES_BROKEN');
+        this.#firstPageInvalid(operation, 'PAGE_SERIES_BROKEN');
         return;
       }
       if (!validated.ok) {
-        this.firstPageInvalid(operation, violationForPage(validated.issues));
+        this.#firstPageInvalid(operation, violationForPage(validated.issues));
         return;
       }
       const page = validated.value;
       if (
-        (this.accessBaseline !== null &&
-          page.accessVersion !== this.accessBaseline) ||
+        (this.#accessBaseline !== null &&
+          page.accessVersion !== this.#accessBaseline) ||
         (seriesAccessVersion !== null &&
           page.accessVersion !== seriesAccessVersion)
       ) {
-        await this.recoverAccess(operation, allowRecovery);
+        await this.#recoverAccess(operation, allowRecovery);
         return;
       }
       if (seriesViewId !== null && page.viewId !== seriesViewId) {
-        await this.seriesBroken(operation, 'PAGE_SERIES_BROKEN', allowRecovery);
+        await this.#seriesBroken(operation, 'PAGE_SERIES_BROKEN', allowRecovery);
         return;
       }
       seriesViewId = page.viewId;
       seriesAccessVersion = page.accessVersion;
       if (page.nextCursor !== null && seenCursors.has(page.nextCursor)) {
-        this.cursorRepeated(operation);
+        this.#cursorRepeated(operation);
         return;
       }
       if (page.nextCursor !== null) {
@@ -1396,7 +1434,7 @@ class HeadlessTimelineController implements TimelineController {
         cursor = page.nextCursor;
         continue;
       }
-      this.acceptFirstPage(
+      this.#acceptFirstPage(
         operation,
         page,
         page.entries.length === 0 && page.nextCursor !== null,
@@ -1406,28 +1444,29 @@ class HeadlessTimelineController implements TimelineController {
     }
   }
 
-  private acceptFirstPage(
+  #acceptFirstPage(
     operation: number,
     page: TimelinePage,
     autoFollowStopped: boolean,
     seenCursors: Set<string>,
+    displayWindow: 'latest' | 'older' = 'latest',
   ): void {
-    if (!this.isOperationCurrent(operation)) {
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
     const bytes = sumEntryBytes(page.entries);
-    if (page.entries.length > this.retentionLimit || bytes > this.maxRetainedBytes) {
+    if (page.entries.length > this.#retentionLimit || bytes > this.#maxRetainedBytes) {
       // The host configured a retention limit smaller than the page it
       // returned. Do not silently trim an authorized page.
-      this.firstPageInvalid(operation, 'PAGE_SERIES_BROKEN');
+      this.#firstPageInvalid(operation, 'PAGE_SERIES_BROKEN');
       return;
     }
     // The caller hands over its request-local set: it is not referenced after
     // this call, so adopting it is the commit instead of copying it again.
     this.seenCursors = seenCursors;
-    this.rebuildIndex(page.entries);
-    this.accessBaseline = page.accessVersion;
-    this.update({
+    this.#rebuildIndex(page.entries);
+    this.#accessBaseline = page.accessVersion;
+    this.#update({
       entries: page.entries,
       nextCursor: page.nextCursor,
       capabilities: page.capabilities,
@@ -1441,23 +1480,23 @@ class HeadlessTimelineController implements TimelineController {
       pagination: deepFreeze({
         loadingMore: false,
         autoFollowStopped,
-        displayWindow: 'latest',
-        retentionReached: this.retentionReached(page.entries.length, bytes),
+        displayWindow,
+        retentionReached: this.#retentionReached(page.entries.length, bytes),
       }),
     });
   }
 
-  private firstPageInvalid(
+  #firstPageInvalid(
     operation: number,
     violation: ControllerContractViolation,
   ): void {
-    if (!this.isOperationCurrent(operation)) {
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
     this.seenCursors = new Set();
-    this.rebuildIndex(EMPTY_ENTRIES);
-    this.update({
-      ...this.clearedDisplay(),
+    this.#rebuildIndex(EMPTY_ENTRIES);
+    this.#update({
+      ...this.#clearedDisplay(),
       phase: 'error',
       stale: false,
       error: contractError(),
@@ -1466,18 +1505,18 @@ class HeadlessTimelineController implements TimelineController {
     });
   }
 
-  private async handleListError(
+  async #handleListError(
     operation: number,
     error: unknown,
     firstPage: boolean,
     allowRecovery: boolean,
   ): Promise<void> {
-    if (!this.isOperationCurrent(operation)) {
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
     const normalized = normalizeProviderError(error);
     if (normalized.code === 'VIEW_CHANGED' && allowRecovery) {
-      await this.recoverAccess(operation, true);
+      await this.#recoverAccess(operation, true);
       return;
     }
     if (
@@ -1485,15 +1524,15 @@ class HeadlessTimelineController implements TimelineController {
       normalized.code === 'SESSION_EXPIRED' ||
       normalized.code === 'VIEW_CHANGED'
     ) {
-      const previousRequest = this.detachActiveRequest();
-      const submissionWork = this.detachSubmissionWork();
-      const detached = this.takeDetachment('access');
+      const previousRequest = this.#detachActiveRequest();
+      const submissionWork = this.#detachSubmissionWork();
+      const detached = this.#takeDetachment('access');
       this.seenCursors = new Set();
-      this.rebuildIndex(EMPTY_ENTRIES);
-      this.accessBaseline = null;
-      this.commit({
-        ...this.clearedDisplay(),
-        generations: this.generations({
+      this.#rebuildIndex(EMPTY_ENTRIES);
+      this.#accessBaseline = null;
+      this.#commit({
+        ...this.#clearedDisplay(),
+        generations: this.#generations({
           access: 1,
           ...(normalized.code === 'SESSION_EXPIRED' ? { session: 1 } : {}),
         }),
@@ -1504,24 +1543,24 @@ class HeadlessTimelineController implements TimelineController {
         pagination: resetPagination(),
         submission: initialSubmissionState(),
       });
-      this.notifyDetachment(detached);
-      this.abortListRequest(previousRequest);
-      this.disposeSubmissionWork(submissionWork);
-      if (!this.isOperationCurrent(operation)) {
+      this.#notifyDetachment(detached);
+      this.#abortListRequest(previousRequest);
+      this.#disposeSubmissionWork(submissionWork);
+      if (!this.#isOperationCurrent(operation)) {
         return;
       }
-      this.notify();
+      this.#notify();
       return;
     }
     if (normalized.code === 'CURSOR_EXPIRED') {
       this.seenCursors = new Set();
-      this.update({
+      this.#update({
         phase: 'error',
         stale: false,
         error: normalized,
         contractViolation: null,
         nextCursor: null,
-        pagination: this.pagination({
+        pagination: this.#pagination({
           loadingMore: false,
           autoFollowStopped: true,
         }),
@@ -1532,18 +1571,18 @@ class HeadlessTimelineController implements TimelineController {
       normalized.code === 'UNAVAILABLE' ||
       normalized.code === 'RATE_LIMITED'
     ) {
-      this.update({
+      this.#update({
         phase: 'error',
-        stale: this.state.entries.length > 0,
+        stale: this.#state.entries.length > 0,
         error: normalized,
         contractViolation: null,
-        pagination: this.pagination({ loadingMore: false }),
+        pagination: this.#pagination({ loadingMore: false }),
       });
       return;
     }
     if (!firstPage) {
       this.seenCursors = new Set();
-      this.update({
+      this.#update({
         phase: 'error',
         stale: false,
         error: normalized,
@@ -1552,7 +1591,7 @@ class HeadlessTimelineController implements TimelineController {
             ? 'PAGE_SERIES_BROKEN'
             : null,
         nextCursor: null,
-        pagination: this.pagination({
+        pagination: this.#pagination({
           loadingMore: false,
           autoFollowStopped: true,
         }),
@@ -1560,9 +1599,9 @@ class HeadlessTimelineController implements TimelineController {
       return;
     }
     this.seenCursors = new Set();
-    this.rebuildIndex(EMPTY_ENTRIES);
-    this.update({
-      ...this.clearedDisplay(),
+    this.#rebuildIndex(EMPTY_ENTRIES);
+    this.#update({
+      ...this.#clearedDisplay(),
       phase: 'error',
       stale: false,
       error: normalized,
@@ -1571,22 +1610,22 @@ class HeadlessTimelineController implements TimelineController {
     });
   }
 
-  private async recoverAccess(
+  async #recoverAccess(
     operation: number,
     allowRecovery: boolean,
   ): Promise<void> {
-    if (!this.isOperationCurrent(operation)) {
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
-    const previousRequest = this.detachActiveRequest();
-    const submissionWork = this.detachSubmissionWork();
-    const detached = this.takeDetachment('access');
+    const previousRequest = this.#detachActiveRequest();
+    const submissionWork = this.#detachSubmissionWork();
+    const detached = this.#takeDetachment('access');
     this.seenCursors = new Set();
-    this.rebuildIndex(EMPTY_ENTRIES);
-    this.accessBaseline = null;
-    this.commit({
-      ...this.clearedDisplay(),
-      generations: this.generations({ access: 1, list: 1 }),
+    this.#rebuildIndex(EMPTY_ENTRIES);
+    this.#accessBaseline = null;
+    this.#commit({
+      ...this.#clearedDisplay(),
+      generations: this.#generations({ access: 1, list: 1 }),
       phase: 'loading',
       stale: false,
       error: null,
@@ -1594,71 +1633,71 @@ class HeadlessTimelineController implements TimelineController {
       pagination: resetPagination(),
       submission: initialSubmissionState(),
     });
-    this.notifyDetachment(detached);
-    this.abortListRequest(previousRequest);
-    this.disposeSubmissionWork(submissionWork);
-    if (!this.isOperationCurrent(operation)) {
+    this.#notifyDetachment(detached);
+    this.#abortListRequest(previousRequest);
+    this.#disposeSubmissionWork(submissionWork);
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
-    this.notify();
-    if (!this.isOperationCurrent(operation)) {
+    this.#notify();
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
     if (!allowRecovery) {
-      this.update({
+      this.#update({
         phase: 'error',
         error: contractError(),
         contractViolation: null,
       });
       return;
     }
-    await this.fetchFirstPageSeries(operation, false);
+    await this.#fetchFirstPageSeries(operation, false);
   }
 
-  private async seriesBroken(
+  async #seriesBroken(
     operation: number,
     violation: ControllerContractViolation,
     allowRecovery: boolean,
   ): Promise<void> {
-    if (!this.isOperationCurrent(operation)) {
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
-    const previousRequest = this.detachActiveRequest();
+    const previousRequest = this.#detachActiveRequest();
     this.seenCursors = new Set();
-    this.rebuildIndex(EMPTY_ENTRIES);
+    this.#rebuildIndex(EMPTY_ENTRIES);
     // A page-series break is a list-only identity change: keep the access
     // comparison baseline so a changed accessVersion in the recovery page is
     // still detected.
-    this.commit({
-      ...this.clearedDisplay(),
-      generations: this.generations({ list: 1 }),
+    this.#commit({
+      ...this.#clearedDisplay(),
+      generations: this.#generations({ list: 1 }),
       phase: 'loading',
       stale: false,
       error: null,
       contractViolation: violation,
       pagination: resetPagination(),
     });
-    this.abortListRequest(previousRequest);
-    if (!this.isOperationCurrent(operation)) {
+    this.#abortListRequest(previousRequest);
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
-    this.notify();
-    if (!this.isOperationCurrent(operation)) {
+    this.#notify();
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
     if (!allowRecovery) {
-      this.update({
+      this.#update({
         phase: 'error',
         error: contractError(),
         nextCursor: null,
-        pagination: this.pagination({
+        pagination: this.#pagination({
           loadingMore: false,
           autoFollowStopped: true,
         }),
       });
       return;
     }
-    await this.fetchFirstPageSeries(operation, false);
+    await this.#fetchFirstPageSeries(operation, false);
   }
 
   /**
@@ -1666,32 +1705,32 @@ class HeadlessTimelineController implements TimelineController {
    * attempt's request-local overlay. A cursor discovered only by a failed or
    * superseded attempt is not committed, so it stays reusable by a retry.
    */
-  private isCursorSeen(
+  #isCursorSeen(
     cursor: string,
     pending: ReadonlySet<string>,
   ): boolean {
     return this.seenCursors.has(cursor) || pending.has(cursor);
   }
 
-  private cursorRepeated(operation: number): void {
-    if (!this.isOperationCurrent(operation)) {
+  #cursorRepeated(operation: number): void {
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
     this.seenCursors = new Set();
-    this.update({
+    this.#update({
       phase: 'error',
       stale: false,
       error: contractError(),
       contractViolation: 'CURSOR_REPEATED',
       nextCursor: null,
-      pagination: this.pagination({
+      pagination: this.#pagination({
         loadingMore: false,
         autoFollowStopped: true,
       }),
     });
   }
 
-  private mergePage(page: TimelinePage): PageMerge {
+  #mergePage(page: TimelinePage): PageMerge {
     const newEntries: TimelineEntry[] = [];
     let newBytes = 0;
     for (const entry of page.entries) {
@@ -1711,23 +1750,23 @@ class HeadlessTimelineController implements TimelineController {
     }
     const pageBytes = sumEntryBytes(page.entries);
     if (
-      page.entries.length > this.retentionLimit ||
-      pageBytes > this.maxRetainedBytes
+      page.entries.length > this.#retentionLimit ||
+      pageBytes > this.#maxRetainedBytes
     ) {
       return { kind: 'overflow' };
     }
-    const merged = [...this.state.entries, ...newEntries];
-    const bytes = this.state.retainedBytes + newBytes;
+    const merged = [...this.#state.entries, ...newEntries];
+    const bytes = this.#state.retainedBytes + newBytes;
     if (
-      merged.length > this.retentionLimit ||
-      bytes > this.maxRetainedBytes
+      merged.length > this.#retentionLimit ||
+      bytes > this.#maxRetainedBytes
     ) {
       return {
         kind: 'replace',
         entries: page.entries,
         bytes: pageBytes,
         displayWindow: 'older',
-        retentionReached: this.retentionReached(
+        retentionReached: this.#retentionReached(
           page.entries.length,
           pageBytes,
         ),
@@ -1738,19 +1777,19 @@ class HeadlessTimelineController implements TimelineController {
       entries: Object.freeze(merged),
       bytes,
       added: newEntries,
-      displayWindow: this.state.pagination.displayWindow,
-      retentionReached: this.retentionReached(merged.length, bytes),
+      displayWindow: this.#state.pagination.displayWindow,
+      retentionReached: this.#retentionReached(merged.length, bytes),
     };
   }
 
-  private applyLoadMore(
+  #applyLoadMore(
     operation: number,
     page: TimelinePage,
     merge: Extract<PageMerge, { kind: 'append' | 'replace' }>,
     autoFollowStopped: boolean,
     newCursors: ReadonlySet<string>,
   ): void {
-    if (!this.isOperationCurrent(operation)) {
+    if (!this.#isOperationCurrent(operation)) {
       return;
     }
     // Commit point: the accepted page's request-local cursors join the
@@ -1762,7 +1801,7 @@ class HeadlessTimelineController implements TimelineController {
       this.seenCursors.add(cursor);
     }
     if (merge.kind === 'replace') {
-      this.rebuildIndex(merge.entries);
+      this.#rebuildIndex(merge.entries);
     } else {
       for (const entry of merge.added) {
         this.entryIndex.set(entry.id, {
@@ -1771,7 +1810,7 @@ class HeadlessTimelineController implements TimelineController {
         });
       }
     }
-    this.update({
+    this.#update({
       entries: merge.entries,
       nextCursor: page.nextCursor,
       capabilities: page.capabilities,
@@ -1789,13 +1828,13 @@ class HeadlessTimelineController implements TimelineController {
     });
   }
 
-  private retentionReached(entries: number, bytes: number): boolean {
+  #retentionReached(entries: number, bytes: number): boolean {
     return (
-      entries >= this.retentionLimit || bytes >= this.maxRetainedBytes
+      entries >= this.#retentionLimit || bytes >= this.#maxRetainedBytes
     );
   }
 
-  private rebuildIndex(entries: readonly TimelineEntry[]): void {
+  #rebuildIndex(entries: readonly TimelineEntry[]): void {
     this.entryIndex = new Map();
     for (const entry of entries) {
       this.entryIndex.set(entry.id, {
@@ -1805,7 +1844,7 @@ class HeadlessTimelineController implements TimelineController {
     }
   }
 
-  private clearedDisplay(): Partial<TimelineControllerState> {
+  #clearedDisplay(): Partial<TimelineControllerState> {
     return {
       entries: EMPTY_ENTRIES,
       nextCursor: null,
@@ -1816,31 +1855,31 @@ class HeadlessTimelineController implements TimelineController {
     };
   }
 
-  private isSubmissionAttemptCurrent(
+  #isSubmissionAttemptCurrent(
     epoch: number,
     submissionId: string,
   ): boolean {
     return (
-      !this.destroyed &&
+      !this.#destroyed &&
       epoch === this.submissionEpoch &&
-      this.state.submission.submissionId === submissionId
+      this.#state.submission.submissionId === submissionId
     );
   }
 
-  private isStatusCurrent(
+  #isStatusCurrent(
     epoch: number,
     submissionId: string,
     serial: number,
   ): boolean {
     return (
-      this.isSubmissionAttemptCurrent(epoch, submissionId) &&
-      serial === this.statusSerial
+      this.#isSubmissionAttemptCurrent(epoch, submissionId) &&
+      serial === this.#statusSerial
     );
   }
 
-  private updateSubmission(patch: Partial<SubmissionState>): void {
-    this.update({
-      submission: deepFreeze({ ...this.state.submission, ...patch }),
+  #updateSubmission(patch: Partial<SubmissionState>): void {
+    this.#update({
+      submission: deepFreeze({ ...this.#state.submission, ...patch }),
     });
   }
 
@@ -1851,25 +1890,25 @@ class HeadlessTimelineController implements TimelineController {
     readonly audience: Audience;
     readonly body: PlainBody;
   }): Promise<void> {
-    if (this.destroyed || this.submitCall === null) {
+    if (this.#destroyed || this.#submitCall === null) {
       return;
     }
-    if (!this.isSubmissionAttemptCurrent(input.epoch, input.submissionId)) {
+    if (!this.#isSubmissionAttemptCurrent(input.epoch, input.submissionId)) {
       return;
     }
-    this.clearAutoTimer();
+    this.#clearAutoTimer();
     // clearTimeout is a host boundary; a re-entry may have invalidated or
     // replaced this attempt. Never install a request for a superseded attempt.
     if (
-      this.destroyed ||
-      !this.isSubmissionAttemptCurrent(input.epoch, input.submissionId)
+      this.#destroyed ||
+      !this.#isSubmissionAttemptCurrent(input.epoch, input.submissionId)
     ) {
       return;
     }
-    const serial = (this.submitSerial += 1);
+    const serial = (this.#submitSerial += 1);
     const abort = new AbortController();
-    this.submissionAbort = abort;
-    this.submitInFlight = true;
+    this.#submissionAbort = abort;
+    this.#submitInFlight = true;
     const request: SubmitCommentRequest = Object.freeze({
       scope: input.scope,
       submissionId: input.submissionId,
@@ -1879,23 +1918,23 @@ class HeadlessTimelineController implements TimelineController {
     });
     let value: unknown;
     try {
-      value = await this.submitCall(request);
+      value = await this.#submitCall(request);
     } catch (error) {
       if (
-        !this.isSubmissionAttemptCurrent(input.epoch, input.submissionId) ||
-        serial !== this.submitSerial
+        !this.#isSubmissionAttemptCurrent(input.epoch, input.submissionId) ||
+        serial !== this.#submitSerial
       ) {
         return;
       }
-      this.submitInFlight = false;
-      this.submissionAbort = null;
-      if (isTerminalSubmission(this.state.submission)) {
+      this.#submitInFlight = false;
+      this.#submissionAbort = null;
+      if (isTerminalSubmission(this.#state.submission)) {
         // The terminal result was already accepted from the concurrent lookup;
         // a request failure (including an abort we issued at terminal time)
         // must not turn it back into unknown.
         return;
       }
-      this.handleSubmissionFailure(
+      this.#handleSubmissionFailure(
         error,
         'submit',
         input.epoch,
@@ -1904,13 +1943,13 @@ class HeadlessTimelineController implements TimelineController {
       return;
     }
     if (
-      !this.isSubmissionAttemptCurrent(input.epoch, input.submissionId) ||
-      serial !== this.submitSerial
+      !this.#isSubmissionAttemptCurrent(input.epoch, input.submissionId) ||
+      serial !== this.#submitSerial
     ) {
       return;
     }
-    this.submitInFlight = false;
-    this.submissionAbort = null;
+    this.#submitInFlight = false;
+    this.#submissionAbort = null;
     let validated: ReturnType<typeof validateSubmissionStatus>;
     try {
       validated = validateSubmissionStatus(value, {
@@ -1918,14 +1957,14 @@ class HeadlessTimelineController implements TimelineController {
         expectedSubmissionId: input.submissionId,
       });
     } catch {
-      this.applyInvalidReceipt(input.epoch, input.submissionId);
+      this.#applyInvalidReceipt(input.epoch, input.submissionId);
       return;
     }
     if (!validated.ok) {
-      this.applyInvalidReceipt(input.epoch, input.submissionId);
+      this.#applyInvalidReceipt(input.epoch, input.submissionId);
       return;
     }
-    this.applyStatus(
+    this.#applyStatus(
       validated.value,
       'submit',
       input.epoch,
@@ -1933,52 +1972,52 @@ class HeadlessTimelineController implements TimelineController {
     );
   }
 
-  private async performStatusLookup(): Promise<
+  async #performStatusLookup(): Promise<
     SubmissionStatus['status'] | 'superseded' | 'invalid' | 'error'
   > {
-    const submission = this.state.submission;
+    const submission = this.#state.submission;
     const submissionId = submission.submissionId;
     if (
       submissionId === null ||
       !isUnresolvedSubmission(submission) ||
-      this.statusCall === null ||
-      this.destroyed
+      this.#statusCall === null ||
+      this.#destroyed
     ) {
       return 'superseded';
     }
-    if (this.statusInFlight) {
+    if (this.#statusInFlight) {
       return 'superseded';
     }
     const epoch = this.submissionEpoch;
-    const scope = this.submissionScope ?? this.state.context.scope;
-    this.clearAutoTimer();
+    const scope = this.#submissionScope ?? this.#state.context.scope;
+    this.#clearAutoTimer();
     // A clearTimeout re-entry may have started a nested lookup for the same
     // attempt (or invalidated/destroyed it). The nested operation owns the
     // status fields then; do not overwrite them from this stale attempt.
     if (
-      this.destroyed ||
-      this.statusInFlight ||
-      !this.isSubmissionAttemptCurrent(epoch, submissionId)
+      this.#destroyed ||
+      this.#statusInFlight ||
+      !this.#isSubmissionAttemptCurrent(epoch, submissionId)
     ) {
       return 'superseded';
     }
-    const serial = (this.statusSerial += 1);
+    const serial = (this.#statusSerial += 1);
     const abort = new AbortController();
-    this.statusAbort = abort;
-    this.statusInFlight = true;
-    this.updateSubmission({ checking: true, error: null });
-    if (!this.isStatusCurrent(epoch, submissionId, serial)) {
+    this.#statusAbort = abort;
+    this.#statusInFlight = true;
+    this.#updateSubmission({ checking: true, error: null });
+    if (!this.#isStatusCurrent(epoch, submissionId, serial)) {
       // Only release fields this attempt still owns; a notifying subscriber may
       // have replaced them with a newer operation's state.
-      if (serial === this.statusSerial) {
-        this.statusInFlight = false;
-        this.statusAbort = null;
+      if (serial === this.#statusSerial) {
+        this.#statusInFlight = false;
+        this.#statusAbort = null;
       }
       return 'superseded';
     }
     let value: unknown;
     try {
-      value = await this.statusCall(
+      value = await this.#statusCall(
         Object.freeze({
           scope,
           submissionId,
@@ -1986,22 +2025,22 @@ class HeadlessTimelineController implements TimelineController {
         }),
       );
     } catch (error) {
-      if (!this.isStatusCurrent(epoch, submissionId, serial)) {
+      if (!this.#isStatusCurrent(epoch, submissionId, serial)) {
         return 'superseded';
       }
-      this.statusInFlight = false;
-      this.statusAbort = null;
-      if (isTerminalSubmission(this.state.submission)) {
+      this.#statusInFlight = false;
+      this.#statusAbort = null;
+      if (isTerminalSubmission(this.#state.submission)) {
         return 'superseded';
       }
-      this.handleSubmissionFailure(error, 'status', epoch, submissionId);
+      this.#handleSubmissionFailure(error, 'status', epoch, submissionId);
       return 'error';
     }
-    if (!this.isStatusCurrent(epoch, submissionId, serial)) {
+    if (!this.#isStatusCurrent(epoch, submissionId, serial)) {
       return 'superseded';
     }
-    this.statusInFlight = false;
-    this.statusAbort = null;
+    this.#statusInFlight = false;
+    this.#statusAbort = null;
     let validated: ReturnType<typeof validateSubmissionStatus>;
     try {
       validated = validateSubmissionStatus(value, {
@@ -2009,14 +2048,14 @@ class HeadlessTimelineController implements TimelineController {
         expectedSubmissionId: submissionId,
       });
     } catch {
-      this.applyInvalidReceipt(epoch, submissionId);
+      this.#applyInvalidReceipt(epoch, submissionId);
       return 'invalid';
     }
     if (!validated.ok) {
-      this.applyInvalidReceipt(epoch, submissionId);
+      this.#applyInvalidReceipt(epoch, submissionId);
       return 'invalid';
     }
-    return this.applyStatus(validated.value, 'status', epoch, submissionId);
+    return this.#applyStatus(validated.value, 'status', epoch, submissionId);
   }
 
   /**
@@ -2024,27 +2063,27 @@ class HeadlessTimelineController implements TimelineController {
    * terminal results keep the first result and demand manual reconciliation.
    * A late non-terminal result is discarded without changing the terminal state.
    */
-  private applyStatus(
+  #applyStatus(
     status: SubmissionStatus,
     origin: 'submit' | 'status',
     epoch: number,
     submissionId: string,
   ): SubmissionStatus['status'] | 'superseded' {
-    if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
+    if (!this.#isSubmissionAttemptCurrent(epoch, submissionId)) {
       return 'superseded';
     }
-    const current = this.state.submission;
+    const current = this.#state.submission;
     const terminal = isTerminalSubmission(current);
     if (status.status === 'committed') {
       if (terminal) {
         if (current.phase === 'committed' && receiptsEqual(current.receipt, status.receipt)) {
-          this.finishLateResult(epoch, submissionId);
+          this.#finishLateResult(epoch, submissionId);
           return 'committed';
         }
-        this.terminalConflict(epoch, submissionId);
+        this.#terminalConflict(epoch, submissionId);
         return 'committed';
       }
-      this.updateSubmission({
+      this.#updateSubmission({
         phase: 'committed',
         receipt: status.receipt,
         rejection: null,
@@ -2055,7 +2094,7 @@ class HeadlessTimelineController implements TimelineController {
         checking: false,
         autoFollowStopped: false,
       });
-      this.afterTerminal(origin, epoch, submissionId);
+      this.#afterTerminal(origin, epoch, submissionId);
       return 'committed';
     }
     if (status.status === 'rejected') {
@@ -2067,13 +2106,13 @@ class HeadlessTimelineController implements TimelineController {
           current.rejection.code === rejection.code &&
           current.rejection.message === rejection.message
         ) {
-          this.finishLateResult(epoch, submissionId);
+          this.#finishLateResult(epoch, submissionId);
           return 'rejected';
         }
-        this.terminalConflict(epoch, submissionId);
+        this.#terminalConflict(epoch, submissionId);
         return 'rejected';
       }
-      this.updateSubmission({
+      this.#updateSubmission({
         phase: 'rejected',
         receipt: null,
         rejection,
@@ -2084,13 +2123,13 @@ class HeadlessTimelineController implements TimelineController {
         checking: false,
         autoFollowStopped: false,
       });
-      this.afterTerminal(origin, epoch, submissionId);
+      this.#afterTerminal(origin, epoch, submissionId);
       return 'rejected';
     }
     if (terminal) {
       // A response from an older concurrent request must not move a terminal
       // submission back to pending/unknown/expired.
-      this.finishLateResult(epoch, submissionId);
+      this.#finishLateResult(epoch, submissionId);
       return current.phase === 'committed' ? 'committed' : 'rejected';
     }
     if (current.reconciliationRequired) {
@@ -2098,7 +2137,7 @@ class HeadlessTimelineController implements TimelineController {
       // obligation, not a transient provider phase. A non-terminal response
       // must not clear the lock, the expired phase, or the saved body.
       // Terminal results above still win; terminal-conflict detection is above.
-      this.finishLateResult(epoch, submissionId);
+      this.#finishLateResult(epoch, submissionId);
       return current.phase === 'expired'
         ? 'expired'
         : current.phase === 'pending'
@@ -2106,7 +2145,7 @@ class HeadlessTimelineController implements TimelineController {
           : 'unknown';
     }
     if (status.status === 'pending') {
-      this.updateSubmission({
+      this.#updateSubmission({
         phase: 'pending',
         retryAfterMs: status.retryAfterMs ?? null,
         reconciliationRequired: false,
@@ -2121,7 +2160,7 @@ class HeadlessTimelineController implements TimelineController {
       return 'pending';
     }
     if (status.status === 'unknown') {
-      this.updateSubmission({
+      this.#updateSubmission({
         phase: 'unknown',
         retryAfterMs: null,
         error: null,
@@ -2130,11 +2169,11 @@ class HeadlessTimelineController implements TimelineController {
       this.scheduleAutoFollow(0, epoch, submissionId);
       return 'unknown';
     }
-    this.clearAutoTimer();
-    if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
+    this.#clearAutoTimer();
+    if (!this.#isSubmissionAttemptCurrent(epoch, submissionId)) {
       return 'superseded';
     }
-    this.updateSubmission({
+    this.#updateSubmission({
       phase: 'expired',
       body: null,
       retryAfterMs: null,
@@ -2146,25 +2185,25 @@ class HeadlessTimelineController implements TimelineController {
     return 'expired';
   }
 
-  private finishLateResult(epoch: number, submissionId: string): void {
-    if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
+  #finishLateResult(epoch: number, submissionId: string): void {
+    if (!this.#isSubmissionAttemptCurrent(epoch, submissionId)) {
       return;
     }
-    if (this.state.submission.checking && !this.statusInFlight) {
-      this.updateSubmission({ checking: false });
+    if (this.#state.submission.checking && !this.#statusInFlight) {
+      this.#updateSubmission({ checking: false });
     }
   }
 
-  private terminalConflict(epoch: number, submissionId: string): void {
-    if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
+  #terminalConflict(epoch: number, submissionId: string): void {
+    if (!this.#isSubmissionAttemptCurrent(epoch, submissionId)) {
       return;
     }
-    this.clearAutoTimer();
-    if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
+    this.#clearAutoTimer();
+    if (!this.#isSubmissionAttemptCurrent(epoch, submissionId)) {
       return;
     }
-    const submission = this.state.submission;
-    this.update({
+    const submission = this.#state.submission;
+    this.#update({
       contractViolation: 'SUBMISSION_TERMINAL_CONFLICT',
       submission: deepFreeze({
         ...submission,
@@ -2175,29 +2214,29 @@ class HeadlessTimelineController implements TimelineController {
     });
   }
 
-  private applyInvalidReceipt(epoch: number, submissionId: string): void {
-    if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
+  #applyInvalidReceipt(epoch: number, submissionId: string): void {
+    if (!this.#isSubmissionAttemptCurrent(epoch, submissionId)) {
       return;
     }
-    if (isTerminalSubmission(this.state.submission)) {
-      this.finishLateResult(epoch, submissionId);
+    if (isTerminalSubmission(this.#state.submission)) {
+      this.#finishLateResult(epoch, submissionId);
       return;
     }
-    if (this.state.submission.reconciliationRequired) {
+    if (this.#state.submission.reconciliationRequired) {
       // The submission already needs host reconciliation (for example an
       // expired result). A concurrent invalid receipt must not replace that
       // locked state with unknown/body-lost or add a stale violation.
-      this.finishLateResult(epoch, submissionId);
+      this.#finishLateResult(epoch, submissionId);
       return;
     }
-    this.clearAutoTimer();
-    if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
+    this.#clearAutoTimer();
+    if (!this.#isSubmissionAttemptCurrent(epoch, submissionId)) {
       return;
     }
-    this.update({
+    this.#update({
       contractViolation: 'SUBMISSION_RECEIPT_INVALID',
       submission: deepFreeze({
-        ...this.state.submission,
+        ...this.#state.submission,
         phase: 'unknown',
         receipt: null,
         rejection: null,
@@ -2210,13 +2249,13 @@ class HeadlessTimelineController implements TimelineController {
     });
   }
 
-  private handleSubmissionFailure(
+  #handleSubmissionFailure(
     error: unknown,
     origin: 'submit' | 'status',
     epoch: number,
     submissionId: string,
   ): void {
-    if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
+    if (!this.#isSubmissionAttemptCurrent(epoch, submissionId)) {
       return;
     }
     const normalized = normalizeProviderError(error);
@@ -2225,17 +2264,17 @@ class HeadlessTimelineController implements TimelineController {
       normalized.code === 'SESSION_EXPIRED' ||
       normalized.code === 'VIEW_CHANGED'
     ) {
-      this.handleSubmissionAccessFailure(
+      this.#handleSubmissionAccessFailure(
         normalized,
         normalized.code === 'SESSION_EXPIRED',
       );
       return;
     }
-    if (this.state.submission.reconciliationRequired) {
+    if (this.#state.submission.reconciliationRequired) {
       // Access/session/view failures above keep their priority. Any other
       // non-terminal failure must not demote an expired result or an invalid
       // receipt, nor grow a reconciliation-required body invariant breach.
-      this.finishLateResult(epoch, submissionId);
+      this.#finishLateResult(epoch, submissionId);
       return;
     }
     if (
@@ -2243,11 +2282,11 @@ class HeadlessTimelineController implements TimelineController {
       normalized.code === 'IDEMPOTENCY_CONFLICT' ||
       normalized.code === 'CONTRACT_INVALID'
     ) {
-      this.clearAutoTimer();
-      if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
+      this.#clearAutoTimer();
+      if (!this.#isSubmissionAttemptCurrent(epoch, submissionId)) {
         return;
       }
-      this.updateSubmission({
+      this.#updateSubmission({
         phase: 'unknown',
         retryAfterMs: null,
         error: normalized,
@@ -2260,13 +2299,13 @@ class HeadlessTimelineController implements TimelineController {
     const phase =
       origin === 'submit'
         ? 'unknown'
-        : this.state.submission.phase === 'pending'
+        : this.#state.submission.phase === 'pending'
           ? 'pending'
           : 'unknown';
     const retryAfterMs =
       normalized.retryAfterMs ??
-      (origin === 'status' ? this.state.submission.retryAfterMs : null);
-    this.updateSubmission({
+      (origin === 'status' ? this.#state.submission.retryAfterMs : null);
+    this.#updateSubmission({
       phase,
       retryAfterMs,
       error: normalized,
@@ -2280,20 +2319,20 @@ class HeadlessTimelineController implements TimelineController {
    * is handed to the host with its original scope/ID, old display is discarded,
    * and the generation advances so a late result cannot revive it.
    */
-  private handleSubmissionAccessFailure(
+  #handleSubmissionAccessFailure(
     error: TimelineProviderError,
     sessionExpired: boolean,
   ): void {
-    const previousRequest = this.detachActiveRequest();
-    const submissionWork = this.detachSubmissionWork();
-    const detached = this.takeDetachment('access');
-    this.nextOperation();
+    const previousRequest = this.#detachActiveRequest();
+    const submissionWork = this.#detachSubmissionWork();
+    const detached = this.#takeDetachment('access');
+    this.#nextOperation();
     this.seenCursors = new Set();
-    this.rebuildIndex(EMPTY_ENTRIES);
-    this.accessBaseline = null;
-    this.commit({
-      ...this.clearedDisplay(),
-      generations: this.generations({
+    this.#rebuildIndex(EMPTY_ENTRIES);
+    this.#accessBaseline = null;
+    this.#commit({
+      ...this.#clearedDisplay(),
+      generations: this.#generations({
         access: 1,
         ...(sessionExpired ? { session: 1 } : {}),
       }),
@@ -2304,13 +2343,13 @@ class HeadlessTimelineController implements TimelineController {
       pagination: resetPagination(),
       submission: initialSubmissionState(),
     });
-    this.notifyDetachment(detached);
-    this.abortListRequest(previousRequest);
-    this.disposeSubmissionWork(submissionWork);
-    this.notify();
+    this.#notifyDetachment(detached);
+    this.#abortListRequest(previousRequest);
+    this.#disposeSubmissionWork(submissionWork);
+    this.#notify();
   }
 
-  private afterTerminal(
+  #afterTerminal(
     origin: 'submit' | 'status',
     epoch: number,
     submissionId: string,
@@ -2319,7 +2358,7 @@ class HeadlessTimelineController implements TimelineController {
     // context, or invalidate access from the terminal notification. In that
     // case the old operation must not touch the new operation's timer or abort
     // controller.
-    if (!this.isSubmissionAttemptCurrent(epoch, submissionId)) {
+    if (!this.#isSubmissionAttemptCurrent(epoch, submissionId)) {
       return;
     }
     // Capture the opposite handle before the host clearTimeout can re-enter.
@@ -2327,8 +2366,8 @@ class HeadlessTimelineController implements TimelineController {
     // submission that installs a fresh abort controller; this old operation
     // must abort only the handle it captured.
     const oppositeAbort =
-      origin === 'status' ? this.submissionAbort : this.statusAbort;
-    this.clearAutoTimer();
+      origin === 'status' ? this.#submissionAbort : this.#statusAbort;
+    this.#clearAutoTimer();
     // Ask the concurrent request for the same logical submission to stop, but
     // keep its generation and serial valid. A provider that ignores the abort
     // may still return a contradictory terminal result, which must be detected
@@ -2336,27 +2375,27 @@ class HeadlessTimelineController implements TimelineController {
     // that honors the abort ends in an ignored request failure (the state is
     // already terminal). Context/access/destroy detach uses
     // detachSubmissionWork, which does invalidate the generation instead.
-    this.abortQuietly(oppositeAbort);
+    this.#abortQuietly(oppositeAbort);
   }
 
-  private clearAutoTimer(): number {
-    this.autoTimerToken += 1;
+  #clearAutoTimer(): number {
+    this.#autoTimerToken += 1;
     // Keep this attempt's own token: host clearTimeout may synchronously
     // re-enter (manual lookup, invalidate, destroy) and advance the field.
-    const token = this.autoTimerToken;
+    const token = this.#autoTimerToken;
     const handle = this.autoTimerHandle;
     this.autoTimerHandle = null;
-    this.clearSchedulerHandle(handle);
+    this.#clearSchedulerHandle(handle);
     return token;
   }
 
   /** Host boundary; the handle was already detached from controller state. */
-  private clearSchedulerHandle(handle: unknown): void {
-    if (handle === null || this.submissionScheduler === undefined) {
+  #clearSchedulerHandle(handle: unknown): void {
+    if (handle === null || this.#submissionScheduler === undefined) {
       return;
     }
     try {
-      this.submissionScheduler.clearTimeout(handle);
+      this.#submissionScheduler.clearTimeout(handle);
     } catch {
       // A host scheduler defect cannot break controller teardown.
     }
@@ -2372,11 +2411,11 @@ class HeadlessTimelineController implements TimelineController {
     epoch: number,
     submissionId: string,
   ): void {
-    const scheduler = this.submissionScheduler;
-    if (scheduler === undefined || this.destroyed) {
+    const scheduler = this.#submissionScheduler;
+    if (scheduler === undefined || this.#destroyed) {
       return;
     }
-    const submission = this.state.submission;
+    const submission = this.#state.submission;
     if (
       !isUnresolvedSubmission(submission) ||
       submission.submissionId !== submissionId ||
@@ -2386,22 +2425,22 @@ class HeadlessTimelineController implements TimelineController {
     }
     if (submission.autoFollowCount >= LIMITS.statusPollMax) {
       if (!submission.autoFollowStopped) {
-        this.updateSubmission({ autoFollowStopped: true });
+        this.#updateSubmission({ autoFollowStopped: true });
       }
       return;
     }
-    if (this.statusInFlight) {
+    if (this.#statusInFlight) {
       // A subscriber started a manual lookup from the notification that led
       // here. The manual request owns the next attempt; do not arm a timer.
       return;
     }
-    const token = this.clearAutoTimer();
+    const token = this.#clearAutoTimer();
     // clearTimeout above is a host boundary. If it re-entered, this attempt no
     // longer owns the timer field and must not call now()/setTimeout().
-    if (this.destroyed || token !== this.autoTimerToken || this.statusInFlight) {
+    if (this.#destroyed || token !== this.#autoTimerToken || this.#statusInFlight) {
       return;
     }
-    const delay = Math.max(this.submissionPollIntervalMs, retryAfterMs, 0);
+    const delay = Math.max(this.#submissionPollIntervalMs, retryAfterMs, 0);
     let now: number;
     try {
       now = scheduler.now();
@@ -2410,38 +2449,38 @@ class HeadlessTimelineController implements TimelineController {
     }
     // now() is also a host boundary and may have advanced the token or
     // destroyed the controller; do not create a timer for this stale attempt.
-    if (this.destroyed || token !== this.autoTimerToken || this.statusInFlight) {
+    if (this.#destroyed || token !== this.#autoTimerToken || this.#statusInFlight) {
       return;
     }
     const scheduledAt = now + delay;
     let handle: unknown;
     try {
       handle = scheduler.setTimeout(() => {
-        this.fireAutoFollow(token, scheduledAt, epoch, submissionId);
+        this.#fireAutoFollow(token, scheduledAt, epoch, submissionId);
       }, delay);
     } catch {
       return;
     }
-    if (this.destroyed || token !== this.autoTimerToken) {
+    if (this.#destroyed || token !== this.#autoTimerToken) {
       // A scheduler method re-entered the controller and started a newer
       // operation/timer (or destroy); this attempt owns nothing.
-      this.clearSchedulerHandle(handle);
+      this.#clearSchedulerHandle(handle);
       return;
     }
     this.autoTimerHandle = handle;
   }
 
-  private fireAutoFollow(
+  #fireAutoFollow(
     token: number,
     scheduledAt: number,
     epoch: number,
     submissionId: string,
   ): void {
-    if (this.destroyed || token !== this.autoTimerToken) {
+    if (this.#destroyed || token !== this.#autoTimerToken) {
       return;
     }
     this.autoTimerHandle = null;
-    const scheduler = this.submissionScheduler;
+    const scheduler = this.#submissionScheduler;
     if (scheduler === undefined) {
       return;
     }
@@ -2454,7 +2493,7 @@ class HeadlessTimelineController implements TimelineController {
     // now() may synchronously start a manual lookup, invalidate access, or
     // destroy. The timer that fired here must stand down without counting a
     // poll or touching the newer operation's state.
-    if (this.destroyed || token !== this.autoTimerToken) {
+    if (this.#destroyed || token !== this.#autoTimerToken) {
       return;
     }
     if (now < scheduledAt) {
@@ -2463,21 +2502,21 @@ class HeadlessTimelineController implements TimelineController {
       let handle: unknown;
       try {
         handle = scheduler.setTimeout(
-          () => this.fireAutoFollow(token, scheduledAt, epoch, submissionId),
+          () => this.#fireAutoFollow(token, scheduledAt, epoch, submissionId),
           scheduledAt - now,
         );
       } catch {
         // Ignore a host scheduler defect; manual resolution remains possible.
         return;
       }
-      if (this.destroyed || token !== this.autoTimerToken) {
-        this.clearSchedulerHandle(handle);
+      if (this.#destroyed || token !== this.#autoTimerToken) {
+        this.#clearSchedulerHandle(handle);
         return;
       }
       this.autoTimerHandle = handle;
       return;
     }
-    const submission = this.state.submission;
+    const submission = this.#state.submission;
     if (
       epoch !== this.submissionEpoch ||
       submission.submissionId !== submissionId ||
@@ -2488,30 +2527,30 @@ class HeadlessTimelineController implements TimelineController {
     }
     if (submission.autoFollowCount >= LIMITS.statusPollMax) {
       if (!submission.autoFollowStopped) {
-        this.updateSubmission({ autoFollowStopped: true });
+        this.#updateSubmission({ autoFollowStopped: true });
       }
       return;
     }
-    this.updateSubmission({
+    this.#updateSubmission({
       autoFollowCount: submission.autoFollowCount + 1,
     });
     if (
-      this.destroyed ||
+      this.#destroyed ||
       epoch !== this.submissionEpoch ||
-      this.state.submission.submissionId !== submissionId
+      this.#state.submission.submissionId !== submissionId
     ) {
       return;
     }
-    if (this.statusInFlight || token !== this.autoTimerToken) {
+    if (this.#statusInFlight || token !== this.#autoTimerToken) {
       // A subscriber started a manual lookup (or replaced the timer) from the
       // count notification. No automatic request was issued, so this attempt
       // must not keep a poll credit.
-      if (this.state.submission.autoFollowCount === submission.autoFollowCount + 1) {
-        this.updateSubmission({ autoFollowCount: submission.autoFollowCount });
+      if (this.#state.submission.autoFollowCount === submission.autoFollowCount + 1) {
+        this.#updateSubmission({ autoFollowCount: submission.autoFollowCount });
       }
       return;
     }
-    void this.performStatusLookup().catch(() => {
+    void this.#performStatusLookup().catch(() => {
       // Request failures are reported through state; nothing is thrown.
     });
   }
@@ -2522,19 +2561,19 @@ class HeadlessTimelineController implements TimelineController {
    * delivered exactly once by the caller with `notifyDetachment`, after the
    * mandatory new state has been committed.
    */
-  private takeDetachment(
+  #takeDetachment(
     reason: SubmissionDetachedReason,
   ): SubmissionDetachedInfo | null {
-    const submission = this.state.submission;
+    const submission = this.#state.submission;
     if (!isUnresolvedSubmission(submission) || submission.submissionId === null) {
       return null;
     }
-    if (this.detachedSubmissionId === submission.submissionId) {
+    if (this.#detachedSubmissionId === submission.submissionId) {
       return null;
     }
-    this.detachedSubmissionId = submission.submissionId;
-    const scope = this.submissionScope ?? this.state.context.scope;
-    this.submissionScope = null;
+    this.#detachedSubmissionId = submission.submissionId;
+    const scope = this.#submissionScope ?? this.#state.context.scope;
+    this.#submissionScope = null;
     return Object.freeze({
       scope,
       submissionId: submission.submissionId,
@@ -2543,12 +2582,12 @@ class HeadlessTimelineController implements TimelineController {
   }
 
   /** Host detach callback. Synchronous, exactly once per captured obligation. */
-  private notifyDetachment(info: SubmissionDetachedInfo | null): void {
-    if (info === null || !this.onSubmissionDetached) {
+  #notifyDetachment(info: SubmissionDetachedInfo | null): void {
+    if (info === null || !this.#onSubmissionDetached) {
       return;
     }
     try {
-      this.onSubmissionDetached(info);
+      this.#onSubmissionDetached(info);
     } catch {
       // The host callback cannot break controller teardown.
     }

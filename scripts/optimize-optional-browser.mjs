@@ -10,7 +10,8 @@ export async function optimizeOptionalBrowser(source) {
   }
   const result = await minify(source, {
     module: true,
-    compress: { passes: 3 },
+    // esbuild already folds expressions. Recombining sequences hurts gzip on the editor.
+    compress: { sequences: false, inline: false, comparisons: false },
     mangle: true,
     format: { ascii_only: true },
   });

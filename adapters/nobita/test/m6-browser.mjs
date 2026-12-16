@@ -326,6 +326,68 @@ try {
     waiting[2].resolve({ schemaVersion: 2, status: "unavailable" }),
   );
   await page.getByText("Search is unavailable.", { exact: true }).waitFor();
+  // Direct navigation races against deletion, stale responses and a new search.
+  await page.evaluate(async () => {
+    view.destroy();
+    const host = document.querySelector("#host");
+    let moves = 0, mode = "blocked", release, signal;
+    const response = {
+      schemaVersion: 2, scope, accessVersion: "a", status: "ok",
+      results: ["first", "second"].map(entryId => ({
+        entryId, projectionVersion: 3, snippet: { text: entryId, ranges: [] },
+      })), nextCursor: "next",
+    };
+    const handle = api.mountSearchView(host, {
+      scope, accessVersion: "a",
+      transport: { search: async () => response },
+      navigation: {
+        async revealEntry(target, options) {
+          if (target.projectionVersion !== 3 || options.clearFilter) throw Error("wrong options");
+          signal = options.signal;
+          moves++;
+          if (mode === "delayed") await new Promise(resolve => { release = resolve; });
+          return mode === "blocked" ? { status: mode } : { status: "shown", changed: mode === "edited" };
+        },
+        async restorePosition() { return { status: "shown", changed: false }; },
+      },
+    });
+    const input = host.querySelector("input");
+    input.value = "first";
+    host.querySelector("form").requestSubmit();
+    await Promise.resolve();
+    const [first, second] = host.querySelectorAll("li button");
+    first.click();
+    await Promise.resolve();
+    if (!host.textContent.includes("Finish your draft") || host.querySelector("[aria-current]"))
+      throw Error("blocked navigation selected a row");
+    mode = "delayed";
+    second.click();
+    handle.invalidate({ entryId: "second", projectionVersion: 4, contentState: "deleted" });
+    if (!signal.aborted || second.isConnected) throw Error("deleted hit survived");
+    release();
+    await Promise.resolve();
+    await Promise.resolve();
+    if (host.querySelector("[aria-current]")) throw Error("stale navigation won");
+    first.click();
+    input.value = "edited";
+    input.dispatchEvent(new Event("input"));
+    if (!signal.aborted || first.isConnected) throw Error("query did not cancel reveal");
+    release();
+    first.click();
+    if (moves !== 3) throw Error("detached hit moved");
+    response.results.pop();
+    host.querySelector("form").requestSubmit();
+    await Promise.resolve();
+    mode = "edited";
+    host.querySelector("li button").click();
+    await Promise.resolve();
+    if (host.querySelector("li") || !host.textContent.includes("Results changed"))
+      throw Error("newer projection retained stale snippet");
+    host.querySelector("form").requestSubmit();
+    await Promise.resolve();
+    if (host.querySelector("li")) throw Error("late projection was restored");
+    handle.destroy();
+  });
   console.log(
     JSON.stringify({
       timeoutAborted: true,

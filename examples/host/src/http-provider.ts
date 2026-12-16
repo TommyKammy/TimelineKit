@@ -602,31 +602,34 @@ export function createHttpTimelineProvider(
     }
   }
 
-  return {
-    async list(request: TimelineListRequest): Promise<TimelinePage> {
-      const target = url('api/timeline');
-      target.searchParams.set('tenantId', request.scope.tenantId);
-      target.searchParams.set('subjectType', request.scope.subject.type);
-      target.searchParams.set('subjectId', request.scope.subject.id);
-      target.searchParams.set('limit', String(request.limit));
-      if (request.cursor !== undefined) {
-        target.searchParams.set('cursor', request.cursor);
-      }
-      for (const eventType of request.filter.eventTypes ?? []) {
-        target.searchParams.append('eventType', eventType);
-      }
-      const value = await requestJson(
-        target,
-        {
-          method: 'GET',
-          headers: baseHeaders(),
-        },
-        request.signal,
-        PAGE_BYTES_MAX,
-      );
-      return readTimelinePage(value);
-    },
+  async function list(request: TimelineListRequest & { entryId?: string }): Promise<TimelinePage> {
+    const target = url('api/timeline');
+    target.searchParams.set('tenantId', request.scope.tenantId);
+    target.searchParams.set('subjectType', request.scope.subject.type);
+    target.searchParams.set('subjectId', request.scope.subject.id);
+    target.searchParams.set('limit', String(request.limit));
+    if (request.entryId !== undefined) target.searchParams.set('entryId', request.entryId);
+    if (request.cursor !== undefined) {
+      target.searchParams.set('cursor', request.cursor);
+    }
+    for (const eventType of request.filter.eventTypes ?? []) {
+      target.searchParams.append('eventType', eventType);
+    }
+    const value = await requestJson(
+      target,
+      {
+        method: 'GET',
+        headers: baseHeaders(),
+      },
+      request.signal,
+      PAGE_BYTES_MAX,
+    );
+    return readTimelinePage(value);
+  }
 
+  return {
+    list,
+    listAround: list,
     async submitComment(request) {
       if (typeof csrf !== 'string' || csrf.length === 0) {
         throw providerError('CONTRACT_INVALID');

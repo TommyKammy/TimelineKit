@@ -11,16 +11,18 @@ import type {
   TimelineContext,
   TimelineProvider,
   TimelineSubmissionScheduler,
+  CreateEntryUrl,
 } from '@timelinekit/core/controller';
 import type {
   EntryRendererRegistry,
   TimelineDictionary,
+  TimelineEmbedOptions,
   TimelineEntryActionsResolver,
   TimelineOpenEntryHandler,
   TimelineTheme,
 } from './contract.js';
 
-export type TimelineRuntimeConfig = {
+export type TimelineRuntimeConfig = TimelineEmbedOptions & {
   provider?: TimelineProvider;
   context?: TimelineContext;
   createSubmissionId?: () => string;
@@ -39,6 +41,7 @@ export type TimelineRuntimeConfig = {
   timeZone?: string;
   theme?: TimelineTheme;
   readonly?: boolean;
+  createEntryUrl?: CreateEntryUrl;
   onOpenEntry?: TimelineOpenEntryHandler;
   entryActions?: TimelineEntryActionsResolver;
   submissionScheduler?: TimelineSubmissionScheduler;

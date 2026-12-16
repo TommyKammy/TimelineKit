@@ -20,6 +20,9 @@ importers:
       ajv-formats:
         specifier: ^3.0.1
         version: 3.0.1(ajv@8.20.0)
+      lightningcss:
+        specifier: 1.33.0
+        version: 1.33.0
       terser:
         specifier: 5.51.4
         version: 5.51.4

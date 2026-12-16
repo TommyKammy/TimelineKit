@@ -1,4 +1,6 @@
 /** Browser-safe reference transport for the optional rich composer. */
+// @ts-ignore Node type stripping requires an explicit .ts path.
+import { bytes, sameScope } from './browser-http.ts';
 import { validateRichCapabilities, validateRichSubmission, validateRichSubmissionStatus } from '../../../packages/core/src/v2/rich/index.js';
 import type { RichBody, RichCapabilities } from '../../../packages/core/src/v2/rich/index.js';
 import type { Audience, ReadonlyScope, ReadonlySubmissionStatus } from '@timelinekit/core';
@@ -44,42 +46,27 @@ export function createRichHttpClient(options: RichHttpClientOptions) {
       await response.body?.cancel();
       throw new RichHttpError(response.status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN', response.status);
     }
-    const reader = response.body?.getReader();
-    if (!reader) throw new Error('Empty response');
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    try {
-      while (true) {
-        const part = await reader.read();
-        if (part.done) break;
-        total += part.value.byteLength;
-        if (total > 1024 * 1024) { await reader.cancel(); throw new Error('Response too large'); }
-        chunks.push(part.value);
-      }
-    } finally { reader.releaseLock(); }
-    const bytes = new Uint8Array(total);
-    let offset = 0;
-    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-    const parsed: unknown = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    if (!response.body) throw new Error('Empty response');
+    const data = await bytes(response, 1024 * 1024);
+    const parsed: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data));
     if (!response.ok) {
       const error = validateV2Error(parsed);
       throw new RichHttpError(error.ok ? error.value.code : 'UNAVAILABLE', response.status);
     }
     return parsed;
   }
-  const sameScope = (other: ReadonlyScope) => other.tenantId === scope.tenantId && other.subject.type === scope.subject.type && other.subject.id === scope.subject.id;
   async function status(response: Response, submissionId: string): Promise<ReadonlySubmissionStatus> {
     const parsed = validateRichSubmissionStatus(await json(response));
     if (!parsed.ok) throw new Error('Invalid rich status');
     const result = parsed.value.status;
-    if (result.status === 'committed' && (result.receipt.submissionId !== submissionId || !sameScope(result.receipt.scope))) throw new Error('Mismatched rich receipt');
+    if (result.status === 'committed' && (result.receipt.submissionId !== submissionId || !sameScope(scope, result.receipt.scope))) throw new Error('Mismatched rich receipt');
     return result;
   }
   return {
     async capabilities(): Promise<RichCapabilities> {
       const response = await fetcher(url('/api/v2/timeline/rich-capabilities'), {credentials:'include',headers:headers(false)});
       const parsed = validateRichCapabilities(await json(response));
-      if (!parsed.ok || !sameScope(parsed.value.scope)) throw new Error('Invalid rich capabilities');
+      if (!parsed.ok || !sameScope(scope, parsed.value.scope)) throw new Error('Invalid rich capabilities');
       return parsed.value;
     },
     async submit(input: {submissionId:string; audience:Audience; body:RichBody}): Promise<ReadonlySubmissionStatus> {

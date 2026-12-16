@@ -293,7 +293,7 @@ function analyzeOutput(outDir) {
   const jsText = jsFiles.map((file) => readFileSync(file, 'utf8')).join('\n');
   const embeddedEvidence = {
     standardCssInJs:
-      jsText.includes('container-type: inline-size') &&
+      /container-type:\s*inline-size\b/.test(jsText) &&
       jsText.includes('--timeline-background'),
     inlineArrowGlyph: jsText.includes('\u2192'),
     externalUrlLiterals: [

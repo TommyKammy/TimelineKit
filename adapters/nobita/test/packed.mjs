@@ -7,6 +7,9 @@ import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {gzipSync,constants} from 'node:zlib';
 import {optimizeOptionalBrowser} from '../../../scripts/optimize-optional-browser.mjs';
+import {optionalBrowserCss} from '../../../scripts/optional-browser-css.mjs';
+import {buildViewerBundles, buildFullWithViewer} from './viewer-bundles.mjs';
+import {verifyViewerBrowser} from './viewer-browser.mjs';
 const timeline=resolve(import.meta.dirname,'../../..');
 const nobita=process.env.NOBITA_DIR || resolve(import.meta.dirname, "../../../../Nobita");
 const {chromium}=createRequire(timeline+'/package.json')('@playwright/test');
@@ -48,7 +51,7 @@ try {
  await writeFile(join(temp,'installed-combined.js'),`import {createTimeline} from '@timelinekit/element'; import * as a from '@timelinekit/nobita-adapter'; import * as b from '@timelinekit/nobita-adapter/attachments'; import * as c from '@timelinekit/nobita-adapter/edits'; import * as d from '@timelinekit/nobita-adapter/sync'; import * as e from '@timelinekit/nobita-adapter/search'; import * as f from '@timelinekit/nobita-adapter/conversation'; globalThis.timeline=createTimeline; globalThis.optional={a,b,c,d,e,f};`);
  await writeFile(join(temp,'installed-full.js'),`import {createTimeline} from '@timelinekit/element'; import * as a from '@timelinekit/nobita-adapter'; import * as b from '@timelinekit/nobita-adapter/attachments'; import * as c from '@timelinekit/nobita-adapter/edits'; import * as d from '@timelinekit/nobita-adapter/sync'; import * as e from '@timelinekit/nobita-adapter/search'; import * as f from '@timelinekit/nobita-adapter/conversation'; import * as g from ${JSON.stringify(timeline+'/examples/host/src/rich-http-client.ts')}; import * as h from ${JSON.stringify(timeline+'/examples/host/src/attachments-http-client.ts')}; import * as i from ${JSON.stringify(timeline+'/examples/host/src/edits-http-client.ts')}; import * as j from ${JSON.stringify(timeline+'/examples/host/src/sync-http-client.ts')}; import * as k from ${JSON.stringify(timeline+'/examples/host/src/conversation-http-client.ts')}; globalThis.timeline=createTimeline; globalThis.optional={a,b,c,d,e,f,g,h,i,j,k};`);
  const packedCore={name:'packed-core',setup(build){build.onResolve({filter:/packages\/core\/src\//},args=>{const match=args.path.match(/packages\/core\/src\/(.*)$/);return match ? {path:realpathSync(join(temp,'node_modules/@timelinekit/core/dist',match[1]))} : null;});}};
- const sizes = {}, optimized = {};
+ const sizes = {}, optimized = {}, terserOnly = {};
  let optimizedFull;
  for (const mode of ['installed-plain','installed-combined','installed-full','plain','plus','plus-m3','plus-m4','plus-m5','plus-m6','plus-combined']) {
   const built = await build({
@@ -72,13 +75,28 @@ try {
   }
   sizes[mode]=gzipSync(built.outputFiles[0].contents,{level:constants.Z_DEFAULT_COMPRESSION}).length;
   if (mode === 'installed-plain' || mode === 'installed-full') {
-   const output=await optimizeOptionalBrowser(built.outputFiles[0].text);
+   terserOnly[mode] = gzipSync(await optimizeOptionalBrowser(built.outputFiles[0].text)).length;
+   const cssBuild = await build({
+    entryPoints:[join(temp,mode+'.js')], bundle:true, format:'esm', platform:'browser',
+    minify:true, write:false, plugins:[packedCore, optionalBrowserCss],
+   });
+   const output=await optimizeOptionalBrowser(cssBuild.outputFiles[0].text);
    optimized[mode]=gzipSync(Buffer.from(output),{level:constants.Z_DEFAULT_COMPRESSION}).length;
    if(mode==='installed-full') optimizedFull=output;
   }
  }
  const optimizedDelta=optimized['installed-full']-optimized['installed-plain'];
  if(optimizedDelta>163840) throw Error(`Optimized optional browser delta ${optimizedDelta} exceeds 163840 bytes`);
+ const withViewer=await buildFullWithViewer(build,temp,packedCore);
+ const allBytes=gzipSync(withViewer).length;
+ const allDelta=allBytes-optimized['installed-plain'];
+ if(allDelta>163840) throw Error(`Optional browser delta including viewer ${allDelta} exceeds 163840 bytes`);
+ const linked=await buildFullWithViewer(build,temp,packedCore,join(timeline,'examples/host/src/entry-links.ts'));
+ const linkedBytes=gzipSync(linked).length;
+ const linkedDelta=linkedBytes-optimized['installed-plain'];
+ if(linkedDelta>163840) throw Error(`Optional browser delta including host links ${linkedDelta} exceeds 163840 bytes`);
+ const {metrics, files}=await buildViewerBundles(build,temp);
+ const viewerBrowsers=await verifyViewerBrowser(files);
  browserServer=createServer((request,response)=>{
   if(request.url==='/') {
    response.writeHead(200,{'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'"});
@@ -128,6 +146,6 @@ try {
  });
  const violations=await page.evaluate(()=>globalThis.violations);
  if(pageErrors.length||violations.length) throw Error(`Optimized consumer browser errors: ${JSON.stringify({pageErrors,violations})}`);
- console.log(JSON.stringify({sha,node:process.version,zlib:process.versions.zlib,noDuplicatePhysicalCoreModules:true,plainBundleExcludesNobita:true,optimizedFullBrowserLoaded:true,optimizedCspTrustedTypes:true,browser:browser.version(),packedM3:true,packedM4:true,packedM5:true,packedM6:true,packedM7:true,gzip:{...sizes,delta:sizes.plus-sizes.plain,m3Delta:sizes["plus-m3"]-sizes.plain,m4Delta:sizes["plus-m4"]-sizes.plain,m5Delta:sizes["plus-m5"]-sizes.plain,m6Delta:sizes["plus-m6"]-sizes.plain,combinedDelta:sizes["plus-combined"]-sizes.plain,installedCombinedDelta:sizes["installed-combined"]-sizes["installed-plain"],installedFullDelta:sizes["installed-full"]-sizes["installed-plain"],optimizedPlain:optimized['installed-plain'],optimizedFull:optimized['installed-full'],optimizedFullDelta:optimizedDelta,optimizedBudget:163840,method:'esbuild minify, Node gzip default compression; TimelineKit element plus packed adapter; optimized values use the optional-browser Terser build'},result},null,2));
+ console.log(JSON.stringify({sha,node:process.version,zlib:process.versions.zlib,noDuplicatePhysicalCoreModules:true,plainBundleExcludesNobita:true,optimizedFullBrowserLoaded:true,optimizedCspTrustedTypes:true,browser:browser.version(),packedM3:true,packedM4:true,packedM5:true,packedM6:true,packedM7:true,viewerBrowsers,metrics,gzip:{...sizes,terserOnly,allBytes,allDelta,linkedBytes,linkedDelta,delta:sizes.plus-sizes.plain,m3Delta:sizes["plus-m3"]-sizes.plain,m4Delta:sizes["plus-m4"]-sizes.plain,m5Delta:sizes["plus-m5"]-sizes.plain,m6Delta:sizes["plus-m6"]-sizes.plain,combinedDelta:sizes["plus-combined"]-sizes.plain,installedCombinedDelta:sizes["installed-combined"]-sizes["installed-plain"],installedFullDelta:sizes["installed-full"]-sizes["installed-plain"],optimizedPlain:optimized['installed-plain'],optimizedFull:optimized['installed-full'],optimizedFullDelta:optimizedDelta,optimizedBudget:163840,method:'esbuild minify, Node gzip default compression; TimelineKit element plus packed adapter; optimized values use static CSS syntax and whitespace minification and the optional-browser Terser build'},result},null,2));
  if(Object.entries(result).some(([key,value])=>key!=='pasted' && !value)) process.exitCode=1;
 } finally {await browser?.close(); if(browserServer?.listening) await new Promise((resolve,reject)=>browserServer.close(error=>error?reject(error):resolve())); await rm(temp,{recursive:true,force:true});}

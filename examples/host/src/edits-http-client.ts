@@ -9,7 +9,9 @@ import {
   type EditProjection,
 } from '../../../packages/core/src/v2/edits/index.js';
 // @ts-ignore Node type stripping requires an explicit .ts path.
-import { HostError, type HostErrorCode } from './errors.ts';
+import { scopedRoutes, safeSegment, readJson, error, sameScope, writeStatusError as statusError } from './browser-http.ts';
+// @ts-ignore Node type stripping requires explicit .ts.
+import { type HostErrorCode } from './errors.ts';
 
 type Options = {
   scope: ReadonlyScope;
@@ -21,112 +23,14 @@ type Options = {
 export type EditRequest =
   | Omit<Extract<EditCommand, { action: 'edit' }>, 'schemaVersion' | 'scope'>
   | Omit<Extract<EditCommand, { action: 'delete' }>, 'schemaVersion' | 'scope'>;
-const sameScope = (a: ReadonlyScope, b: ReadonlyScope) =>
-  a.tenantId === b.tenantId &&
-  a.subject.type === b.subject.type &&
-  a.subject.id === b.subject.id;
-const error = (code: HostErrorCode) => new HostError(code);
-function statusError(status: number): HostError {
-  return error(
-    status === 401
-      ? 'SESSION_EXPIRED'
-      : status === 403
-        ? 'ACCESS_DENIED'
-        : status === 409
-          ? 'IDEMPOTENCY_CONFLICT'
-          : status === 410
-            ? 'CURSOR_EXPIRED'
-            : status === 429
-              ? 'RATE_LIMITED'
-              : status === 400 || status === 422
-                ? 'CONTRACT_INVALID'
-                : 'UNAVAILABLE',
-  );
-}
-function safeSegment(value: string): string {
-  if (
-    typeof value !== 'string' ||
-    value.length === 0 ||
-    [...value].length > 256 ||
-    value === '.' ||
-    value === '..' ||
-    /[\u0000-\u001f\u007f]/u.test(value)
-  )
-    throw error('CONTRACT_INVALID');
-  try {
-    return encodeURIComponent(value);
-  } catch {
-    throw error('CONTRACT_INVALID');
-  }
-}
-async function readJson(
-  response: Response,
-  max = 1024 * 1024,
-): Promise<unknown> {
-  const length = response.headers.get('content-length');
-  if (length !== null && (!/^\d+$/u.test(length) || Number(length) > max))
-    throw error('CONTRACT_INVALID');
-  if (
-    !/^application\/json(?:\s*;|\s*$)/i.test(
-      response.headers.get('content-type') ?? '',
-    ) ||
-    !response.body
-  )
-    throw error('CONTRACT_INVALID');
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const next = await reader.read();
-      if (next.done) break;
-      size += next.value.byteLength;
-      if (size > max) {
-        await reader.cancel();
-        throw error('CONTRACT_INVALID');
-      }
-      chunks.push(next.value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const body = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  try {
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
-  } catch {
-    throw error('CONTRACT_INVALID');
-  }
-}
-
 /**
  * One unresolved immutable request is retained until terminal result or clear.
  * A pending lookup never commits; the caller explicitly calls submit again.
  */
 export function createEditHttpClient(options: Options) {
   const fetcher = options.fetchImpl ?? fetch;
-  const origin =
-    typeof location === 'undefined' ? options.baseUrl : location.origin;
-  if (!origin || !options.csrfToken || !options.accessVersion)
-    throw error('CONTRACT_INVALID');
-  const base = new URL(options.baseUrl ?? origin, origin);
-  if (
-    base.origin !== new URL(origin).origin ||
-    base.pathname !== '/' ||
-    base.search ||
-    base.hash ||
-    base.username ||
-    base.password
-  )
-    throw error('CONTRACT_INVALID');
-  const scope = Object.freeze({
-    tenantId: options.scope.tenantId,
-    subject: Object.freeze({ ...options.scope.subject }),
-  });
+  if (!options.csrfToken || !options.accessVersion) throw error('CONTRACT_INVALID');
+  const { scope, url, query } = scopedRoutes(options);
   const accessVersion = options.accessVersion;
   let pending: { operationId: string; targetId: string; wire: string } | null =
     null;
@@ -134,19 +38,6 @@ export function createEditHttpClient(options: Options) {
   const clear = () => {
     pending = null;
   };
-  function url(route: string, parameters?: Record<string, string>): string {
-    const value = new URL(route, base);
-    if (value.origin !== base.origin) throw error('CONTRACT_INVALID');
-    if (parameters)
-      for (const [key, parameter] of Object.entries(parameters))
-        value.searchParams.set(key, parameter);
-    return value.href;
-  }
-  const query = () => ({
-    tenantId: scope.tenantId,
-    subjectType: scope.subject.type,
-    subjectId: scope.subject.id,
-  });
   async function request(
     path: string,
     method: 'GET' | 'POST',

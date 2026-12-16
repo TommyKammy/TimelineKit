@@ -1,3 +1,6 @@
+import { actionButton, createElement } from "./dom.js";
+import type { EntryTarget, RevealOptions, RevealResult, TimelineNavigation } from "@timelinekit/core/controller";
+import { sameScope as scopeEqual, authError } from "./access.js";
 import type { RetentionBudget } from "./retention.js";
 import { adoptStyles } from "./styles.js";
 import type { ReadonlyScope } from "@timelinekit/core";
@@ -22,10 +25,6 @@ export type SearchChange = {
   projectionVersion: number | null;
   contentState: "visible" | "deleted" | "redacted" | "removed";
 };
-const scopeEqual = (a: ReadonlyScope, b: ReadonlyScope) =>
-  a.tenantId === b.tenantId &&
-  a.subject.type === b.subject.type &&
-  a.subject.id === b.subject.id;
 const codeOf = (e: unknown) =>
   typeof e === "object" && e !== null && "code" in e ? String(e.code) : "";
 let nextSearchId = 0;
@@ -37,7 +36,8 @@ export function mountSearchView(
     accessVersion: string;
     transport: SearchTransport;
     budget?: RetentionBudget;
-    onNavigate(target: { entryId: string; parentEntryId?: string }): void;
+    /** Leave unset unless the host explicitly allows clearing the active filter. */
+    clearFilter?: boolean;
     onAccessLost?(): void;
     labels?: Partial<
       Record<
@@ -55,11 +55,20 @@ export function mountSearchView(
         | "revoked"
         | "open"
         | "reply"
+        | "previous" | "next" | "back" | "blocked" | "failed"
         | "results",
         string
       >
     >;
-  },
+  } & ({
+    navigation: Pick<TimelineNavigation, "restorePosition"> & {
+      revealEntry(target: EntryTarget, options: RevealOptions & { replace: boolean }): Promise<RevealResult>;
+    };
+    onNavigate?: never;
+  } | {
+    navigation?: never;
+    onNavigate(target: { entryId: string; parentEntryId?: string }): void;
+  }),
 ) {
   let alive = true,
     generation = 0,
@@ -82,18 +91,18 @@ export function mountSearchView(
   const lease = options.budget?.lease();
   const labels = options.labels ?? {},
     id = `timeline-search-${++nextSearchId}`;
-  const wrapper = document.createElement("div"),
-    search = document.createElement("search"),
-    form = document.createElement("form"),
-    label = document.createElement("label"),
-    input = document.createElement("input"),
-    submit = document.createElement("button"),
-    status = document.createElement("div"),
-    list = document.createElement("ol"),
-    more = document.createElement("button");
-  wrapper.className = "tkc";
-  status.className = "tkc-st";
-  list.className = "tkc-r";
+  const changed = labels.changed ?? "Results changed. Search again.";
+  const restart = labels.restart ?? "Results changed. Search again.";
+  const failed = labels.failed ?? "Could not open result. Try again.";
+  const wrapper = createElement("div", "tkc"),
+    search = createElement("search"),
+    form = createElement("form"),
+    label = createElement("label"),
+    input = createElement("input"),
+    submit = createElement("button"),
+    status = createElement("div", "tkc-st"),
+    list = createElement("ol", "tkc-r"),
+    more = actionButton(labels.more ?? "Load more results");
   form.method = "post";
   form.setAttribute("action", "");
   label.htmlFor = id;
@@ -105,17 +114,91 @@ export function mountSearchView(
   submit.type = "submit";
   submit.textContent = labels.submit ?? "Search";
   status.setAttribute("role", "status");
-  more.type = "button";
-  more.textContent = labels.more ?? "Load more results";
   more.hidden = true;
   form.append(label, input, submit);
   search.append(form);
   wrapper.append(search, status, list, more);
   container.append(wrapper);
   adoptStyles(wrapper);
-  const cancel = () => {
-    generation++;
-    controller?.abort();
+  const controls = createElement("div");
+  const control = (text: string, action: () => void) => {
+    const button = actionButton(text);
+    button.onclick = action;
+    controls.append(button);
+    return button;
+  };
+  let selected = "", pending = "", moving: AbortController | undefined;
+  const previous = control(labels.previous ?? "Previous result", () => step(-1));
+  const nextButton = control(labels.next ?? "Next result", () => step(1));
+  const back = control(labels.back ?? "Back to results", () => move(""));
+  controls.hidden = true;
+  if (options.navigation) status.after(controls);
+  function update() {
+    const row = rows.get(selected);
+    controls.hidden = !row;
+    previous.disabled = !row?.element.previousElementSibling || busy;
+    nextButton.disabled = !(row?.element.nextElementSibling || cursor) || busy;
+    back.disabled = busy;
+  }
+  async function step(offset: number) {
+    const current = selected;
+    const index = [...rows.keys()].indexOf(current) + offset;
+    if (busy || !current) return;
+    if (index === rows.size && cursor && !(await run(cursor))) return;
+    const id = [...rows.keys()][index];
+    if (id && selected === current) await move(id, true);
+  }
+  async function move(id: string, replace = false) {
+    if (!alive || !options.navigation) return;
+    if (busy) cancel();
+    const row = rows.get(id || selected);
+    if (!row) return;
+    const request = new AbortController();
+    const prior = moving;
+    pending = id || selected;
+    moving = request;
+    prior?.abort();
+    const { signal } = request;
+    try {
+      const result = id ? await options.navigation.revealEntry({
+        entryId: id, projectionVersion: row.version,
+        ...(row.parentEntryId && { parentEntryId: row.parentEntryId }),
+      }, { signal, replace, clearFilter: !!options.clearFilter })
+        : await options.navigation.restorePosition({ signal });
+      if (signal.aborted || result.status === "cancelled") return;
+      if (!id && (result.status === "shown" || result.status === "unavailable")) {
+        row.element.querySelector("button")?.focus();
+        if (result.status === "unavailable") status.textContent = changed;
+        return;
+      }
+      if (result.status === "shown" && !result.changed && rows.get(id) === row) {
+        rows.get(selected)?.element.removeAttribute("aria-current");
+        selected = id;
+        row.element.setAttribute("aria-current", "true");
+        update();
+        return;
+      }
+      if (id && (result.status === "unavailable" || result.status === "shown")) {
+        if (rows.get(id) === row) invalidate({ entryId: id, projectionVersion:
+          result.status === "shown" ? row.version + 1 : null,
+          contentState: result.status === "shown" ? "visible" : "removed" });
+        return;
+      }
+      status.textContent = result.status === "blocked"
+        ? (labels.blocked ?? "Finish your draft before moving.") : failed;
+    } catch (error) {
+      if (!signal.aborted) {
+        if (authError(error)) revoke();
+        else status.textContent = failed;
+      }
+    } finally {
+      if (moving === request) {
+        moving = undefined;
+        pending = "";
+      }
+    }
+  }
+  const finish = () => {
     controller = null;
     if (timeout !== null) {
       clearTimeout(timeout);
@@ -124,8 +207,18 @@ export function mountSearchView(
     busy = false;
     submit.disabled = false;
     more.disabled = false;
+    update();
+  };
+  const cancel = () => {
+    generation++;
+    const active = controller;
+    finish();
+    active?.abort();
   };
   const clearRows = () => {
+    moving?.abort();
+    selected = "";
+    controls.hidden = true;
     rows.clear();
     lease?.replace([], 0);
     list.replaceChildren();
@@ -147,13 +240,13 @@ export function mountSearchView(
     status.textContent = labels.revoked ?? "Access changed";
     options.onAccessLost?.();
   };
-  const show = (result: SearchResult) => {
-    const li = document.createElement("li"),
-      button = document.createElement("button");
-    button.type = "button";
+  const sizeOf = (item: SearchResult) => new TextEncoder().encode(JSON.stringify(item)).byteLength;
+  const retainedBytes = () => [...rows.values()].reduce((sum, row) => sum + row.bytes, 0);
+  const show = (result: SearchResult, bytes: number) => {
+    const li = createElement("li"),
+      button = actionButton();
     if (result.parentEntryId) {
-      const tag = document.createElement("span");
-      tag.className = "tkc-aud";
+      const tag = createElement("span", "tkc-aud");
       tag.textContent = labels.reply ?? "Reply";
       button.append(tag, " ");
     }
@@ -163,18 +256,18 @@ export function mountSearchView(
       button.append(
         document.createTextNode(points.slice(offset, range.start).join("")),
       );
-      const mark = document.createElement("mark");
+      const mark = createElement("mark");
       mark.textContent = points.slice(range.start, range.end).join("");
       button.append(mark);
       offset = range.end;
     }
     button.append(document.createTextNode(points.slice(offset).join("")));
-    const open = document.createElement("span");
-    open.className = "tkc-g";
+    const open = createElement("span", "tkc-g");
     open.textContent = ` ${labels.open ?? "Open result"}`;
     button.append(open);
     button.addEventListener("click", () => {
-      if (!alive) return;
+      if (!alive || rows.get(result.entryId)?.element !== li) return;
+      if (options.navigation) return void move(result.entryId);
       options.onNavigate(
         result.parentEntryId
           ? { entryId: result.entryId, parentEntryId: result.parentEntryId }
@@ -187,7 +280,7 @@ export function mountSearchView(
       element: li,
       version: result.projectionVersion,
       parentEntryId: result.parentEntryId,
-      bytes: new TextEncoder().encode(JSON.stringify(result)).byteLength,
+      bytes,
     });
   };
   const run = async (next: string | null) => {
@@ -196,18 +289,13 @@ export function mountSearchView(
       c = new AbortController();
     controller = c;
     busy = true;
+    update();
     submit.disabled = true;
     more.disabled = true;
     status.textContent = labels.loading ?? "Searching";
     timeout = setTimeout(() => {
       if (!alive || epoch !== generation) return;
-      generation++;
-      c.abort();
-      controller = null;
-      timeout = null;
-      busy = false;
-      submit.disabled = false;
-      more.disabled = false;
+      cancel();
       status.textContent = labels.timeout ?? "Search timed out. Try again.";
     }, 1500);
     try {
@@ -221,7 +309,7 @@ export function mountSearchView(
         clearRows();
         status.textContent =
           value.status === "restart"
-            ? (labels.restart ?? "Results changed. Search again.")
+            ? restart
             : (labels.unavailable ?? "Search is unavailable.");
         return;
       }
@@ -234,7 +322,7 @@ export function mountSearchView(
       }
       if (value.results.some((item) => rows.has(item.entryId))) {
         clearRows();
-        status.textContent = labels.restart ?? "Results changed. Search again.";
+        status.textContent = restart;
         return;
       }
       if (
@@ -250,75 +338,48 @@ export function mountSearchView(
       ) {
         cursor = null;
         more.hidden = true;
-        status.textContent = labels.changed ?? "Results changed. Search again.";
-        return;
-      }
-      if (rows.size + value.results.length > 500) {
-        cursor = null;
-        more.hidden = true;
-        status.textContent =
-          labels.limit ?? "Result limit reached. Refine your search.";
+        status.textContent = changed;
         return;
       }
       if (next === null) clearRows();
-      const bytes =
-        [...rows.values()].reduce((sum, row) => sum + row.bytes, 0) +
-        value.results.reduce(
-          (sum, item) =>
-            sum + new TextEncoder().encode(JSON.stringify(item)).byteLength,
-          0,
-        );
-      if (
+      const sizes = value.results.map(sizeOf);
+      if (rows.size + value.results.length > 500 || (
         lease &&
         !lease.replace(
           [...rows.keys(), ...value.results.map((item) => item.entryId)],
-          bytes,
+          sizes.reduce((sum, size) => sum + size, retainedBytes()),
         )
-      ) {
+      )) {
         cursor = null;
         more.hidden = true;
         status.textContent =
           labels.limit ?? "Result limit reached. Refine your search.";
         return;
       }
-      for (const item of value.results) show(item);
+      value.results.forEach((item, index) => show(item, sizes[index]!));
       cursor = value.nextCursor;
       more.hidden = cursor === null;
       status.textContent = rows.size
         ? `${rows.size} ${labels.results ?? "results shown"}`
         : (labels.empty ?? "No results");
+      return true;
     } catch (error) {
       if (!alive || epoch !== generation || c.signal.aborted) return;
       const code = codeOf(error);
-      if (
-        [
-          "FORBIDDEN",
-          "UNAUTHENTICATED",
-          "ACCESS_DENIED",
-          "SESSION_EXPIRED",
-          "VIEW_CHANGED",
-        ].includes(code)
-      ) {
+      if (authError(error)) {
         revoke();
         return;
       }
       if (code === "CURSOR_EXPIRED") {
         clearRows();
-        status.textContent = labels.restart ?? "Results changed. Search again.";
+        status.textContent = restart;
       } else
         status.textContent =
           code === "TIMEOUT"
             ? (labels.timeout ?? "Search timed out. Try again.")
             : (labels.unavailable ?? "Search is unavailable.");
     } finally {
-      if (epoch === generation) {
-        if (timeout !== null) clearTimeout(timeout);
-        timeout = null;
-        controller = null;
-        busy = false;
-        submit.disabled = false;
-        more.disabled = false;
-      }
+      if (epoch === generation) finish();
     }
   };
   let composing = false,
@@ -338,6 +399,7 @@ export function mountSearchView(
       }, 0);
       return;
     }
+    imeEnter = false;
     event.preventDefault();
     form.requestSubmit();
   });
@@ -370,79 +432,73 @@ export function mountSearchView(
   more.onclick = () => {
     if (alive && !busy && cursor) void run(cursor);
   };
-  return Object.freeze({
-    invalidate: (change?: SearchChange) => {
-      if (!alive || !started) return;
-      const old = change ? rows.get(change.entryId) : undefined;
-      if (
-        change &&
-        old &&
-        change.contentState === "visible" &&
-        change.projectionVersion !== null &&
-        change.projectionVersion <= old.version
-      )
-        return;
-      const focusMore = document.activeElement === more;
-      if (change) {
-        const previous = fences.get(change.entryId);
-        // A deleted entry cannot match search, but its authorized replies can.
-        // Once hidden, a later tombstone cannot loosen this view's fence.
-        if (previous !== "hidden") {
-          if (change.contentState === "deleted")
-            fences.set(change.entryId, "deleted");
-          else if (change.contentState !== "visible" || change.projectionVersion === null)
-            fences.set(change.entryId, "hidden");
-          else if (previous !== "deleted")
-            fences.set(change.entryId, Math.max(previous ?? 0, change.projectionVersion));
-        }
-        if (fences.size > 500) {
-          cancel();
-          clearRows();
-          fences.clear();
-          query = "";
-          started = false;
-          status.textContent =
-            labels.changed ?? "Results changed. Search again.";
-          return;
-        } else if (
-          old &&
-          (change.projectionVersion === null ||
-            change.contentState !== "visible" ||
-            change.projectionVersion > old.version)
-        ) {
-          const focus = old.element.contains(document.activeElement);
-          const next = (
-            old.element.nextElementSibling ?? old.element.previousElementSibling
-          )?.querySelector("button");
-          old.element.remove();
-          rows.delete(change.entryId);
-          if (focus) {
-            if (next instanceof HTMLElement) next.focus();
-            else input.focus();
-          }
-        }
-        if (fences.get(change.entryId) === "hidden") {
-          for (const [id, row] of rows)
-            if (row.parentEntryId === change.entryId) {
-              const focused = row.element.contains(document.activeElement);
-              row.element.remove();
-              rows.delete(id);
-              if (focused) input.focus();
-            }
-        }
-      } else clearRows();
-      lease?.replace(
-        [...rows.keys()],
-        [...rows.values()].reduce((sum, row) => sum + row.bytes, 0),
-      );
-      if (started) {
-        cancel();
-        cursor = null;
-        more.hidden = true;
-        if (focusMore) input.focus();
-        status.textContent = labels.changed ?? "Results changed. Search again.";
+  function invalidate(change?: SearchChange) {
+    if (!alive || !started) return;
+    const old = change ? rows.get(change.entryId) : undefined;
+    if (
+      change &&
+      old &&
+      change.contentState === "visible" &&
+      change.projectionVersion !== null &&
+      change.projectionVersion <= old.version
+    )
+      return;
+    const focusMore = document.activeElement === more || controls.contains(document.activeElement);
+    if (change) {
+      const previous = fences.get(change.entryId);
+      // A deleted entry cannot match search, but its authorized replies can.
+      // Once hidden, a later tombstone cannot loosen this view's fence.
+      if (previous !== "hidden") {
+        if (change.contentState === "deleted")
+          fences.set(change.entryId, "deleted");
+        else if (change.contentState !== "visible" || change.projectionVersion === null)
+          fences.set(change.entryId, "hidden");
+        else if (previous !== "deleted")
+          fences.set(change.entryId, Math.max(previous ?? 0, change.projectionVersion));
       }
-    },
+      if (fences.size > 500) {
+        cancel();
+        clearRows();
+        fences.clear();
+        query = "";
+        started = false;
+        status.textContent =
+          changed;
+        return;
+      } else if (old) {
+        const focus = old.element.contains(document.activeElement);
+        const next = (
+          old.element.nextElementSibling ?? old.element.previousElementSibling
+        )?.querySelector("button");
+        old.element.remove();
+        rows.delete(change.entryId);
+        if (focus) {
+          if (next instanceof HTMLElement) next.focus();
+          else input.focus();
+        }
+      }
+      if (fences.get(change.entryId) === "hidden") {
+        for (const [id, row] of rows)
+          if (row.parentEntryId === change.entryId) {
+            const focused = row.element.contains(document.activeElement);
+            row.element.remove();
+            rows.delete(id);
+            if (focused) input.focus();
+          }
+      }
+    } else clearRows();
+    lease?.replace([...rows.keys()], retainedBytes());
+    cancel();
+    cursor = null;
+    more.hidden = true;
+    if (focusMore) input.focus();
+    status.textContent = changed;
+    if (change?.contentState !== "visible" && !rows.has(pending)) moving?.abort();
+    if (!rows.has(selected)) selected = "";
+    update();
+  }
+  return Object.freeze({
+    invalidate,
     updateAccessVersion: (version: string) => {
       if (version !== options.accessVersion) revoke();
     },
