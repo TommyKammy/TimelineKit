@@ -148,6 +148,26 @@ describe('static property sharing', () => {
     expect(run(2, { veryLongPropertyName: 99 })[1]).toBe(99);
   });
 
+  it('shares data keys and constant strings without changing special properties or tagged templates', async () => {
+    const { sharePropertyKeys } = await optimizer();
+    const source = [
+      'const sample={value:42}, sharedLongName=7;',
+      'const list=[', '{sharedLongName:1,__proto__:sample},'.repeat(12), '];',
+      'const labels=[', '`sharedLongName`,`__proto__`,'.repeat(12), '];',
+      'const tagged=parts=>parts.raw[0];',
+      'export function run(aa){const {sharedLongName:alias}=list[0];return`sharedLongName`in list[0]?',
+      '[labels[0],list[1].value,{sharedLongName},tagged`sharedLongName`,alias,',
+      '`sharedLongName${aa}`,list[0]?.sharedLongName]:null}',
+      'export const load=()=>import(`sharedLongName`);',
+    ].join('');
+    const code = sharePropertyKeys(source);
+    expect(code).toContain('import(`sharedLongName`)');
+    expect(code).not.toContain('sharedLongName:1');
+    const url = 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
+    const { run } = await import(/* @vite-ignore */ url);
+    expect(run(3)).toEqual(['sharedLongName', 42, { sharedLongName: 7 }, 'sharedLongName', 1, 'sharedLongName3', 1]);
+  });
+
   it('skips modules with static dependencies or observable lexical bindings', async () => {
     const { sharePropertyKeys } = await optimizer();
     const accesses = 'a.repeatedProperty();'.repeat(30);

@@ -122,6 +122,7 @@ Cumulative production fixture totals (combined gzip of emitted JS/CSS), not inst
 
 ## Documentation (Japanese)
 
+- [v0.4 development plan](docs/v0.4-development-plan.md) and [v0.3 development plan](docs/v0.3-development-plan.md)
 - [Public contracts](docs/contracts.md), [integration guide](docs/integration-guide.md), [reference host](docs/reference-host.md)
 - [Distribution](docs/distribution-guide.md), [compatibility](docs/compatibility.md), [release notes](docs/release-notes-v0.1.md)
 - [Acceptance tracking](docs/acceptance-tracking.md), [implementation progress](docs/progress.md)

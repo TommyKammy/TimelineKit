@@ -8,6 +8,14 @@ export default defineConfig({
   resolve: {
     alias: [
       {
+        find: '@timelinekit/element/history',
+        replacement: fromRoot('./packages/element/src/history.ts'),
+      },
+      {
+        find: '@timelinekit/core/controller/history',
+        replacement: fromRoot('./packages/core/src/controller/history.ts'),
+      },
+      {
         find: '@timelinekit/core/controller',
         replacement: fromRoot('./packages/core/src/controller/index.ts'),
       },

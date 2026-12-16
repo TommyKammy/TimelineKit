@@ -21,6 +21,7 @@
     "clean": "pnpm -r --if-present run clean",
     "smoke": "node scripts/smoke-node.mjs",
     "check:node22-consumers": "node scripts/check-node22-consumers.mjs",
+    "test:history": "node test/v04-history-probe.mjs",
     "test:browser": "playwright test",
     "verify:consumers": "pnpm build && node scripts/verify-consumers.mjs",
     "measure:bundles": "pnpm build && node scripts/measure-bundles.mjs --write",

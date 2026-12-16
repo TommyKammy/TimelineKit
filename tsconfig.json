@@ -13,11 +13,17 @@
       "node"
     ],
     "paths": {
+      "@timelinekit/core/controller/history": [
+        "./packages/core/src/controller/history.ts"
+      ],
       "@timelinekit/core": [
         "./packages/core/src/index.ts"
       ],
       "@timelinekit/core/controller": [
         "./packages/core/src/controller/index.ts"
+      ],
+      "@timelinekit/element/history": [
+        "./packages/element/src/history.ts"
       ],
       "@timelinekit/element": [
         "./packages/element/src/index.ts"

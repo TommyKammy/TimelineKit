@@ -22,6 +22,10 @@
       "types": "./dist/controller/index.d.ts",
       "import": "./dist/controller/index.js"
     },
+    "./controller/history": {
+      "types": "./dist/controller/history.d.ts",
+      "import": "./dist/controller/history.js"
+    },
     "./v2": {
       "types": "./dist/v2/index.d.ts",
       "import": "./dist/v2/index.js"
