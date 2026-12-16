@@ -14,7 +14,7 @@ All jobs are independent (no `needs`) and pin their own toolchain. Each job runs
 
 | Job | Runner | Node | Timeout | Gates |
 | --- | --- | --- | --- | --- |
-| `verify` | ubuntu-24.04 | `24.22.2` and `26.13.0` matrix, `fail-fast: false` | 20 min | `pnpm verify` (build, typecheck, unit tests, Node smoke, package boundaries), then `pnpm verify:consumers` |
+| `verify` | ubuntu-24.04 | `24.22.2` and `26.13.0` matrix, `fail-fast: false` | 20 min | `pnpm verify` (build, typecheck, unit tests, Node smoke, package boundaries), then `pnpm test:history`, `pnpm test:bookmarks` (SQLite), and `pnpm verify:consumers` |
 | `node22-consumers` | ubuntu-24.04 | install on `26.13.0`, then `22.23.0` | 15 min | on Node 22 LTS: build `@timelinekit/core` and `@timelinekit/element`, `pnpm check:node22-consumers` (engines, ES2022 lib, no `node:` / third-party imports, load every Node-importable entry), `pnpm smoke`, and their unit tests |
 | `browser` | ubuntu-24.04 | `26.13.0` | 35 min | `pnpm build`, `pnpm typecheck:integration`, `pnpm test:browser --workers=2`, `pnpm test:integration --workers=2` in that order |
 | `v02` (Nobita adapter and integration) | ubuntu-24.04 | `26.13.0` | 45 min | Pinned Nobita build, packed consumers, navigation and HTTP scenarios, keyboard, CSP and Trusted Types |

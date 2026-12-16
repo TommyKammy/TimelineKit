@@ -131,6 +131,23 @@ describe('optional browser ESM optimizer', () => {
 describe('static property sharing', () => {
   const optimizer = () => import(new URL('../scripts/optimize-optional-browser.mjs', import.meta.url).href);
 
+  it('keeps the original gzip fallback and preserves mixed key access across candidates', async () => {
+    const { optimizeOptionalBrowser, minifyWithTerser } = await optimizer();
+    const keys = Array.from({ length: 36 }, (_, i) => 'flag' + i);
+    const reads = [...keys, ...keys.slice().reverse()].map(key =>
+      '{' + key + ':aa?.' + key + '??ab.defaultValue,veryLongFallbackProperty:ab.defaultValue}');
+    const source = 'export function flags(aa,ab){return [' + reads.join(',') + ']}';
+    const code = await optimizeOptionalBrowser(source);
+    expect(gzipSync(code).length).toBeLessThanOrEqual(gzipSync(await minifyWithTerser(source)).length);
+    const url = 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
+    const { flags } = await import(/* @vite-ignore */ url);
+    expect(flags({ flag12: 0 }, { defaultValue: 3 })).toEqual(
+      [...keys, ...keys.slice().reverse()].map(key => ({
+        [key]: key === 'flag12' ? 0 : 3, veryLongFallbackProperty: 3,
+      })),
+    );
+  });
+
   it('can omit marginal aliases without changing the public object keys', async () => {
     const { sharePropertyKeys } = await optimizer();
     const source = 'export const rows=[' + '{frequentProperty:1,rareProperty:2},'.repeat(6) + '];';

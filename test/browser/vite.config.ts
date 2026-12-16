@@ -13,6 +13,18 @@ export default defineConfig({
   resolve: {
     alias: [
       {
+        find: '@timelinekit/element/bookmark',
+        replacement: `${root}/packages/element/src/bookmark.ts`,
+      },
+      {
+        find: '@timelinekit/element/navigation',
+        replacement: `${root}/packages/element/src/navigation.ts`,
+      },
+      {
+        find: '@timelinekit/core/controller/bookmark',
+        replacement: `${root}/packages/core/src/controller/bookmark.ts`,
+      },
+      {
         find: '@timelinekit/core/controller/history',
         replacement: `${root}/packages/core/src/controller/history.ts`,
       },
@@ -35,6 +47,10 @@ export default defineConfig({
       {
         find: '@timelinekit/element/locales/ja',
         replacement: `${root}/packages/element/src/locales/ja.ts`,
+      },
+      {
+        find: '@timelinekit/element/define',
+        replacement: `${root}/packages/element/src/define.ts`,
       },
       {
         find: '@timelinekit/element',

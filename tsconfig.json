@@ -13,6 +13,15 @@
       "node"
     ],
     "paths": {
+      "@timelinekit/element/bookmark": [
+        "./packages/element/src/bookmark.ts"
+      ],
+      "@timelinekit/element/navigation": [
+        "./packages/element/src/navigation.ts"
+      ],
+      "@timelinekit/core/controller/bookmark": [
+        "./packages/core/src/controller/bookmark.ts"
+      ],
       "@timelinekit/core/controller/history": [
         "./packages/core/src/controller/history.ts"
       ],

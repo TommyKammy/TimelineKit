@@ -25,6 +25,7 @@ import type {
   TimelinePage,
 } from '@timelinekit/core';
 import { validateV2Error } from '@timelinekit/core/v2';
+import { bookmarkFeatures, type BookmarkStore } from '@timelinekit/core/controller/bookmark';
 import type { V2Error } from '@timelinekit/core/v2';
 import { normalizeSearchQuery, matchSearchText } from '@timelinekit/core/v2/search';
 import { validateMarkReadCommand } from '@timelinekit/core/v2/conversation';
@@ -247,6 +248,13 @@ assert(statusCalls === 1, 'lookup is performed once');
 const entryCount = controller.getState().entries.length;
 controller.destroy();
 assert(controller.getState().phase === 'destroyed', 'destroy is effective');
+
+const bookmarks: BookmarkStore = {
+  async read() { throw Error('capability checks must not read the store'); },
+};
+assert(!bookmarkFeatures(provider, bookmarks).resume, 'legacy provider cannot resume');
+const resumeOnly = bookmarkFeatures({ ...provider, listAround: provider.list }, bookmarks, true);
+assert(resumeOnly.resume && !resumeOnly.save, 'read-only store supports resume without mutation');
 
 const globals = globalThis as Record<string, unknown>;
 assert(globals['window'] === undefined, 'no window global is required');

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TimelineKit 自分用のしおり（試作）</title>
+<style>
+  body { max-width: 44rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.6 system-ui, sans-serif; color: #18273b }
+  h1 { font-size: 1.4rem; margin-bottom: .25rem }
+  p { margin: 0 0 1rem }
+  nav { display: flex; flex-wrap: wrap; gap: .5rem }
+  button { font: inherit; padding: .45rem .75rem; background: white; border: 1px solid #547ba7; border-radius: .45rem; color: #154c80; cursor: pointer }
+  button:hover { background: #edf5ff }
+  button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px }
+  output { display: block; min-height: 1.6em; margin: .5rem 0 }
+  @media (prefers-color-scheme: dark) {
+    body { color: #edf5ff; background: #141d28 }
+    button { color: #edf5ff; background: #213348 }
+    button:hover { background: #364a5e }
+  }
+</style>
+<h1>読みかけの位置に戻る</h1>
+<p>固定データの試作です。このタブにだけしおりを保存します。</p>
+<nav></nav>
+<output></output>
+<timeline-kit></timeline-kit>
+<script type="module">
+  import first from '../../../packages/core/fixtures/pages/first-page.json';
+  import './main.js';
+  startBookmark(first, new URLSearchParams(location.search).has('legacy'));
+</script>
+</html>

@@ -118,6 +118,7 @@ See the [M4 Prood integration and measurements](docs/measurements/v0.3-m4.md) an
 pnpm typecheck
 pnpm test
 pnpm verify      # build + typecheck + unit tests + Node smoke + package boundaries
+pnpm test:bookmarks # SQLite bookmark storage scenarios (add --postgres for local Docker)
 pnpm verify:t4   # verify + tarball consumers + bundle check + integration tests
 ```
 
@@ -139,7 +140,8 @@ Cumulative production fixture totals (combined gzip of emitted JS/CSS), not inst
 
 ## Documentation (Japanese)
 
-- [v0.4 development plan](docs/v0.4-development-plan.md) and [v0.3 development plan](docs/v0.3-development-plan.md)
+- [v0.5 development plan](docs/v0.5-development-plan.md) · [M0 storage](docs/measurements/v0.5-m0.md) · [M1 bundles and browser tests](docs/measurements/v0.5-m1.md)
+- [v0.4 plan](docs/v0.4-development-plan.md) · [v0.3 plan](docs/v0.3-development-plan.md)
 - [Public contracts](docs/contracts.md), [integration guide](docs/integration-guide.md), [reference host](docs/reference-host.md)
 - [Distribution](docs/distribution-guide.md), [compatibility](docs/compatibility.md), [release notes](docs/release-notes-v0.1.md)
 - [Acceptance tracking](docs/acceptance-tracking.md), [implementation progress](docs/progress.md)

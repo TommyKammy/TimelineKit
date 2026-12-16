@@ -22,6 +22,10 @@
       "types": "./dist/controller/index.d.ts",
       "import": "./dist/controller/index.js"
     },
+    "./controller/bookmark": {
+      "types": "./dist/controller/bookmark.d.ts",
+      "import": "./dist/controller/bookmark.js"
+    },
     "./controller/history": {
       "types": "./dist/controller/history.d.ts",
       "import": "./dist/controller/history.js"

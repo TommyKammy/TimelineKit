@@ -57,6 +57,7 @@ const EXPECTED_RUNTIME_EXPORTS = {
       'createEntryNavigation',
       'resolveEntryUrl',
     ],
+    './controller/bookmark': ['bookmarkFeatures'],
     './controller/history': ['historyFeatures'],
     './controller/activity-summary': ['readActivitySummary'],
     './v2': [
@@ -150,6 +151,8 @@ const EXPECTED_RUNTIME_EXPORTS = {
       'createTimeline',
     ],
     './define': [],
+    './navigation': ['captureEntryFocus'],
+    './bookmark': ['bookmarkAction'],
     './history': ['mountHistoryPeriods', 'mountActivitySummary'],
     './locales/ja': ['ja'],
   },

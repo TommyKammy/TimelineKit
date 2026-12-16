@@ -8,6 +8,18 @@ export default defineConfig({
   resolve: {
     alias: [
       {
+        find: '@timelinekit/element/bookmark',
+        replacement: fromRoot('./packages/element/src/bookmark.ts'),
+      },
+      {
+        find: '@timelinekit/element/navigation',
+        replacement: fromRoot('./packages/element/src/navigation.ts'),
+      },
+      {
+        find: '@timelinekit/core/controller/bookmark',
+        replacement: fromRoot('./packages/core/src/controller/bookmark.ts'),
+      },
+      {
         find: '@timelinekit/element/history',
         replacement: fromRoot('./packages/element/src/history.ts'),
       },

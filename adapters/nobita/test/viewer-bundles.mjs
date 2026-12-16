@@ -89,6 +89,7 @@ export async function buildViewerBundles(build, temp) {
     const root = Object.keys(outputs).find(path => basename(path) === name + '.js');
     const graph = traceOutputs(outputs, root);
     for (const id of graph.modules.keys()) assert(!id.endsWith('/history.js'), id);
+    checkOptionalModules(graph.modules, 'off');
     const { initial, onReply, all, editor } = graph;
     if (['eager', 'eagerCombined', 'split'].includes(name)) assertLiteEditor(graph, name === 'split');
     if (name === 'eager' || name === 'eagerCombined') assert(editor.has(root), 'missing synchronous editor');
@@ -130,17 +131,29 @@ export async function buildViewerBundles(build, temp) {
   return { metrics, brotli, gzipBest, files };
 }
 
+function checkOptionalModules(modules, mode) {
+  assert.equal(modules.has('@timelinekit/element/dist/navigation.js'), mode !== 'off');
+  assert.equal(modules.has('@timelinekit/element/dist/bookmark.js'), mode === 'bookmark');
+  assert.equal(modules.has('@timelinekit/core/dist/controller/bookmark.js'), mode === 'bookmark');
+}
+
 // Keep the v0.2.1 consumer intact. Also measure all new exports together with the original ones.
-export async function buildFullWithViewer(build, temp, packedCore, links, history = false) {
+export async function buildFullWithViewer(build, temp, packedCore, links, history = false, mode = 'off') {
   const original = await readFile(join(temp, 'installed-full.js'), 'utf8');
   const entry = join(temp, 'installed-viewer.js');
   const host = links ? `import * as links from ${JSON.stringify(links)};globalThis.links=links;` : '';
   const extra = history ? "import * as api from '@timelinekit/core/controller/history';import * as ui from '@timelinekit/element/history';globalThis.historyKit={api,ui};" : '';
-  await writeFile(entry, original + `import * as viewer from '${adapter}/viewer';globalThis.viewer=viewer;` + host + extra);
+  const navigation = mode === 'off' ? '' :
+    "import * as nav from '@timelinekit/element/navigation';globalThis.timelineNavigation=nav;";
+  const bookmark = mode === 'bookmark' ?
+    "import * as store from '@timelinekit/core/controller/bookmark';import * as mark from '@timelinekit/element/bookmark';globalThis.bookmarkKit={store,mark};" : '';
+  await writeFile(entry, original + `import * as viewer from '${adapter}/viewer';globalThis.viewer=viewer;` + host + extra + navigation + bookmark);
   const result = await build({
     entryPoints: [entry], bundle: true, format: 'esm', platform: 'browser',
     minify: true, metafile: true, write: false, plugins: [packedCore, optionalBrowserCss],
   });
-  assertLiteEditor(traceOutputs(result.metafile.outputs, Object.keys(result.metafile.outputs)[0]), false);
+  const graph = traceOutputs(result.metafile.outputs, Object.keys(result.metafile.outputs)[0]);
+  assertLiteEditor(graph, false);
+  checkOptionalModules(graph.modules, mode);
   return optimizeOptionalBrowser(result.outputFiles[0].text);
 }

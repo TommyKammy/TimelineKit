@@ -297,6 +297,7 @@ describe('package metadata', () => {
       [
         '.',
         './controller',
+        './controller/bookmark',
         './controller/history',
         './controller/activity-summary',
         './v2',
@@ -320,7 +321,7 @@ describe('package metadata', () => {
       ].sort(),
     );
     expect(Object.keys(elementPackage.exports).sort()).toEqual(
-      ['.', './define', './history', './locales/ja', './package.json'].sort(),
+      ['.', './define', './history', './navigation', './bookmark', './locales/ja', './package.json'].sort(),
     );
     expect(corePackage.exports['.'].import).toBe('./dist/index.js');
     expect(corePackage.exports['.'].types).toBe('./dist/index.d.ts');

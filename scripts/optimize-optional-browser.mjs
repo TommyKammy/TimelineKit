@@ -28,10 +28,10 @@ export async function minifyWithTerser(source) {
 // constants. obj.field becomes obj[key] with key === "field". No key is
 // renamed. Avoid cyclic imports (bindings might be used before initialization)
 // and eval (which can observe new bindings). Input is already minified ASCII.
-export function sharePropertyKeys(code, { entryWithoutImporters = false } = {}, minSavings = 30) {
-  if (code.startsWith('#!') || /[^\x00-\x7f]/.test(code)) return code;
+function indexPropertyKeys(code, { entryWithoutImporters = false } = {}) {
+  if (code.startsWith('#!') || /[^\x00-\x7f]/.test(code)) return;
   const program = parseAst(code);
-  if (!entryWithoutImporters && program.body.some(node => node.type === 'ImportDeclaration' || node.source)) return code;
+  if (!entryWithoutImporters && program.body.some(node => node.type === 'ImportDeclaration' || node.source)) return;
   const used = new Set(['do', 'if', 'in']);
   const accesses = new Map();
   function record(key, start, end, literal = false) {
@@ -64,15 +64,27 @@ export function sharePropertyKeys(code, { entryWithoutImporters = false } = {}, 
     for (const child of Object.values(node)) visit(child, node);
   }
   visit(program);
-  if (used.has('eval')) return code;
+  if (!used.has('eval')) return { accesses, used };
+}
 
-  // First use keeps aliases for nearby accesses close together.
+export function sharePropertyKeys(code, options, minSavings = 30) {
+  return renderKeys(code, indexPropertyKeys(code, options), minSavings);
+}
+
+function renderKeys(code, index, minSavings, spread = false, lastUse = false) {
+  if (!index) return code;
+  const { accesses, used } = index;
   const declarations = [], edits = [];
   const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ$_0123456789';
   let i = 0;
-  const ordered = [...accesses].sort((a, b) => a[1][0].start - b[1][0].start);
+  const position = lastUse ? -1 : 0;
+  const ordered = [...accesses].sort((a, b) => a[1].at(position).start - b[1].at(position).start);
   for (const [key, refs] of ordered) {
-    if ((key.length - 3) * (refs.length - 1) <= minSavings) continue;
+    // Closely clustered keys often compress well as-is. Discount them over
+    // half a DEFLATE window in the spread candidates (input is ASCII).
+    const span = refs.at(-1).end - refs[0].start;
+    const weight = spread ? (key.length - 2) * Math.min(1, span / 16384) : key.length - 3;
+    if (weight * (refs.length - 1) <= minSavings) continue;
     let id;
     do {
       if (i >= 26 * alphabet.length) return code;
@@ -112,15 +124,16 @@ export async function optimizeOptionalBrowser(source, options) {
   const compact = compactBundle(code);
   const size = gzipSync(code).length, compactSize = gzipSync(compact).length;
   const best = compactSize < size ? compact : code;
-  // Shorter source isn't always smaller after gzip. Compare dense and sparse
-  // alias tables against the same input, keeping the unmodified fallback.
+  // Parse once. Keep the two historical candidates and try locality-aware
+  // variants ordered by first and last use for full and split bundles.
   let output = best, bytes = Math.min(size, compactSize);
-  let previous;
-  for (const threshold of [30, 60]) {
-    const shared = sharePropertyKeys(best, options, threshold);
-    if (shared === best) break;
-    if (shared === previous) continue;
-    previous = shared;
+  const index = indexPropertyKeys(best, options);
+  if (!index) return best;
+  const seen = new Set([best]);
+  for (const args of [[30], [60], [21, true], [45, true, true]]) {
+    const shared = renderKeys(best, index, ...args);
+    if (seen.has(shared)) continue;
+    seen.add(shared);
     for (const candidate of [shared, compactBundle(shared)]) {
       const length = gzipSync(candidate).length;
       if (length < bytes) {

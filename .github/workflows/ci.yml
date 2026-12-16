@@ -54,6 +54,8 @@ jobs:
         run: pnpm verify
       - name: Verify history SQL fixtures
         run: pnpm test:history
+      - name: Verify bookmark storage fixtures (SQLite)
+        run: pnpm test:bookmarks
       - name: Install Chromium for the packed-consumer check
         run: pnpm exec playwright install --with-deps chromium
       - name: Packed-consumer check
