@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "phase": "T4-P02",
-  "measuredAt": "2026-12-16T11:52:34.091Z",
+  "measuredAt": "2026-12-16T14:15:38.546Z",
   "command": "pnpm measure:bundles",
   "toolchain": {
     "node": "v26.13.0",
@@ -59,8 +59,8 @@
     "coreOverrideReason": "Both packages remain private/unpublished, so the element tarball declares @timelinekit/core at the packed version and the consumer maps it to the local core tarball with pnpm.overrides.",
     "externalRuntimeDependencies": [],
     "installedVersions": {
-      "core": "0.3.0",
-      "element": "0.3.0"
+      "core": "0.4.0",
+      "element": "0.4.0"
     },
     "runtimeDependencies": {
       "core": [],

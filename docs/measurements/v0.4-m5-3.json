@@ -1,0 +1,724 @@
+{
+  "date": "2026-12-16",
+  "timelineKitBase": "5762b0e3d78ac03af77747afec70351d95fd99b5",
+  "proodBase": "ac81545ea096d498dbd676a327e89261f5c863f2",
+  "rollbackTarget": "dfd8c411faa401e80fb76c9745d46be669deccd2",
+  "packages": {
+    "timelinekit-core-0.4.0-rc.1.tgz": {
+      "bytes": 141716,
+      "sha256": "b6398f0dbff94f3ad0276260686adcd3d3d849c87c31dd5743d3ff732ca0409b"
+    },
+    "timelinekit-element-0.4.0-rc.1.tgz": {
+      "bytes": 91700,
+      "sha256": "470bbb0994eb8b2632cf017f7ed4fc53d5db0ff1a859bc7ba9dfcb7a1de8d19d"
+    },
+    "timelinekit-nobita-adapter-0.4.0-rc.1.tgz": {
+      "bytes": 96232,
+      "sha256": "63e85893cf6adf1fed1acb051e13c3c3dc7e376bc36c9e3ee26cfdadf762560f"
+    }
+  },
+  "nobita": "d8ea07e97ce31a320ef426c399196e0fe53af403",
+  "gzipBytes": {
+    "split": {
+      "initial": 60923,
+      "reply": 86217,
+      "other": 43694,
+      "total": 190834
+    },
+    "history": 193413,
+    "historyDelta": 161828
+  },
+  "proodChrome": {
+    "0.3.0": {
+      "version": "159.0.8154.59",
+      "reads": [
+        "timeline",
+        "timeline"
+      ],
+      "shell": {
+        "js": 344299,
+        "css": 244621,
+        "jsGzip": 97948,
+        "cssGzip": 42060,
+        "requests": 31
+      },
+      "list": {
+        "js": 505587,
+        "css": 244621,
+        "jsGzip": 150269,
+        "cssGzip": 42060,
+        "requests": 39
+      },
+      "search": {
+        "js": 521863,
+        "css": 244621,
+        "jsGzip": 155679,
+        "cssGzip": 42060,
+        "requests": 41
+      },
+      "comments": {
+        "js": 801183,
+        "css": 244621,
+        "jsGzip": 224536,
+        "cssGzip": 42060,
+        "requests": 44
+      },
+      "expanded": {
+        "js": 801183,
+        "css": 244621,
+        "jsGzip": 224536,
+        "cssGzip": 42060,
+        "requests": 44
+      },
+      "hashes": {
+        "/assets/shell-YGTAUKAL.css": "e3c4df80fdbfe2f3832607ff3fc70c0922945851e9ff2bf81a31c33df456a45d",
+        "/assets/shell-YKGZ5VEU.js": "9f6f3a8a855e331320710a3d97b5594f2c8eb79db058d8d5c3718fbe0d13d732",
+        "/chunks/chunk-JQGDSJ2N.js": "4c6d7ccbcc6f2bddf9d7c44ca88a59b52cc1ad120dc16e4add853b9f6354c940",
+        "/chunks/chunk-5KDFBWHA.js": "043b245c925c93ab460e655c65e58b6496b03e61affa415d181ae8ad8375555a",
+        "/chunks/chunk-5GF3RM3H.js": "13665201eeaae2057841f34e8ddf60c61bc86b9247ba65994fc2dc1f9a1de3d1",
+        "/chunks/chunk-XAWE4EAK.js": "9ec1c5760661739327050e0bfc643cdfb827f8f501fe1a57c28be01371f89128",
+        "/chunks/shell-workspace-AHAGEPV5.js": "ef44bf8401ef9b5ad32a1be22341e4c7c875e8cfa102295425aa51e57d128902",
+        "/chunks/chunk-WX5YBKL3.js": "9ebaa65147d24d5123f165005dd2461a4ead053561385a24044bcaf90d409946",
+        "/chunks/chunk-RNWKWBCX.js": "9204615e5c22726b94c60791e8d423f8fcd89f76bb92162632ad5472b1a1c8ee",
+        "/chunks/chunk-MUITRJAY.js": "ba56da49af738177a074f6c27060c296ae070bc5138b403470036147a26def7e",
+        "/chunks/chunk-I27KSKE2.js": "1297eecb1e14436900679f5e094d3149956bc2580e6a0ce61ed171b9eb12bba0",
+        "/chunks/chunk-LXXQVYQ2.js": "2943cabf246c988ca38548bee0d9ec7a640e494f276eec7c2ee2cac52d52134f",
+        "/chunks/chunk-7EVB6KB2.js": "446f4bea2fc83586c18b422e08ae8d29fbb5b81d5c88c306df85febe140d3994",
+        "/chunks/chunk-ZMHCZDS2.js": "a3ec738de86f0af170b5cb477816226ffd428a66de367a9aae5b997b4f8c7c4a",
+        "/chunks/chunk-2YENX5FN.js": "166cb0d01212c6381fe1c0229f75bac59da9e541d749890aaf8c63eb4837153f",
+        "/chunks/chunk-WYYNI3IM.js": "094d9fa6249e02609d0a3395846d0e629f0552a2f88da902fc9e9a5b7ec5101b",
+        "/chunks/chunk-GNGYS3LZ.js": "65760619b3bff7836ce7ac8422b8e261f13ab99b805865c8e166adf8cecfb4e8",
+        "/chunks/chunk-MGM3NHTR.js": "5dcc21541de5c7dabdd4decdd7351a7ad14f739c696f0067a3a210aa192a831b",
+        "/chunks/chunk-DGY73SDZ.js": "4e87a95fd24a0393a1baf32371dc5c5a6ffeaa25dc36ff2865cfa0af3c97b395",
+        "/chunks/chunk-LT6QKUFU.js": "9ecda1a6ddd547c8d7c18438b0743e0f4ecdff5071325050312f85625c83a380",
+        "/chunks/chunk-FUEX7JGS.js": "3390f2c4f25e91e70cc61bfc5ebc9d17b69c5c141fcddae332092a9f762f5fcc",
+        "/chunks/chunk-TGSABSIO.js": "c924b16394cb4462e5e9236e42d3dcf07755792c38da14b3350ddbce740dd77e",
+        "/chunks/chunk-DJIHB5OX.js": "b48a6cfc854d22bd4c9bfbb5dcb0c824377a25e832785d2126622916ff135921",
+        "/chunks/chunk-7UQLPHYW.js": "bf1be360995e72cc2ea07a61485526ab8b71826b4bca04a8a5c752e39c69bf60",
+        "/assets/views-I6FL3M6Z.css": "b51d092d791373b14ca1d4a150b5922db66a300954937b25f6a7c78d9c58a1ed",
+        "/chunks/login-form-CN2RNMUQ.js": "1d28c4f2ba708f2628e8b5aed7657aaa509abfea4378b8c1dbca9e3b00436f65",
+        "/chunks/views-en-RFVSWVJM.js": "6559b8f678b5a0c27fa9a987e811def8336a05412c3e4e9b69cf9fb59cd78cc1",
+        "/chunks/chunk-T4AXFEJ4.js": "0028b50b9a46006cfa14280c26ba35453a0d1487df637696a56a3ffc4ece380f",
+        "/chunks/chunk-TXPI52ZI.js": "78fd2318595414a9c3fdb4e2df687c6321c05b9dd0fd188fbe86a8cb56c91966",
+        "/chunks/chunk-4EAPMOL3.js": "e31592c6a9cfbe0c73446647ec23e4bce70a0d40a158668fa174cf113f58d8fb",
+        "/chunks/chunk-U6SRLHHL.js": "0d3d6264895929797d700adbcdc6f765cfd62ef5b9895d185e56c3606a08f9fd",
+        "/chunks/project-sidebar-YMLMD35F.js": "da0b74a62590503863b159a711a42c9658c1939f9d269951073d5b3d20e2ac2b",
+        "/chunks/realtime-IVB2A2YP.js": "d315a0d7576ad011197890ca4255b26fe8f16c8c63754e12a1a691a5d067c420",
+        "/chunks/task-list-TP76HRJ5.js": "302995c97eb3cc3b4433314af14cd398fb299f4f2f897f5e7415713ddea196a5",
+        "/chunks/clipboard-3ARSMT7Y.js": "bd47fbf36b21cf2db2dfe839531fb4b9b2f4349c9667466a036c6f1b6951f0ba",
+        "/chunks/chunk-ODCYOJPP.js": "b16a67e3ae910f536bba70f23b91aa8f4cda82b43a3fd100fdf02f04ee715f32",
+        "/chunks/chunk-TFPPLGS4.js": "8d963e2baad06a8d70835325d3cc3c3891d8f44795a93e5d20dc730dc85a88ab",
+        "/chunks/chunk-OKTOE7PW.js": "0ea6ac11673c76243d284751c99105e91d55b5e6ca6725f20f106642b116e979",
+        "/chunks/chunk-LXRVHOTV.js": "695ab853715b7658f6c4bd0eaed61a6713feaa371c9432bc2e137f619454de0e",
+        "/chunks/chunk-KKNORB5U.js": "938842eeba7b79367e0a9643598c235ac48904d8a894491aeeb2665db9fd822c",
+        "/chunks/chunk-R5ZR3CLM.js": "5621a9e82019613f46b8ca26687237c535ffa73515ed3f5750cd06c60e4843b1",
+        "/chunks/chunk-XDGWNH35.js": "96150417b4f7021f603f389014c2b0e936c5ae4d8d96a330ef9b870a46ef1883",
+        "/chunks/chunk-76BRYZDV.js": "127aadc77cfb5dca704208823518a30d38729b16ab1566a3e3a36a1c990e41b4",
+        "/chunks/search-dialog-3VASH4RH.js": "f8a2f7193e430c5a8a622d835e98a2fc7ed4c2f207a857280572b8c620a6bfeb",
+        "/chunks/task-pane-3NSO6O5P.js": "51ed5d5df16c80219a9d121085e9339adf718175c44111a3722d0ac0b7c2b653",
+        "/chunks/chunk-ZPLXJOFR.js": "69f1052664fc23aee1d4ae2ea2b3257367f03eb8e6299ce87377d40003113cee",
+        "/chunks/browser-5RJUPIFJ.js": "73c7952d9c2b2d7185899c6a66040d4d6c450c46ac795940cd3e71511137d710"
+      },
+      "trials": 4
+    },
+    "0.4.0-rc.1": {
+      "version": "159.0.8154.59",
+      "reads": [
+        "timeline",
+        "timeline",
+        "summary"
+      ],
+      "shell": {
+        "js": 344299,
+        "css": 245217,
+        "jsGzip": 97945,
+        "cssGzip": 42154,
+        "requests": 31
+      },
+      "list": {
+        "js": 505587,
+        "css": 245217,
+        "jsGzip": 150266,
+        "cssGzip": 42154,
+        "requests": 39
+      },
+      "search": {
+        "js": 521863,
+        "css": 245217,
+        "jsGzip": 155676,
+        "cssGzip": 42154,
+        "requests": 41
+      },
+      "comments": {
+        "js": 808476,
+        "css": 245217,
+        "jsGzip": 227250,
+        "cssGzip": 42154,
+        "requests": 45
+      },
+      "expanded": {
+        "js": 814272,
+        "css": 245217,
+        "jsGzip": 229970,
+        "cssGzip": 42154,
+        "requests": 46
+      },
+      "hashes": {
+        "/assets/shell-YGTAUKAL.css": "e3c4df80fdbfe2f3832607ff3fc70c0922945851e9ff2bf81a31c33df456a45d",
+        "/assets/shell-W2CRNA2E.js": "459b2b8dfe6d7cf5187eba7d30eb3954fdd50c050e6596e2d9af40281092cbf1",
+        "/chunks/chunk-JQGDSJ2N.js": "4c6d7ccbcc6f2bddf9d7c44ca88a59b52cc1ad120dc16e4add853b9f6354c940",
+        "/chunks/chunk-5KDFBWHA.js": "043b245c925c93ab460e655c65e58b6496b03e61affa415d181ae8ad8375555a",
+        "/chunks/chunk-5GF3RM3H.js": "13665201eeaae2057841f34e8ddf60c61bc86b9247ba65994fc2dc1f9a1de3d1",
+        "/chunks/chunk-XAWE4EAK.js": "9ec1c5760661739327050e0bfc643cdfb827f8f501fe1a57c28be01371f89128",
+        "/chunks/shell-workspace-A3MOED7S.js": "531b7dd1d556234848438283ca9768ffb5a86ac7d9c0aae4ee570fa7a0155e68",
+        "/chunks/chunk-WX5YBKL3.js": "9ebaa65147d24d5123f165005dd2461a4ead053561385a24044bcaf90d409946",
+        "/chunks/chunk-RNWKWBCX.js": "9204615e5c22726b94c60791e8d423f8fcd89f76bb92162632ad5472b1a1c8ee",
+        "/chunks/chunk-MUITRJAY.js": "ba56da49af738177a074f6c27060c296ae070bc5138b403470036147a26def7e",
+        "/chunks/chunk-I27KSKE2.js": "1297eecb1e14436900679f5e094d3149956bc2580e6a0ce61ed171b9eb12bba0",
+        "/chunks/chunk-LXXQVYQ2.js": "2943cabf246c988ca38548bee0d9ec7a640e494f276eec7c2ee2cac52d52134f",
+        "/chunks/chunk-7EVB6KB2.js": "446f4bea2fc83586c18b422e08ae8d29fbb5b81d5c88c306df85febe140d3994",
+        "/chunks/chunk-ZMHCZDS2.js": "a3ec738de86f0af170b5cb477816226ffd428a66de367a9aae5b997b4f8c7c4a",
+        "/chunks/chunk-2YENX5FN.js": "166cb0d01212c6381fe1c0229f75bac59da9e541d749890aaf8c63eb4837153f",
+        "/chunks/chunk-WYYNI3IM.js": "094d9fa6249e02609d0a3395846d0e629f0552a2f88da902fc9e9a5b7ec5101b",
+        "/chunks/chunk-GNGYS3LZ.js": "65760619b3bff7836ce7ac8422b8e261f13ab99b805865c8e166adf8cecfb4e8",
+        "/chunks/chunk-MGM3NHTR.js": "5dcc21541de5c7dabdd4decdd7351a7ad14f739c696f0067a3a210aa192a831b",
+        "/chunks/chunk-DGY73SDZ.js": "4e87a95fd24a0393a1baf32371dc5c5a6ffeaa25dc36ff2865cfa0af3c97b395",
+        "/chunks/chunk-LT6QKUFU.js": "9ecda1a6ddd547c8d7c18438b0743e0f4ecdff5071325050312f85625c83a380",
+        "/chunks/chunk-FUEX7JGS.js": "3390f2c4f25e91e70cc61bfc5ebc9d17b69c5c141fcddae332092a9f762f5fcc",
+        "/chunks/chunk-TGSABSIO.js": "c924b16394cb4462e5e9236e42d3dcf07755792c38da14b3350ddbce740dd77e",
+        "/chunks/chunk-DJIHB5OX.js": "b48a6cfc854d22bd4c9bfbb5dcb0c824377a25e832785d2126622916ff135921",
+        "/chunks/chunk-7UQLPHYW.js": "bf1be360995e72cc2ea07a61485526ab8b71826b4bca04a8a5c752e39c69bf60",
+        "/assets/views-BI4WXHR4.css": "541afc1e1292beb38e108e0b833b7633638f46d6859667843aacceec5da23989",
+        "/chunks/login-form-CN2RNMUQ.js": "1d28c4f2ba708f2628e8b5aed7657aaa509abfea4378b8c1dbca9e3b00436f65",
+        "/chunks/views-en-RFVSWVJM.js": "6559b8f678b5a0c27fa9a987e811def8336a05412c3e4e9b69cf9fb59cd78cc1",
+        "/chunks/chunk-T4AXFEJ4.js": "0028b50b9a46006cfa14280c26ba35453a0d1487df637696a56a3ffc4ece380f",
+        "/chunks/chunk-TXPI52ZI.js": "78fd2318595414a9c3fdb4e2df687c6321c05b9dd0fd188fbe86a8cb56c91966",
+        "/chunks/chunk-4EAPMOL3.js": "e31592c6a9cfbe0c73446647ec23e4bce70a0d40a158668fa174cf113f58d8fb",
+        "/chunks/chunk-U6SRLHHL.js": "0d3d6264895929797d700adbcdc6f765cfd62ef5b9895d185e56c3606a08f9fd",
+        "/chunks/project-sidebar-YMLMD35F.js": "da0b74a62590503863b159a711a42c9658c1939f9d269951073d5b3d20e2ac2b",
+        "/chunks/realtime-IVB2A2YP.js": "d315a0d7576ad011197890ca4255b26fe8f16c8c63754e12a1a691a5d067c420",
+        "/chunks/task-list-TP76HRJ5.js": "302995c97eb3cc3b4433314af14cd398fb299f4f2f897f5e7415713ddea196a5",
+        "/chunks/clipboard-3ARSMT7Y.js": "bd47fbf36b21cf2db2dfe839531fb4b9b2f4349c9667466a036c6f1b6951f0ba",
+        "/chunks/chunk-ODCYOJPP.js": "b16a67e3ae910f536bba70f23b91aa8f4cda82b43a3fd100fdf02f04ee715f32",
+        "/chunks/chunk-TFPPLGS4.js": "8d963e2baad06a8d70835325d3cc3c3891d8f44795a93e5d20dc730dc85a88ab",
+        "/chunks/chunk-OKTOE7PW.js": "0ea6ac11673c76243d284751c99105e91d55b5e6ca6725f20f106642b116e979",
+        "/chunks/chunk-LXRVHOTV.js": "695ab853715b7658f6c4bd0eaed61a6713feaa371c9432bc2e137f619454de0e",
+        "/chunks/chunk-KKNORB5U.js": "938842eeba7b79367e0a9643598c235ac48904d8a894491aeeb2665db9fd822c",
+        "/chunks/chunk-R5ZR3CLM.js": "5621a9e82019613f46b8ca26687237c535ffa73515ed3f5750cd06c60e4843b1",
+        "/chunks/chunk-XDGWNH35.js": "96150417b4f7021f603f389014c2b0e936c5ae4d8d96a330ef9b870a46ef1883",
+        "/chunks/chunk-76BRYZDV.js": "127aadc77cfb5dca704208823518a30d38729b16ab1566a3e3a36a1c990e41b4",
+        "/chunks/search-dialog-3VASH4RH.js": "f8a2f7193e430c5a8a622d835e98a2fc7ed4c2f207a857280572b8c620a6bfeb",
+        "/chunks/task-pane-B7FD4VXW.js": "97511d14ceca5a845ca95f9a1872dd7cae4d3fcf7677e07f1cb0d3cd5bb9e844",
+        "/chunks/chunk-ZPLXJOFR.js": "69f1052664fc23aee1d4ae2ea2b3257367f03eb8e6299ce87377d40003113cee",
+        "/chunks/browser-UPRI3N5F.js": "328517d506974d054fd62f797156331f76f1e9772604a81aba935e433bdbab32",
+        "/chunks/chunk-MSMC7RHO.js": "4308b16483780fe1f850bead7f6f8d783be96a8ab686a98c1da520dd184bd1df",
+        "/chunks/history-SYL53OK5.js": "b4b5beb4284f059defba0f06cece67cc65158d7bb0f262b838b98ca6dda27f0b"
+      },
+      "trials": 4
+    }
+  },
+  "rollback": {
+    "SQLite": [
+      {
+        "version": "0.3.0",
+        "historyEnabled": false,
+        "reloaded": true,
+        "verifiedComments": 1,
+        "readerChecked": true,
+        "viewerPostStatus": 403,
+        "loaded": [
+          "/chunks/browser-5RJUPIFJ.js"
+        ]
+      },
+      {
+        "version": "0.4.0-rc.1",
+        "historyEnabled": false,
+        "reloaded": true,
+        "verifiedComments": 2,
+        "readerChecked": true,
+        "viewerPostStatus": 403,
+        "loaded": [
+          "/chunks/browser-UPRI3N5F.js",
+          "/chunks/chunk-MSMC7RHO.js"
+        ]
+      },
+      {
+        "version": "0.3.0",
+        "historyEnabled": false,
+        "reloaded": true,
+        "verifiedComments": 3,
+        "readerChecked": true,
+        "viewerPostStatus": 403,
+        "loaded": [
+          "/chunks/browser-5RJUPIFJ.js"
+        ]
+      },
+      {
+        "version": "0.4.0-rc.1",
+        "historyEnabled": true,
+        "reloaded": true,
+        "verifiedComments": 4,
+        "readerChecked": true,
+        "viewerPostStatus": 403,
+        "loaded": [
+          "/chunks/browser-UPRI3N5F.js",
+          "/chunks/chunk-MSMC7RHO.js",
+          "/chunks/history-SYL53OK5.js"
+        ]
+      }
+    ],
+    "PostgreSQL 16.13": [
+      {
+        "version": "0.3.0",
+        "historyEnabled": false,
+        "reloaded": true,
+        "verifiedComments": 1,
+        "readerChecked": true,
+        "viewerPostStatus": 403,
+        "loaded": [
+          "/chunks/browser-5RJUPIFJ.js"
+        ]
+      },
+      {
+        "version": "0.4.0-rc.1",
+        "historyEnabled": false,
+        "reloaded": true,
+        "verifiedComments": 2,
+        "readerChecked": true,
+        "viewerPostStatus": 403,
+        "loaded": [
+          "/chunks/browser-UPRI3N5F.js",
+          "/chunks/chunk-MSMC7RHO.js"
+        ]
+      },
+      {
+        "version": "0.3.0",
+        "historyEnabled": false,
+        "reloaded": true,
+        "verifiedComments": 3,
+        "readerChecked": true,
+        "viewerPostStatus": 403,
+        "loaded": [
+          "/chunks/browser-5RJUPIFJ.js"
+        ]
+      },
+      {
+        "version": "0.4.0-rc.1",
+        "historyEnabled": true,
+        "reloaded": true,
+        "verifiedComments": 4,
+        "readerChecked": true,
+        "viewerPostStatus": 403,
+        "loaded": [
+          "/chunks/browser-UPRI3N5F.js",
+          "/chunks/chunk-MSMC7RHO.js",
+          "/chunks/history-SYL53OK5.js"
+        ]
+      }
+    ],
+    "PostgreSQL 18.7": [
+      {
+        "version": "0.3.0",
+        "historyEnabled": false,
+        "reloaded": true,
+        "verifiedComments": 1,
+        "readerChecked": true,
+        "viewerPostStatus": 403,
+        "loaded": [
+          "/chunks/browser-5RJUPIFJ.js"
+        ]
+      },
+      {
+        "version": "0.4.0-rc.1",
+        "historyEnabled": false,
+        "reloaded": true,
+        "verifiedComments": 2,
+        "readerChecked": true,
+        "viewerPostStatus": 403,
+        "loaded": [
+          "/chunks/browser-UPRI3N5F.js",
+          "/chunks/chunk-MSMC7RHO.js"
+        ]
+      },
+      {
+        "version": "0.3.0",
+        "historyEnabled": false,
+        "reloaded": true,
+        "verifiedComments": 3,
+        "readerChecked": true,
+        "viewerPostStatus": 403,
+        "loaded": [
+          "/chunks/browser-5RJUPIFJ.js"
+        ]
+      },
+      {
+        "version": "0.4.0-rc.1",
+        "historyEnabled": true,
+        "reloaded": true,
+        "verifiedComments": 4,
+        "readerChecked": true,
+        "viewerPostStatus": 403,
+        "loaded": [
+          "/chunks/browser-UPRI3N5F.js",
+          "/chunks/chunk-MSMC7RHO.js",
+          "/chunks/history-SYL53OK5.js"
+        ]
+      }
+    ]
+  },
+  "benchmark": {
+    "warmup": 5,
+    "samplesPerRun": 30,
+    "columns": [
+      "latest",
+      "middle",
+      "oldest",
+      "newerMiddle",
+      "newerOldest",
+      "summary24h",
+      "summary168h",
+      "summaryTarget"
+    ],
+    "requestsPerSample": [
+      0,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "databases": {
+      "SQLite": [
+        {
+          "size": 1000,
+          "startupMs": [
+            309,
+            332,
+            294
+          ],
+          "p95Ms": [
+            [
+              0.2,
+              14.1,
+              4.8,
+              13.1,
+              12.1,
+              2.8,
+              2.4,
+              3.3
+            ],
+            [
+              0.2,
+              13.5,
+              4.9,
+              13.2,
+              11.9,
+              3.9,
+              2.9,
+              3.3
+            ],
+            [
+              0.2,
+              13.8,
+              4.9,
+              13,
+              12.6,
+              4,
+              3.7,
+              3.3
+            ]
+          ],
+          "medianP95Ms": [
+            0.2,
+            13.8,
+            4.9,
+            13.1,
+            12.1,
+            3.9,
+            2.9,
+            3.3
+          ]
+        },
+        {
+          "size": 100000,
+          "startupMs": [
+            166,
+            175,
+            172
+          ],
+          "p95Ms": [
+            [
+              0.2,
+              13.9,
+              5,
+              13.6,
+              12,
+              16.7,
+              17.5,
+              3.6
+            ],
+            [
+              0.3,
+              14.1,
+              4.9,
+              13.2,
+              12.2,
+              18.7,
+              17.8,
+              3.8
+            ],
+            [
+              0.2,
+              13.5,
+              4.7,
+              13.1,
+              12.4,
+              18,
+              18,
+              3.5
+            ]
+          ],
+          "medianP95Ms": [
+            0.2,
+            13.9,
+            4.9,
+            13.2,
+            12.2,
+            18,
+            17.8,
+            3.6
+          ]
+        }
+      ],
+      "PostgreSQL 16.13": [
+        {
+          "size": 1000,
+          "startupMs": [
+            438,
+            429,
+            417
+          ],
+          "p95Ms": [
+            [
+              0.2,
+              25.1,
+              11.4,
+              22,
+              18.5,
+              10.4,
+              8.9,
+              10.2
+            ],
+            [
+              0.3,
+              27.5,
+              13.7,
+              27.3,
+              22.8,
+              10.9,
+              11.7,
+              13.8
+            ],
+            [
+              0.3,
+              22.2,
+              11.6,
+              23.5,
+              19.3,
+              10.7,
+              8.1,
+              10.3
+            ]
+          ],
+          "medianP95Ms": [
+            0.3,
+            25.1,
+            11.6,
+            23.5,
+            19.3,
+            10.7,
+            8.9,
+            10.3
+          ]
+        },
+        {
+          "size": 100000,
+          "startupMs": [
+            258,
+            265,
+            259
+          ],
+          "p95Ms": [
+            [
+              0.2,
+              21.9,
+              10.7,
+              25.7,
+              18.5,
+              33.6,
+              34.6,
+              10.4
+            ],
+            [
+              0.2,
+              22.6,
+              11.2,
+              25.9,
+              19,
+              39.2,
+              33,
+              9.9
+            ],
+            [
+              0.3,
+              23,
+              11.1,
+              27.6,
+              20.7,
+              33.1,
+              32.4,
+              9.9
+            ]
+          ],
+          "medianP95Ms": [
+            0.2,
+            22.6,
+            11.1,
+            25.9,
+            19,
+            33.6,
+            33,
+            9.9
+          ]
+        }
+      ],
+      "PostgreSQL 18.7": [
+        {
+          "size": 1000,
+          "startupMs": [
+            530,
+            543,
+            526
+          ],
+          "p95Ms": [
+            [
+              0.2,
+              23.7,
+              12.2,
+              22.2,
+              20.5,
+              10.5,
+              11,
+              14.1
+            ],
+            [
+              0.3,
+              31.5,
+              20.2,
+              33.1,
+              28.1,
+              18.4,
+              16.4,
+              20.8
+            ],
+            [
+              0.3,
+              30.2,
+              19.7,
+              33.6,
+              28.3,
+              16.4,
+              16.4,
+              17.8
+            ]
+          ],
+          "medianP95Ms": [
+            0.3,
+            30.2,
+            19.7,
+            33.1,
+            28.1,
+            16.4,
+            16.4,
+            17.8
+          ]
+        },
+        {
+          "size": 100000,
+          "startupMs": [
+            282,
+            389,
+            285
+          ],
+          "p95Ms": [
+            [
+              0.3,
+              28,
+              19.9,
+              35,
+              25.4,
+              35.8,
+              29,
+              16.2
+            ],
+            [
+              0.3,
+              32.5,
+              21.1,
+              38.9,
+              29.4,
+              38.7,
+              37.6,
+              20.8
+            ],
+            [
+              0.3,
+              32.7,
+              19.7,
+              38.5,
+              29.6,
+              39,
+              35.7,
+              20.4
+            ]
+          ],
+          "medianP95Ms": [
+            0.3,
+            32.5,
+            19.9,
+            38.5,
+            29.4,
+            38.7,
+            35.7,
+            20.4
+          ]
+        }
+      ]
+    }
+  },
+  "proodTests": {
+    "SQLite": {
+      "contractTestsPassed": 455,
+      "contractTestsSkipped": 4,
+      "writeP95Ms": 1.72,
+      "focusedE2EPassed": 12,
+      "reverseMixedClientPassed": 1
+    },
+    "PostgreSQL 16.13": {
+      "contractTestsPassed": 458,
+      "contractTestsSkipped": 0,
+      "writeP95Ms": 16.1,
+      "focusedE2EPassed": 12,
+      "reverseMixedClientPassed": 1
+    },
+    "PostgreSQL 18.7": {
+      "contractTestsPassed": 458,
+      "contractTestsSkipped": 0,
+      "writeP95Ms": 20.7,
+      "focusedE2EPassed": 12,
+      "reverseMixedClientPassed": 1
+    }
+  }
+}
