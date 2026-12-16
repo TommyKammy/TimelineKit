@@ -21,7 +21,7 @@ import type {
   SubmissionPhase,
   TimelineContext,
   TimelineController,
-  TimelineNavigation,
+  TimelineNavigation, NewerNavigation,
   TimelineLoadPhase,
   TimelineProvider,
   TimelineSubmissionScheduler,
@@ -337,7 +337,7 @@ export type TimelineSubmissionHandle = Readonly<
  * assigned in the same synchronous block (for example `pageSize` or
  * `renderers`) are part of that first fetch.
  */
-export type TimelineKitElement = HTMLElement & TimelineNavigation & {
+export type TimelineKitElement = HTMLElement & TimelineNavigation & NewerNavigation & {
   provider: TimelineProvider | undefined;
   context: TimelineContext | undefined;
   createSubmissionId: (() => string) | undefined;
@@ -384,7 +384,9 @@ export type TimelineKitElement = HTMLElement & TimelineNavigation & {
  * never registers `timeline-kit`; hosts that want the custom element import
  * `@timelinekit/element/define` explicitly.
  */
-export type TimelineInstance = TimelineNavigation & {
+export type TimelineInstance = TimelineNavigation & NewerNavigation & {
+  /** Aborted synchronously when this mount is destroyed. */
+  readonly signal: AbortSignal;
   readonly controller: TimelineController;
   readonly element: HTMLElement;
   getDraftState(): TimelineDraftState;

@@ -50,6 +50,12 @@ let server;
 try {
   const ids = Array.from({ length: 32 }, (_, i) => comment('承認 item ' + i));
   const previous = ids.splice(1, 1)[0];
+  const replies = Array.from({length: 6}, (_, i) => {
+    const command = { schemaVersion: 2, scope, submissionId: 'forward-' + i, rootId: ids[10],
+      audience: 'participants', body: { format: 'plain', text: 'next reply ' + i }, attachments: [], mentions: [] };
+    host.reserveReply(session, command);
+    return host.commitReply(session, command).status.receipt.entryId;
+  });
   const edit = {
     schemaVersion: 2, scope, operationId: 'previous', targetId: previous,
     expectedWriteRevision: host.editProjection(session, scope, previous).writeRevision,
@@ -58,6 +64,14 @@ try {
   };
   host.reserveEdit(session, edit);
   assert.equal(host.commitEdit(session, edit).status, 'committed');
+  const change = host.ingestSourceEvent({
+    scope, family: 'change', eventType: 'record.fieldsChanged', audience: 'participants',
+    sourceName: 'summary', sourceEventId: 'change', actor: {kind: 'system', label: 'System'},
+    summary: 'Field changed', content: { kind: 'change', changes: [
+      {fieldId: 'status', label: 'Status', before: {state: 'absent'}, after: {state: 'value', value: 'Ready'}},
+    ] },
+  });
+  const edited = comment('summary edit fixture');
   // Enough main entries for a real page to overflow the 500-entry window.
   for (let i = 0; i < 480; i++) comment('history-' + i);
   const stale = new Map(['chromium', 'chrome', 'firefox', 'webkit'].map(engine => [engine, comment('obsolete' + engine)]));
@@ -86,11 +100,13 @@ try {
     stdin: { resolveDir: root, contents: `
       import {bindEntryHistory} from './examples/host/src/entry-links.ts';
       import {createTimeline} from './packages/element/dist/index.js';
+      import {mountActivitySummary} from './packages/element/dist/history.js';
       import {createHttpTimelineProvider} from './examples/host/src/http-provider.ts';
       import {mountSearchView,createSearchHttpTransport} from './adapters/nobita/dist/search.js';
       import {mountConversationView} from './adapters/nobita/dist/conversation.js';
+      import {mountConversationView as mountViewer} from './adapters/nobita/dist/viewer.js';
       import {createConversationHttpClient} from './examples/host/src/conversation-http-client.ts';
-      globalThis.api={mountSearchView,createSearchHttpTransport,bindEntryHistory,createTimeline,createHttpTimelineProvider,mountConversationView,createConversationHttpClient};` },
+      globalThis.api={mountViewer,mountActivitySummary,mountSearchView,createSearchHttpTransport,bindEntryHistory,createTimeline,createHttpTimelineProvider,mountConversationView,createConversationHttpClient};` },
     platform: 'browser', bundle: true, write: false, format: 'esm',
   });
   for (const engine of (process.env.TIMELINE_VIEWER_BROWSERS || 'chromium').split(',')) {
@@ -111,6 +127,15 @@ try {
       await page.setContent('<div id="plain"></div><div id="conversation"></div>');
       await page.addScriptTag({ type: 'module', content: bundle.outputFiles[0].text });
       await page.waitForFunction(() => globalThis.api);
+      await verifySummary(page, { scope, accessVersion: version, csrfToken: session.csrfToken }, change.entryId, replies[0], () => {
+        const update = { ...edit, operationId: 'summary-' + engine, targetId: edited,
+          expectedWriteRevision: host.editProjection(session, scope, edited).writeRevision,
+          body: {format: 'plain', text: 'edited again ' + engine} };
+        host.reserveEdit(session, update);
+        assert.equal(host.commitEdit(session, update).status, 'committed');
+      });
+      await verifyNewer(page, { scope, accessVersion: version, csrfToken: session.csrfToken }, ids, replies, newest);
+      assert.deepEqual(writes, []);
       await page.evaluate(({ scope, version, csrfToken }) => {
         globalThis.standard = api.createTimeline(document.querySelector('#plain'), {
           provider: api.createHttpTimelineProvider({ baseUrl: location.origin }),
@@ -323,4 +348,157 @@ async function verifyRecovery(page, options, visible) {
     assert.equal(await editor.textContent(), 'keep this draft');
   }
   await page.evaluate(() => { links.destroy(); view.destroy(); });
+}
+
+async function verifyNewer(page, options, ids, replies, newest) {
+  const calls = [];
+  const count = request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/')) calls.push(path);
+  };
+  await page.evaluate(options => {
+    const transport = api.createConversationHttpClient({ ...options, limit: 3, newer: true });
+    globalThis.standard = api.createTimeline(document.querySelector('#plain'), {
+      provider: api.createHttpTimelineProvider({ baseUrl: location.origin, newer: true }),
+      context: { scope: options.scope, viewerKey: 'writer' }, pageSize: 3, createSubmissionId: () => crypto.randomUUID(),
+    });
+    globalThis.view = api.mountConversationView(document.querySelector('#conversation'), {
+      ...options, transport, attachments: () => ({}), newOperationId: () => crypto.randomUUID(),
+    });
+  }, options);
+  const main = page.locator('#conversation .tkc > div > ol > li');
+  const rows = locator => locator.evaluateAll(items => items.map(item => item.dataset.entryId));
+  const plain = () => page.evaluate(() => standard.controller.getState().entries.map(item => item.id));
+  const navigate = (target, name = 'view') => page.evaluate(({ target, name }) =>
+    globalThis[name].revealEntry(target), { target, name });
+  await page.waitForFunction(id => standard.findVisibleEntry(id) && document.querySelector('#conversation [data-entry-id]'), newest);
+  const draft = page.locator('#plain textarea').first();
+  await draft.fill('standard draft');
+  assert.equal((await navigate({entryId: ids[5]}, 'standard')).status, 'shown');
+  // Browser engines can buffer the SSE open event. Count from the point
+  // the anchored subscription was actually requested.
+  const subscribed = page.waitForRequest('**/conversation-stream?*');
+  assert.equal((await navigate({entryId: ids[5]})).status, 'shown');
+  await subscribed;
+  page.on('request', count);
+  for (const i of [7, 9]) {
+    assert.equal((await page.evaluate(() => standard.showNewer())).status, 'shown');
+    assert.equal((await page.evaluate(() => view.showNewer())).status, 'shown');
+    assert.deepEqual(await plain(), ids.slice(i-2,i+1).reverse());
+    assert.deepEqual(await rows(main), await plain());
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.entryId), ids[i-2]);
+  }
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.entryId), ids[8]);
+  assert.deepEqual(calls, Array(2).fill(['/api/timeline/newer', '/api/v2/timeline/conversation-newer']).flat());
+  assert.equal(await draft.inputValue(), 'standard draft');
+  await page.locator('#plain .load-older').click();
+  await page.locator('#conversation').getByRole('button', { name: 'Load older' }).click();
+  await page.waitForFunction(() => standard.controller.getState().entries.length === 6 &&
+    document.querySelectorAll('#conversation .tkc > div > ol > li').length === 6);
+  assert.deepEqual(await plain(), ids.slice(4,10).reverse());
+  assert.deepEqual(await rows(main), await plain());
+  for (const name of ['standard', 'view'])
+    assert.equal((await page.evaluate(n => globalThis[n].restorePosition(), name)).status, 'shown');
+  assert.equal((await plain())[0], newest);
+  assert.equal((await rows(main))[0], newest);
+  const parentEntryId = ids[10];
+  assert.equal((await navigate({parentEntryId, entryId: replies[0]})).status, 'shown');
+  const thread = page.locator('#conversation details ol > li');
+  const editor = page.locator('#conversation [contenteditable=true]:visible').first();
+  await editor.click();
+  await page.keyboard.insertText('保持する下書き');
+  for (const i of [2, 4, 5]) {
+    const result = await page.evaluate(parentEntryId => view.showNewer({ parentEntryId }), parentEntryId);
+    assert.equal(result.status, 'shown');
+    assert.deepEqual(await rows(thread), replies.slice(i === 5 ? 4 : i-2,i+1));
+    assert.equal(await editor.evaluate(e => e.matches(':focus') && e.textContent.includes('保持する下書き')), true);
+  }
+  const n = calls.length;
+  assert.equal((await page.evaluate(parentEntryId => view.showNewer({ parentEntryId }), parentEntryId)).status, 'end');
+  assert.equal(calls.length, n);
+  assert.equal(calls.filter(path => path.endsWith('conversation-newer')).length, 5);
+  assert.equal((await page.evaluate(() => view.restorePosition())).status, 'blocked');
+  page.off('request', count);
+  await page.evaluate(() => { view.destroy(); standard.destroy(); });
+}
+
+async function verifySummary(page, options, changeId, replyId, update) {
+  const calls = [];
+  const track = request => calls.push(new URL(request.url()).pathname);
+  page.on('request', track);
+  const url = page.url();
+  await page.evaluate(options => {
+    const provider = api.createHttpTimelineProvider({ baseUrl: location.origin, newer: true, summary: true });
+    const transport = api.createConversationHttpClient({ ...options, limit: 3, newer: true, summary: true });
+    if (api.createConversationHttpClient(options).getActivitySummary ||
+        api.createHttpTimelineProvider({baseUrl: location.origin, newer: true}).getActivitySummary)
+      throw Error('unexpected summary capability');
+    const standard = api.createTimeline(document.querySelector('#plain'), {
+      provider, context: { scope: options.scope, viewerKey: 'writer' }, pageSize: 3,
+      filter: { eventTypes: ['comment.created'] }, createSubmissionId: () => crypto.randomUUID(),
+    });
+    globalThis.editorRequests = 0;
+    const view = api.mountViewer(document.querySelector('#conversation'), {
+      loadEditor: async () => { editorRequests++; throw Error('unexpected editor load'); },
+      ...options, transport, attachments: () => ({}), newOperationId: () => crypto.randomUUID(),
+    });
+    const open = document.createElement('button'), output = document.createElement('aside');
+    open.textContent = 'Recent changes';
+    document.body.prepend(open, output);
+    open.onclick = () => api.mountActivitySummary(open, output, { provider, view: standard });
+    globalThis.summaryTest = { standard, view,
+      switchToConversation() {
+        open.onclick = () => api.mountActivitySummary(open, output, { ...options, transport, view });
+      },
+      destroy() { standard.destroy(); view.destroy(); open.remove(); output.remove(); },
+    };
+  }, options);
+  await page.waitForFunction(() => summaryTest.standard.controller.getState().phase === 'ready' &&
+    document.querySelector('#conversation [data-entry-id]'));
+  const draft = page.locator('#plain textarea').first();
+  await draft.fill('keep this draft');
+  const trigger = page.getByRole('button', {name: 'Recent changes'});
+  assert(!calls.some(path => path.endsWith('/summary')));
+  await page.route('**/api/timeline/summary?*', route => route.fulfill({ status: 503, body: '' }), { times: 1 });
+  await trigger.click();
+  const panel = page.locator('aside');
+  await panel.getByText(/Could not load/).waitFor();
+  assert.equal(await draft.inputValue(), 'keep this draft');
+  await panel.getByRole('button', {name: 'Refresh'}).click();
+  await panel.getByText('Opening a result clears the filter.').waitFor();
+  assert(await panel.getByText('Activities 0').isDisabled());
+  assert.equal(await panel.getByText(/^Replies /).count(), 0);
+  const change = panel.getByText('Changes 1');
+  await change.click();
+  await page.waitForFunction(id => summaryTest.standard.findVisibleEntry(id)?.matches(':focus'), changeId);
+  assert.equal(await page.evaluate(() => summaryTest.standard.controller.getState().filter.eventTypes?.length ?? 0), 0);
+  // The second click must reauthorize even though the first entry is retained.
+  const again = page.waitForRequest(request => new URL(request.url()).searchParams.get('entryId') === changeId);
+  await change.click();
+  await again;
+  await page.waitForFunction(id => summaryTest.standard.findVisibleEntry(id)?.matches(':focus'), changeId);
+  assert.equal((await page.evaluate(() => summaryTest.standard.restorePosition())).status, 'shown');
+  assert.deepEqual(await page.evaluate(() => summaryTest.standard.controller.getState().filter.eventTypes), ['comment.created']);
+  assert.equal(await draft.inputValue(), 'keep this draft');
+  await panel.getByText('Close').click();
+  await page.evaluate(() => summaryTest.switchToConversation());
+  await trigger.click();
+  await panel.getByText(/^Replies [1-9]/).waitFor();
+  update();
+  await panel.getByText(/History changed/).waitFor();
+  assert.equal(await panel.locator('[role=status] button').count(), 0);
+  await panel.getByRole('button', {name: 'Refresh'}).click();
+  await panel.getByText(/^Replies [1-9]/).click();
+  await page.waitForFunction(id => document.activeElement.dataset.entryId === id, replyId);
+  assert.deepEqual(calls.filter(path => path.endsWith('/summary')), [
+    '/api/timeline/summary', '/api/timeline/summary', '/api/v2/timeline/summary', '/api/v2/timeline/summary',
+  ]);
+  assert.equal(await page.evaluate(() => editorRequests), 0);
+  assert.equal(page.url(), url);
+  assert.equal((await page.evaluate(() => summaryTest.view.restorePosition())).status, 'shown');
+  await page.evaluate(() => summaryTest.view.updateAccessVersion('revoked'));
+  assert.equal(await panel.innerText(), '');
+  await page.evaluate(() => summaryTest.destroy());
+  page.off('request', track);
 }

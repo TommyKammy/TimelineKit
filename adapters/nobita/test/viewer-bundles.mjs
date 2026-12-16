@@ -88,6 +88,7 @@ export async function buildViewerBundles(build, temp) {
     const outputs = result.metafile.outputs;
     const root = Object.keys(outputs).find(path => basename(path) === name + '.js');
     const graph = traceOutputs(outputs, root);
+    for (const id of graph.modules.keys()) assert(!id.endsWith('/history.js'), id);
     const { initial, onReply, all, editor } = graph;
     if (['eager', 'eagerCombined', 'split'].includes(name)) assertLiteEditor(graph, name === 'split');
     if (name === 'eager' || name === 'eagerCombined') assert(editor.has(root), 'missing synchronous editor');
@@ -98,7 +99,11 @@ export async function buildViewerBundles(build, temp) {
     gzipBest[name] = empty();
     for (const path of all) {
       const file = result.outputFiles.find(item => item.path === resolve(path));
-      const code = await optimizeOptionalBrowser(file.text);
+      // Only the closed graph's entry can opt in. No static or dynamic edge
+      // may import it before its lexical constants are initialized.
+      const entryWithoutImporters = path === root &&
+        !Object.values(outputs).some(output => output.imports.some(edge => edge.path === path));
+      const code = await optimizeOptionalBrowser(file.text, { entryWithoutImporters });
       const encoded = precompressBrowserAsset(code);
       const phase = initial.has(path) ? 'initial' : onReply.has(path) ? 'reply' : 'other';
       // The historical budget always uses the default gzip level, including in CI.
@@ -126,11 +131,12 @@ export async function buildViewerBundles(build, temp) {
 }
 
 // Keep the v0.2.1 consumer intact. Also measure all new exports together with the original ones.
-export async function buildFullWithViewer(build, temp, packedCore, links) {
+export async function buildFullWithViewer(build, temp, packedCore, links, history = false) {
   const original = await readFile(join(temp, 'installed-full.js'), 'utf8');
   const entry = join(temp, 'installed-viewer.js');
   const host = links ? `import * as links from ${JSON.stringify(links)};globalThis.links=links;` : '';
-  await writeFile(entry, original + `import * as viewer from '${adapter}/viewer';globalThis.viewer=viewer;` + host);
+  const extra = history ? "import * as api from '@timelinekit/core/controller/history';import * as ui from '@timelinekit/element/history';globalThis.historyKit={api,ui};" : '';
+  await writeFile(entry, original + `import * as viewer from '${adapter}/viewer';globalThis.viewer=viewer;` + host + extra);
   const result = await build({
     entryPoints: [entry], bundle: true, format: 'esm', platform: 'browser',
     minify: true, metafile: true, write: false, plugins: [packedCore, optionalBrowserCss],

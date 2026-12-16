@@ -664,3 +664,92 @@ describe('reference host: notification and no-read-side-effects contract', () =>
     expect(JSON.stringify(notifications)).not.toContain('activity 1');
   });
 });
+
+it('seeks visible newer rows before limiting and builds an independent older cursor', () => {
+  const reader = openSession(host, viewerA, accessFor(scopeA.subject, {read: ['participants']}));
+  const ids = Array.from({length: 10}, (_, i) => host.ingestSourceEvent(activity(i, {
+    occurredAt: '2026-01-01T00:00:00.000Z',
+    ...(i === 3 && {audience: 'internal'}),
+    ...(i === 5 && {eventType: 'ignored'}),
+  })).entryId);
+  host.redactEntry({scope: scopeA, entryId: ids[4]!, mode: 'redacted'});
+  const filter = { eventTypes: ['record.created'] };
+  const query = {scope: scopeA, entryId: ids[2]!, filter, limit: 3};
+  const first = host.listNewer(reader, query);
+  expect(first.page.entries.map(row => row.id)).toEqual([ids[7], ids[6], ids[2]]);
+  expect(first.hasNewer).toBe(true);
+  const older = host.listPage(reader, {scope: scopeA, cursor: first.page.nextCursor!, filter, limit: 3});
+  expect(older.entries.map(row => row.id)).toEqual([ids[1], ids[0]]);
+  expect(older.viewId).toBe(first.page.viewId);
+  const next = host.listNewer(reader, {...query, entryId: ids[7]!});
+  expect(next.page.entries.map(row => row.id)).toEqual([ids[9], ids[8], ids[7]]);
+  expect(next.page.viewId).not.toBe(older.viewId);
+  expect(next.hasNewer).toBe(false);
+  for (const entryId of [ids[3]!, ids[4]!, ids[5]!, 'missing']) {
+    const result = host.listNewer(reader, {...query, entryId});
+    expect(result.page.entries).toEqual([]);
+    expect(result.page.nextCursor).toBeNull();
+    expect(result.hasNewer).toBe(false);
+  }
+  expect(() => host.listNewer(reader, {...query, limit: 1})).toThrow();
+  expect(() => host.listNewer(reader, {...query, cursor: 'old'})).toThrow();
+  host.redactEntry({scope: scopeA, entryId: ids[7]!, mode: 'redacted'});
+  expect(host.listNewer(reader, {...query, entryId: ids[7]!}).page.entries).toEqual([]);
+});
+
+describe('registration summaries (COUNT-01 / ACCESS-01)', () => {
+  it('uses UTC elapsed hours across DST, registration order, visible rows and one count per ID', async () => {
+    const until = Date.parse('2026-03-09T06:00:00.000Z');
+    const day = 86400000;
+    let now = until - 7 * day - 1;
+    const local = createHost({ databasePath: databasePath(directory, 'summary.db'), now: () => now });
+    try {
+      const add = (i: number) => local.ingestSourceEvent(activity(i, { occurredAt: '2020-01-01T00:00:00.000Z' }));
+      add(1);
+      now++;
+      const week = add(2);
+      now = until - day - 1;
+      add(3);
+      now++;
+      const secret = local.ingestSourceEvent(activity(4, { audience: 'internal', summary: 'SECRET' }));
+      const first = add(5);
+      expect(add(5).deduped).toBe(true);
+      add(6);
+      const change = local.ingestSourceEvent({
+        ...activity(7), family: 'change', content: { kind: 'change', changes: ['name', 'status'].map(fieldId => ({
+          fieldId, label: 'SECRET', before: { state: 'absent' }, after: { state: 'value', value: 'SECRET' },
+        })) },
+      });
+      now = until;
+      add(8);
+      const viewer = openSession(local, viewerA, accessFor(scopeA.subject, { read: ['participants'] }));
+      const admin = openSession(local, viewerB);
+      const input = { scope: scopeA, periodHours: 24 } as const;
+      const result = local.getActivitySummary(viewer, input);
+      expect(result).toEqual({
+        scope: scopeA, accessVersion: local.listPage(viewer, { scope: scopeA, limit: 1 }).accessVersion,
+        from: '2026-03-08T06:00:00.000Z', until: '2026-03-09T06:00:00.000Z',
+        buckets: [
+          { family: 'comment', count: 0, first: null },
+          { family: 'change', count: 1, first: { entryId: change.entryId } },
+          { family: 'activity', count: 2, first: { entryId: first.entryId } },
+        ],
+      });
+      expect(await viewer.provider.getActivitySummary!({ ...input, signal: new AbortController().signal })).toEqual(result);
+      expect(local.getActivitySummary(admin, input).buckets[2]).toMatchObject({ count: 3, first: { entryId: secret.entryId } });
+      expect(local.getActivitySummary(viewer, { ...input, periodHours: 168 }).buckets[2])
+        .toMatchObject({ count: 4, first: { entryId: week.entryId } });
+      local.redactEntry({ scope: scopeA, entryId: secret.entryId, mode: 'redacted' });
+      expect(local.getActivitySummary(viewer, input)).toEqual(result);
+      local.redactEntry({ scope: scopeA, entryId: change.entryId, mode: 'deleted' });
+      expect(local.getActivitySummary(viewer, input).buckets[1]).toEqual({ family: 'change', count: 0, first: null });
+      expect(() => local.getActivitySummary(viewer, { ...input, scope: { ...scopeA, tenantId: 'other' } })).toThrow();
+      expect(() => local.getActivitySummary(viewer, { ...input, scope: scopeB })).toThrow();
+      expect(() => local.getActivitySummary(viewer, { ...input, periodHours: 25 as 24 })).toThrow();
+      openSession(local, viewerA, { scopes: [] });
+      expect(() => local.getActivitySummary(viewer, input)).toThrow();
+    } finally {
+      local.close();
+    }
+  });
+});

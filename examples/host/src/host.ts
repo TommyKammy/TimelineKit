@@ -1,3 +1,4 @@
+import type { HistoryProvider, ActivitySummary, ConversationSummary, SummaryRequest } from '@timelinekit/core/controller/history';
 /**
  * T3 reference persistent host (TK-11/TK-12/TK-13).
  *
@@ -1020,10 +1021,64 @@ export function createReferenceTimelineHost(
     );
   }
 
-  function listPage(
-    sessionInput: HostSession | string,
-    input: HostListInput,
-  ): TimelinePage {
+  // Classify only authorized rows. A reply remains readable under a deleted
+  // parent, but never under a redacted or inaccessible one. The unique scope
+  // position orders even registrations sharing the same millisecond.
+  function activitySummary(
+    sessionInput: HostSession | string, input: Omit<SummaryRequest, 'signal'>, conversation: boolean,
+  ): ConversationSummary {
+    const session = resolveSession(sessionInput);
+    const request = readClosedRecord(input, 'summary', ['scope', 'periodHours']);
+    const scope = readScope(prop(request, 'scope'));
+    const hours = prop(request, 'periodHours');
+    if (hours !== 24 && hours !== 168) invalid('invalid history period');
+    return readTransaction(db, () => {
+      const { key, acl, clause, accessVersion: version } = v2Context(session, scope);
+      const row = readScopeRow(key);
+      if (!row) throw new HostError('ACCESS_DENIED');
+      verifyScopeRow(row, scope);
+      const accessVersion = conversation ? version :
+        computeAccessVersion(key, session.viewerKey, acl, row.last_position, clause);
+      const now = nowMs();
+      const from = isoFromMs(now - hours * 3600000), until = isoFromMs(now);
+      const replies = conversation ? `OR (r.audience=e.audience AND EXISTS (
+        SELECT 1 FROM timeline_entry p WHERE p.scope_key=e.scope_key AND p.entry_id=r.root_id
+        AND p.family='comment' AND p.audience=e.audience AND p.content_state IN ('visible','deleted')
+      ))` : '';
+      const rows = db.prepare(`WITH counts AS (
+          SELECT CASE WHEN r.root_id IS NULL THEN e.family ELSE 'reply' END AS category,
+            count(*) AS total, min(e.position) AS first_position
+          FROM timeline_entry e LEFT JOIN timeline_reply r
+            ON r.scope_key=e.scope_key AND r.entry_id=e.entry_id
+          WHERE e.scope_key=? AND e.recorded_at>=? AND e.recorded_at<? AND e.${clause}
+            AND e.content_state='visible' AND (r.entry_id IS NULL ${replies})
+          GROUP BY category
+        )
+        SELECT category,total,e.entry_id,r.root_id FROM counts
+          JOIN timeline_entry e ON e.scope_key=? AND e.position=first_position
+          LEFT JOIN timeline_reply r ON r.scope_key=e.scope_key AND r.entry_id=e.entry_id`)
+        .all(key, from, until, key) as {category:string; total:number; entry_id:string; root_id:string|null}[];
+      const families: Array<'comment' | 'change' | 'activity' | 'reply'> = ['comment', 'change', 'activity'];
+      if (conversation) families.push('reply');
+      const buckets: ConversationSummary['buckets'] = families.map(family => {
+        const found = rows.find(item => item.category === family);
+        return found ? { family, count: found.total, first: {
+          entryId: found.entry_id, ...(found.root_id && { parentEntryId: found.root_id }),
+        } } : { family, count: 0, first: null };
+      });
+      return { scope, accessVersion, from, until, buckets };
+    });
+  }
+
+  function getActivitySummary(session: HostSession | string, input: Omit<SummaryRequest, 'signal'>) {
+    return activitySummary(session, input, false) as ActivitySummary;
+  }
+
+  function listPage(session: HostSession | string, input: HostListInput): TimelinePage {
+    return listWindow(session, input, false).page;
+  }
+
+  function listWindow(sessionInput: HostSession | string, input: HostListInput, newer: boolean) {
     const session = resolveSession(sessionInput);
     const now = nowMs();
     const nowIso = isoFromMs(now);
@@ -1052,6 +1107,7 @@ export function createReferenceTimelineHost(
     const filterKey = filterKeyOf(eventTypes);
     const anchor = prop(request, 'entryId');
     const entryId = anchor === undefined ? undefined : readIdentifier(anchor, 'entryId');
+    if (newer && (!entryId || limit < 2)) invalid('invalid newer boundary');
     const cursorInput = prop(request, 'cursor');
     if (entryId && cursorInput !== undefined) invalid('entryId and cursor cannot be combined');
     let cursorId: string | null = null;
@@ -1136,7 +1192,7 @@ export function createReferenceTimelineHost(
           const target = db.prepare(`SELECT position FROM timeline_entry
             WHERE scope_key=? AND entry_id=? AND content_state='visible' AND ${clause}`)
             .get(scopeKey, entryId) as { position: number } | undefined;
-          before = target ? target.position + 1 : 0;
+          before = target ? target.position + (newer ? 0 : 1) : newer ? upper + 1 : 0;
         }
         viewId = `view_${randomToken(16)}`;
       }
@@ -1171,10 +1227,11 @@ export function createReferenceTimelineHost(
                   summary, source_json, content_state, content_json,
                   projection_version
              FROM timeline_entry
-            WHERE scope_key = ? AND position <= ? AND position < ?
+            WHERE scope_key = ? AND position <= ? AND position ${newer ? '>=' : '<'} ?
+              ${newer ? "AND content_state='visible'" : ''}
               AND ${clause}${filterClause}
               AND NOT EXISTS (SELECT 1 FROM timeline_reply r WHERE r.scope_key=timeline_entry.scope_key AND r.entry_id=timeline_entry.entry_id)
-            ORDER BY position DESC
+            ORDER BY position ${newer ? 'ASC' : 'DESC'}
             LIMIT ?`,
         )
         .all(...params) as unknown as Array<Record<string, unknown>>;
@@ -1243,6 +1300,17 @@ export function createReferenceTimelineHost(
       if (returned.length < capacity.length) {
         hasMore = true;
       }
+      const hasNewer = newer && hasMore;
+      if (newer) {
+        if (hasNewer && returned.length < 2) invalid('newer window exceeds byte budget');
+        returned.reverse();
+        // The lookahead above describes the newer side only. Seek the older
+        // side independently, using the same ordinary-list disclosure policy.
+        hasMore = returned.length > 0 && !!db.prepare(`SELECT 1 FROM timeline_entry
+          WHERE scope_key=? AND position<? AND ${clause}${filterClause}
+          AND NOT EXISTS (SELECT 1 FROM timeline_reply r WHERE r.scope_key=timeline_entry.scope_key AND r.entry_id=timeline_entry.entry_id)
+          LIMIT 1`).get(scopeKey, before, ...eventTypes);
+      }
       const lastPosition = returned[returned.length - 1]?.position ?? null;
       const page = {
         scope,
@@ -1271,6 +1339,7 @@ export function createReferenceTimelineHost(
         viewId,
         accessVersion,
         hasMore,
+        hasNewer,
         lastPosition,
         cursorExpiresAt,
         oldCursorExists,
@@ -1341,7 +1410,7 @@ export function createReferenceTimelineHost(
         ).run(newCursor, cursorCapGlobal - 1);
         return newCursor;
       });
-      return { ...read.page, nextCursor };
+      return { page: { ...read.page, nextCursor }, hasNewer: read.hasNewer };
     }
 
     if (read.oldCursorExists && cursorId !== null) {
@@ -1356,7 +1425,7 @@ export function createReferenceTimelineHost(
         // correct; an undelivered stale cursor simply expires.
       }
     }
-    return read.page;
+    return { page: read.page, hasNewer: read.hasNewer };
   }
 
   function buildCommentEntry(
@@ -2197,11 +2266,24 @@ export function createReferenceTimelineHost(
     if (value.kind==='thread' && (value.audience==='participants' || value.audience==='internal')) return {kind:'thread',rootId:readIdentifier(value.rootId,'rootId'),audience:value.audience};
     return invalid('invalid surface');
   }
-  function conversationPageCore(session:InternalSession,scope:Scope,surface:Conversation.ConversationSurface,limit:number,cursor?:string,anchorId?:string,replyId?:string) {
+  function conversationPageCore(session:InternalSession,scope:Scope,surface:Conversation.ConversationSurface,limit:number,cursor?:string,anchorId?:string,replyId?:string,checkpoint?:string) {
     if (!Number.isSafeInteger(limit) || limit<1 || limit>maxPageSize || (surface.kind==='thread' && limit>30)) invalid('invalid conversation page');
     const ctx=readContext(session,scope,surface),parts=surfaceParts(surface);
     let upper=Number(readScopeRow(ctx.key)?.last_position ?? 0),before=upper+1,viewId=randomToken(32);
     let expires=nowMs()+cursorTtlMs;
+    if (checkpoint) {
+      // Keep the live SSE view and watermark. Only the older cursor series changes.
+      const base = db.prepare(`SELECT view_id,access_version,upper_position FROM timeline_conversation_checkpoint
+        WHERE token=? AND tenant_id=? AND viewer_key=? AND scope_key=? AND surface_kind=?
+          AND root_id=? AND audience=? AND expires_at_ms>?`)
+        .get(checkpoint, session.tenantId, session.viewerKey, ctx.key, surface.kind, parts.root,
+          parts.audience, nowMs()) as {view_id:string; access_version:string; upper_position:number} | undefined;
+      if (!base) throw new HostError('CURSOR_EXPIRED');
+      if (base.access_version !== ctx.accessVersion) throw new HostError('VIEW_CHANGED');
+      viewId = base.view_id;
+      // Post-snapshot inserts belong to the live overlay, not the historical baseline.
+      upper = Number(base.upper_position);
+    }
     if (cursor) {
       const c=db.prepare('SELECT * FROM timeline_conversation_cursor WHERE token=?').get(cursor) as {tenant_id:string;viewer_key:string;scope_key:string;surface_kind:string;root_id:string;audience:string;access_version:string;view_id:string;upper_position:number;before_position:number;expires_at_ms:number}|undefined;
       if (!c || c.tenant_id!==session.tenantId || c.viewer_key!==session.viewerKey || c.scope_key!==ctx.key || c.surface_kind!==surface.kind || c.root_id!==parts.root || c.audience!==parts.audience || c.access_version!==ctx.accessVersion || Number(c.expires_at_ms)<=nowMs()) throw new HostError('CURSOR_EXPIRED');
@@ -2220,7 +2302,7 @@ export function createReferenceTimelineHost(
           before = Number(root.position) + 1;
         } else {
           const target = visibleConversationTarget(ctx, surface, anchorId);
-          before = Number(target.position) + 1;
+          before = Number(target.position) + (checkpoint ? 0 : 1);
         }
       } catch (error) {
         if (error instanceof HostError && error.code === 'ACCESS_DENIED') throw new TargetUnavailableError();
@@ -2232,7 +2314,11 @@ export function createReferenceTimelineHost(
     const args:(string|number)[]=[ctx.key,upper,before];
     if (surface.kind==='thread') args.push(surface.rootId,surface.audience);
     args.push(limit+1);
-    const rows=db.prepare(`SELECT e.entry_id FROM timeline_entry e WHERE e.scope_key=? AND e.position<=? AND e.position<? AND ${audienceClauseSql} AND ${surfaceSql} ORDER BY e.position DESC LIMIT ?`).all(...args) as Array<{entry_id:string}>;
+    const rows=db.prepare(`SELECT e.entry_id FROM timeline_entry e
+      WHERE e.scope_key=? AND e.position<=? AND e.position ${checkpoint ? '>=' : '<'} ?
+      ${checkpoint ? "AND e.content_state='visible'" : ''} AND ${audienceClauseSql} AND ${surfaceSql}
+      ORDER BY e.position ${checkpoint ? 'ASC' : 'DESC'} LIMIT ?`).all(...args) as Array<{entry_id:string}>;
+    if (checkpoint && rows[0]?.entry_id !== anchorId) throw new TargetUnavailableError();
     const entries:V2.V2Page['entries'][number][]=[],companions:Edits.EditProjection[]=[],summaries:Conversation.ReplySummary[]=[],reactions:Conversation.ReactionAggregate[]=[];
     let lastPosition=0,budget=16384;
     for (const candidate of rows.slice(0,limit)) {
@@ -2251,7 +2337,14 @@ export function createReferenceTimelineHost(
       if(reaction) reactions.push(reaction);
     }
     let nextCursor:string|null=null;
-    if(rows.length>entries.length) {
+    const hasNewer = !!checkpoint && rows.length > entries.length;
+    if (checkpoint) {
+      if (hasNewer && entries.length < 2) invalid('newer window exceeds byte budget');
+      entries.reverse();
+      lastPosition = before;
+    }
+    if(checkpoint ? db.prepare(`SELECT 1 FROM timeline_entry e WHERE e.scope_key=? AND e.position<?
+      AND ${audienceClauseSql} AND ${surfaceSql} LIMIT 1`).get(ctx.key, before, ...args.slice(3,-1)) : rows.length>entries.length) {
       // Retain input cursors to recover dropped GET responses. Reuse the next
       // boundary so repeated requests do not consume the cursor quota.
       const next=db.prepare(`SELECT token FROM timeline_conversation_cursor
@@ -2284,9 +2377,9 @@ export function createReferenceTimelineHost(
         db.prepare('INSERT INTO timeline_conversation_cursor VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(nextCursor,session.tenantId,session.viewerKey,ctx.key,surface.kind,parts.root,parts.audience,ctx.accessVersion,viewId,upper,lastPosition,expires);
       }
     }
-    if(surface.kind==='thread') entries.reverse();
+    if(surface.kind==='thread' && !checkpoint) entries.reverse();
     const page:V2.V2Page={schemaVersion:2,scope,viewId,accessVersion:ctx.accessVersion,entries,nextCursor,capabilities:{edit:true,delete:true}};
-    return {ctx,upper,page,companions,parents:entries.map(item=>({entryId:item.entry.id,parentId:surface.kind==='thread' ? surface.rootId : null})),summaries,reactions};
+    return {ctx,upper,page,hasNewer,companions,parents:entries.map(item=>({entryId:item.entry.id,parentId:surface.kind==='thread' ? surface.rootId : null})),summaries,reactions};
   }
   function conversationSnapshot(sessionInput:HostSession|string,input:{scope:Scope;surface:Conversation.ConversationSurface;limit:number;anchorId?:string;replyId?:string}):Conversation.ConversationSnapshot {
     const session=resolveSession(sessionInput),scope=readScope(input.scope),surface=checkedSurface(input.surface);
@@ -2314,16 +2407,31 @@ export function createReferenceTimelineHost(
       return validated.value;
     });
   }
+  function conversationNewer(sessionInput:HostSession|string, input:{
+    scope:Scope; surface:Conversation.ConversationSurface; limit:number; anchorId:string; checkpoint:string;
+  }) {
+    const session=resolveSession(sessionInput), scope=readScope(input.scope), surface=checkedSurface(input.surface);
+    const anchor = readIdentifier(input.anchorId, 'anchorId');
+    if (input.limit < 2 || typeof input.checkpoint !== 'string' || !input.checkpoint ||
+        utf8Bytes(input.checkpoint)>8192) invalid('invalid newer request');
+    return writeTransaction(db, () => {
+      const page=conversationPageCore(session,scope,surface,input.limit,undefined,anchor,undefined,input.checkpoint);
+      return { page: conversationEnvelope(surface, page), hasNewer: page.hasNewer };
+    });
+  }
+
   function conversationPage(sessionInput:HostSession|string,input:{scope:Scope;surface:Conversation.ConversationSurface;limit:number;cursor:string}):Conversation.ConversationPage {
     const session=resolveSession(sessionInput),scope=readScope(input.scope),surface=checkedSurface(input.surface);
     if(typeof input.cursor!=='string' || !input.cursor || utf8Bytes(input.cursor)>8192) throw new HostError('CURSOR_EXPIRED');
     return writeTransaction(db,()=>{
-      const page=conversationPageCore(session,scope,surface,input.limit,input.cursor);
+      return conversationEnvelope(surface, conversationPageCore(session,scope,surface,input.limit,input.cursor));
+    });
+  }
+  function conversationEnvelope(surface: Conversation.ConversationSurface, page: ReturnType<typeof conversationPageCore>) {
       const candidate={schemaVersion:2 as const,kind:'conversation_page' as const,surface,page:{schemaVersion:2 as const,kind:'page' as const,page:page.page,companions:page.companions},parents:page.parents,summaries:page.summaries,reactions:page.reactions};
       const validated=conversation().validateConversationPage(candidate);
       if(!validated.ok) throw new HostError('CONTRACT_INVALID');
       return validated.value;
-    });
   }
   function publishConversation(sessionInput:HostSession|string,scopeInput:Scope,surfaceInput:Conversation.ConversationSurface,checkpoint:string,publish:(frame:Conversation.ConversationFrame)=>void):Conversation.ConversationFrame|null {
     const session=resolveSession(sessionInput),scope=readScope(scopeInput),surface=checkedSurface(surfaceInput);
@@ -3311,8 +3419,24 @@ export function createReferenceTimelineHost(
     }));
   }
 
-  function createProviderForToken(token: string): CommentingTimelineProvider {
+  function createProviderForToken(token: string): CommentingTimelineProvider & HistoryProvider {
     return {
+      async getActivitySummary({ scope, periodHours, signal }) {
+        if (signal.aborted) throw abortError();
+        try {
+          return getActivitySummary(token, { scope, periodHours });
+        } catch (error) {
+          throw toProviderError(error);
+        }
+      },
+      async listNewer({ scope, filter, entryId, limit, signal }) {
+        if (signal.aborted) throw abortError();
+        try {
+          return listWindow(token, { scope, filter, entryId, limit }, true);
+        } catch (error) {
+          throw toProviderError(error);
+        }
+      },
       async listAround({ scope, filter, entryId, limit, signal }) {
         if (signal.aborted) throw abortError();
         try {
@@ -3368,7 +3492,7 @@ export function createReferenceTimelineHost(
     };
   }
 
-  function createProvider(session: HostSession | string): CommentingTimelineProvider {
+  function createProvider(session: HostSession | string): CommentingTimelineProvider & HistoryProvider {
     const resolved = resolveSession(session);
     return createProviderForToken(resolved.token);
   }
@@ -3399,6 +3523,9 @@ export function createReferenceTimelineHost(
     createProvider,
     getSession,
     listPage,
+    getActivitySummary,
+    conversationSummary: (session, input) => activitySummary(session, input, true),
+    listNewer: (session, input) => listWindow(session, input, true),
     submitComment,
     getSubmissionStatus,
     listV2,
@@ -3429,6 +3556,7 @@ export function createReferenceTimelineHost(
     markRead,
     lookupRead,
     conversationSnapshot,
+    conversationNewer,
     conversationPage,
     publishConversation,
     attachmentProjection,

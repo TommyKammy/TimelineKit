@@ -253,7 +253,9 @@ describe('dependency direction', () => {
         const allowed =
           specifier.startsWith('.') ||
           specifier === '@timelinekit/core' ||
-          specifier === '@timelinekit/core/controller';
+          specifier === '@timelinekit/core/controller' ||
+          specifier === '@timelinekit/core/controller/history' ||
+          specifier === '@timelinekit/core/controller/activity-summary';
         expect(
           allowed,
           `${file}: element import outside the allowed boundary: ${specifier}`,
@@ -295,6 +297,8 @@ describe('package metadata', () => {
       [
         '.',
         './controller',
+        './controller/history',
+        './controller/activity-summary',
         './v2',
         './v2/rich',
         './v2/attachments',
@@ -316,7 +320,7 @@ describe('package metadata', () => {
       ].sort(),
     );
     expect(Object.keys(elementPackage.exports).sort()).toEqual(
-      ['.', './define', './locales/ja', './package.json'].sort(),
+      ['.', './define', './history', './locales/ja', './package.json'].sort(),
     );
     expect(corePackage.exports['.'].import).toBe('./dist/index.js');
     expect(corePackage.exports['.'].types).toBe('./dist/index.d.ts');

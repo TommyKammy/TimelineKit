@@ -414,14 +414,17 @@ export async function createReferenceHostServer(
       .getAll('eventType')
       .map((value) => readIdentifier(value, 'eventType'));
     const entryId = singleParam(url.searchParams, 'entryId');
-    const page = host.listPage(session.token, {
+    const input = {
       ...(entryId === undefined ? {} : { entryId }),
       scope,
       ...(eventTypes.length === 0 ? {} : { filter: { eventTypes } }),
       ...(cursor === undefined ? {} : { cursor }),
       limit,
-    });
-    sendJson(response, 200, page);
+    };
+    if (url.pathname.endsWith('/newer')) {
+      if (!entryId || cursor !== undefined) invalid('invalid newer boundary');
+      sendJson(response, 200, host.listNewer(session.token, { ...input, entryId }));
+    } else sendJson(response, 200, host.listPage(session.token, input));
   }
 
   async function handleSubmit(
@@ -500,6 +503,17 @@ export async function createReferenceHostServer(
     const method = request.method ?? 'GET';
     const path = url.pathname;
 
+    if ((path === '/api/timeline/summary' || path === '/api/v2/timeline/summary') && method === 'GET') {
+      const session = authenticate(request);
+      requireSameOriginRead(request);
+      assertAllowedQuery(url.searchParams, new Set(['tenantId', 'subjectType', 'subjectId', 'periodHours']));
+      const scope = queryScope(url.searchParams);
+      const hours = singleParam(url.searchParams, 'periodHours');
+      if (hours !== '24' && hours !== '168') invalid('invalid history period');
+      const summarize = path.startsWith('/api/v2/') ? host.conversationSummary : host.getActivitySummary;
+      sendJson(response, 200, summarize(session.token, { scope, periodHours: hours === '24' ? 24 : 168 }));
+      return;
+    }
     if (path === '/api/v2/timeline/search' && method === 'POST') {
       const session=authenticate(request); requireOrigin(request); requireCsrf(request,session);
       const contentType=request.headers['content-type'];
@@ -520,16 +534,21 @@ export async function createReferenceHostServer(
       return;
     }
 
-    if ((path === '/api/v2/timeline/conversation-snapshot' || path === '/api/v2/timeline/conversation-page') && method === 'GET') {
+    if ((path === '/api/v2/timeline/conversation-newer' || path === '/api/v2/timeline/conversation-snapshot' || path === '/api/v2/timeline/conversation-page') && method === 'GET') {
       const session=authenticate(request);requireSameOriginRead(request);
-      assertAllowedQuery(url.searchParams,new Set(['tenantId','subjectType','subjectId','limit','cursor','surface','rootId','audience','anchorId','replyId']));
+      const newer=path.endsWith('conversation-newer');
+      assertAllowedQuery(url.searchParams,new Set(['tenantId','subjectType','subjectId','limit','surface','rootId','audience','anchorId',...(newer ? ['checkpoint'] : ['cursor','replyId'])]));
       const rawLimit=singleParam(url.searchParams,'limit');
       if(rawLimit!==undefined && !/^\d+$/u.test(rawLimit)) invalid('invalid limit');
       const kind=singleParam(url.searchParams,'surface');
       const surface=kind==='main' ? {kind:'main' as const} : {kind:'thread' as const,rootId:singleParam(url.searchParams,'rootId') ?? '',audience:singleParam(url.searchParams,'audience') as 'participants'|'internal'};
       if((kind!=='main' && kind!=='thread') || (kind==='main' && (url.searchParams.has('rootId') || url.searchParams.has('audience')))) invalid('invalid surface');
       const limit=rawLimit===undefined ? 30 : Number(rawLimit),scope=queryScope(url.searchParams),cursor=singleParam(url.searchParams,'cursor'),anchorId=singleParam(url.searchParams,'anchorId'),replyId=singleParam(url.searchParams,'replyId');
-      if(path.endsWith('conversation-snapshot')) {
+      if (newer) {
+        const checkpoint=singleParam(url.searchParams,'checkpoint');
+        if (!checkpoint || !anchorId) invalid('invalid newer request');
+        sendJson(response,200,host.conversationNewer(session.token,{scope,surface,limit,anchorId,checkpoint}));
+      } else if(path.endsWith('conversation-snapshot')) {
         if(cursor!==undefined) invalid('invalid cursor');
         sendJson(response,200,host.conversationSnapshot(session.token,{scope,surface,limit,...(anchorId===undefined ? {} : {anchorId}),...(replyId===undefined ? {} : {replyId})}));
       } else {
@@ -872,7 +891,7 @@ export async function createReferenceHostServer(
       await handleDemoLogin(request, response);
       return;
     }
-    if (path === '/api/timeline' && method === 'GET') {
+    if ((path === '/api/timeline' || path === '/api/timeline/newer') && method === 'GET') {
       await handleList(request, response, url);
       return;
     }

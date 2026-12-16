@@ -106,7 +106,16 @@ export type RevealOptions = {
   highlight?: boolean;
   /** Explicitly allow a lookup outside the current v1 filter. */
   clearFilter?: boolean;
+  /** Require a fresh authorized lookup even if the row is already visible. */
+  revalidate?: boolean;
 };
+
+export type NewerResult = RevealResult | { readonly status: 'end' };
+export type NewerOptions = { signal?: AbortSignal; parentEntryId?: string };
+
+export interface NewerNavigation {
+  showNewer(options?: NewerOptions): Promise<NewerResult>;
+}
 
 export interface TimelineNavigation {
   revealEntry(target: EntryTarget, options?: RevealOptions): Promise<RevealResult>;
@@ -151,6 +160,12 @@ export interface TimelineProvider {
 
   /** Optional. Apply the same authorization and filters as list. */
   listAround?(request: TimelineAroundRequest): Promise<TimelinePage>;
+
+  /** Fresh window in host order, nearest newer entries followed by the anchor. */
+  listNewer?(request: TimelineAroundRequest): Promise<{
+    readonly page: TimelinePage;
+    readonly hasNewer: boolean;
+  }>;
 
   submitComment?(request: SubmitCommentRequest): Promise<SubmissionStatus>;
 
@@ -485,6 +500,10 @@ export interface TimelineController {
   /** Navigate atomically to an anchor, or to the filtered first page for a null anchor. */
   loadAround(target: EntryTarget | null, filter: TimelineFilter, signal: AbortSignal):
     Promise<'ready' | Exclude<RevealResult['status'], 'shown'>>;
+
+  /** Available for a retained historical range with a usable boundary. */
+  canShowNewer(): boolean;
+  showNewer(options?: NewerOptions): Promise<NewerResult>;
 
   /** Next page from the current cursor; at most one request at a time. */
   loadMore(): Promise<void>;

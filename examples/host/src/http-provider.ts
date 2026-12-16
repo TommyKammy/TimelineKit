@@ -1,3 +1,4 @@
+import type { HistoryProvider, ActivitySummary, SummaryRequest } from '@timelinekit/core/controller/history';
 /**
  * Browser-safe HTTP `TimelineProvider` adapter for the reference host.
  *
@@ -40,6 +41,10 @@ import { messageForCode, type HostErrorCode } from './errors.ts';
  * for posting.
  */
 export type HttpTimelineProviderOptions = {
+  /** Set only after the host has advertised the newer endpoint. */
+  newer?: boolean;
+  /** Requires newer and explicit host support. */
+  summary?: boolean;
   /** Origin only, e.g. `http://127.0.0.1:43210`. */
   baseUrl: string;
   /** Node/service cookie mode. Omit for browser-managed cookies. */
@@ -285,7 +290,7 @@ function readTimelinePage(value: unknown): TimelinePage {
  */
 export function createHttpTimelineProvider(
   options: HttpTimelineProviderOptions,
-): CommentingTimelineProvider {
+): CommentingTimelineProvider & HistoryProvider {
   if (options === null || typeof options !== 'object') {
     throw new TypeError('options must be an object');
   }
@@ -602,8 +607,8 @@ export function createHttpTimelineProvider(
     }
   }
 
-  async function list(request: TimelineListRequest & { entryId?: string }): Promise<TimelinePage> {
-    const target = url('api/timeline');
+  async function fetchWindow(request: TimelineListRequest & { entryId?: string }, newer: boolean) {
+    const target = url(newer ? 'api/timeline/newer' : 'api/timeline');
     target.searchParams.set('tenantId', request.scope.tenantId);
     target.searchParams.set('subjectType', request.scope.subject.type);
     target.searchParams.set('subjectId', request.scope.subject.id);
@@ -622,14 +627,36 @@ export function createHttpTimelineProvider(
         headers: baseHeaders(),
       },
       request.signal,
-      PAGE_BYTES_MAX,
+      PAGE_BYTES_MAX + (newer ? 64 : 0),
     );
-    return readTimelinePage(value);
+    return value;
+  }
+  async function list(request: TimelineListRequest & { entryId?: string }): Promise<TimelinePage> {
+    return readTimelinePage(await fetchWindow(request, false));
   }
 
   return {
     list,
     listAround: list,
+    ...(options.newer && options.summary && {
+      async getActivitySummary({ scope, periodHours, signal }: SummaryRequest) {
+        const target = url('api/timeline/summary');
+        target.searchParams.set('tenantId', scope.tenantId);
+        target.searchParams.set('subjectType', scope.subject.type);
+        target.searchParams.set('subjectId', scope.subject.id);
+        target.searchParams.set('periodHours', String(periodHours));
+        // Like list(), the SDK validates the bounded JSON before use.
+        return await requestJson(target, { method: 'GET', headers: baseHeaders() }, signal, 32768) as ActivitySummary;
+      },
+    }),
+    ...(options.newer && {
+      async listNewer(request: TimelineListRequest & { entryId: string }) {
+        const value = await fetchWindow(request, true);
+        if (!isRecord(value) || typeof value.hasNewer !== 'boolean' || Object.keys(value).length !== 2)
+          throw providerError('CONTRACT_INVALID');
+        return { page: readTimelinePage(value.page), hasNewer: value.hasNewer };
+      },
+    }),
     async submitComment(request) {
       if (typeof csrf !== 'string' || csrf.length === 0) {
         throw providerError('CONTRACT_INVALID');

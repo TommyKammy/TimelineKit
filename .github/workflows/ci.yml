@@ -52,6 +52,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Workspace gate (build, typecheck, unit tests, smoke, package boundaries)
         run: pnpm verify
+      - name: Verify history SQL fixtures
+        run: pnpm test:history
       - name: Install Chromium for the packed-consumer check
         run: pnpm exec playwright install --with-deps chromium
       - name: Packed-consumer check

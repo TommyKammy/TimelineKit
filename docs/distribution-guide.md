@@ -163,8 +163,8 @@ pnpm verify:bundles    # 再ビルドして記録済みのサイズ・SHA-256 �
 | Fixture | 実際に使う API | 実測 combined gzip | 予算 | 差 |
 |---|---|---:|---:|---:|
 | A pure core | `validateTimelineEntry`、`toEntryDisplayView`、`createTextPreview` | 6,135 B | 10 KiB | 4,105 B under |
-| B core + controller | A + `createTimelineController` の list / submit / status lookup | 16,002 B | 20 KiB | 4,478 B under |
-| C element + composer | `createTimeline`、`/define`、標準 CSS、`ja`、plain composer | 38,269 B | 45 KiB | 7,811 B under |
+| B core + controller | A + `createTimelineController` の list / submit / status lookup | 16,547 B | 20 KiB | 3,933 B under |
+| C element + composer | `createTimeline`、`/define`、標準 CSS、`ja`、plain composer | 39,361 B | 45 KiB | 6,719 B under |
 
 以前の Homebrew Node による計測は[旧記録](measurements/bundle-homebrew-node26-2026-11-30.md)に保存しています。圧縮ライブラリによって gzip サイズが変わるため、比較には表と同じ公式 Node ビルドを使ってください。
 

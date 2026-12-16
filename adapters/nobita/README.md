@@ -94,3 +94,17 @@ Import `mountConversationView` and `createRetentionBudget` from `@timelinekit/no
 Share one retention budget with every concurrent `mountConversationView`, `mountSyncView`, and `mountSearchView` for the same activity surface. Register search and other sensitive handles with the conversation view; pass an entry ID when a handle belongs to one item so a tombstone destroys it. Forward `onContentChange` to `search.invalidate`. Destroy the complete view on viewer or scope change and call `updateAccessVersion` when capabilities refresh. The budget counts retained item copies across leases and rejects updates atomically at 500 items or 8 MiB. If loading older entries exceeds the budget, the current page and drafts stay in place. Release another lease before retrying. Transports may implement `closeThread` to release thread checkpoints and readers on close. Retain unresolved command identities across a reopen until reconciled or access is cleared. Hidden views abort their active transport and resume from the last applied checkpoint.
 
 `TIMELINE_BROWSER=chromium|firefox|webkit node adapters/nobita/test/m7-browser.mjs` exercises the optional UI using a controlled transport. It is not a substitute for host authorization and multi-session HTTP tests.
+
+### Newer history (v0.4 development)
+
+Enable `newer: true` on the reference HTTP client only for a supporting host. After direct navigation, call `view.showNewer()` for the main conversation or `view.showNewer({ parentEntryId })` for an open thread. The optional transport supplies `newer.limit` and `newer.load(surface, anchorId, checkpoint, signal)`. Each call returns `{ page: ConversationPage, hasNewer }`. Keep the stream view ID and applied checkpoint stable. The nearest newer rows precede the anchor in newest-first wire order. See the [M2 contract and tests](../../docs/measurements/v0.4-m2.md).
+
+### Recent changes (v0.4 development)
+
+For a host supporting newer history and summaries, set both `newer` and `summary` to true
+on the conversation HTTP client. On user request, import `@timelinekit/element/history` and
+call `mountActivitySummary(trigger, container, { view, transport, scope, accessVersion, locale, timeZone })`.
+Use the same authenticated main scope and version as the mounted viewer.
+The panel listens for changes and registers for synchronous disposal. A reply uses both
+its ID and the parent ID. Viewing it through the lazy viewer keeps the editor unloaded.
+See the [summary guide and measurements](../../docs/measurements/v0.4-m3.md).

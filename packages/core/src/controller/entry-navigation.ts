@@ -1,4 +1,4 @@
-import type { EntryTarget, RevealOptions, RevealResult, TimelineNavigation } from './types.js';
+import type { NewerOptions, NewerResult, NewerNavigation, EntryTarget, RevealOptions, RevealResult, TimelineNavigation } from './types.js';
 import { codePointLength, hasControlCharacters, hasOnlyValidUnicode } from '../internal/json.js';
 import { LIMITS } from '../model.js';
 
@@ -11,11 +11,14 @@ function validId(id: string): boolean {
 export function createEntryNavigation<P extends Partial<EntryTarget>>(
   capture: () => P | undefined,
   move: (target: EntryTarget | P, options: RevealOptions & { signal: AbortSignal }, restore?: P) => Promise<RevealResult>,
-): TimelineNavigation & { reset(): void } {
+  advance?: (options: NewerOptions & { signal: AbortSignal }) => Promise<NewerResult>,
+): TimelineNavigation & NewerNavigation & { reset(): void } {
   let origin: P | undefined;
   let active: AbortController | undefined;
   const cancelled = { status: 'cancelled' } as const;
-  async function run(target: EntryTarget | P | undefined, options: RevealOptions = {}, restore?: P): Promise<RevealResult> {
+  function run(target: EntryTarget | P | undefined, options?: RevealOptions, restore?: P): Promise<RevealResult>;
+  function run(target: undefined, options: NewerOptions, restore: undefined, newer: true): Promise<NewerResult>;
+  async function run(target: EntryTarget | P | undefined, options: RevealOptions & NewerOptions = {}, restore?: P, newer = false): Promise<NewerResult> {
     const previous = active;
     const request = new AbortController();
     active = request;
@@ -25,17 +28,19 @@ export function createEntryNavigation<P extends Partial<EntryTarget>>(
     try {
       if (signal.aborted || options.signal?.aborted) return cancelled;
       // Only an internally captured position can represent an empty window.
-      if (!target || (target.entryId === undefined ? !restore : !validId(target.entryId)) ||
+      if (newer && (!advance || (options.parentEntryId !== undefined && !validId(options.parentEntryId))))
+        return { status: 'unsupported' };
+      if (!newer && (!target || (target.entryId === undefined ? !restore : !validId(target.entryId)) ||
           (target.parentEntryId !== undefined && !validId(target.parentEntryId)) ||
           (target.projectionVersion !== undefined &&
-            (!Number.isSafeInteger(target.projectionVersion) || target.projectionVersion < 1)))
+            (!Number.isSafeInteger(target.projectionVersion) || target.projectionVersion < 1))))
         return { status: 'unavailable' };
       const point = origin ?? capture();
       options.signal?.addEventListener('abort', abort, { once: true });
       const stopped = new Promise<RevealResult>(resolve =>
         signal.addEventListener('abort', () => resolve(cancelled), { once: true }));
       const result = await Promise.race([
-        move({ ...target }, { ...options, signal }, restore), stopped,
+        newer ? advance!({ ...options, signal }) : move({ ...target! }, { ...options, signal }, restore), stopped,
       ]);
       if (signal.aborted) return cancelled;
       if (result.status === 'shown') origin = restore ? undefined : point;
@@ -50,6 +55,7 @@ export function createEntryNavigation<P extends Partial<EntryTarget>>(
   }
   return {
     revealEntry: (target, options) => run(target, options),
+    showNewer: options => run(undefined, options ?? {}, undefined, true),
     restorePosition: options => run(origin, options, origin),
     reset() {
       origin = undefined;

@@ -1,3 +1,4 @@
+import type { HistoryProvider } from '@timelinekit/core/controller/history';
 /**
  * T3 reference persistent host — public entry.
  *
@@ -54,7 +55,7 @@ export type { DemoLoginOptions, DemoLoginUser, HostAccess, HostActivityContent, 
 export function createProvider(
   host: ReferenceTimelineHost,
   session: HostSession | string,
-): CommentingTimelineProvider {
+): CommentingTimelineProvider & HistoryProvider {
   return host.createProvider(session);
 }
 

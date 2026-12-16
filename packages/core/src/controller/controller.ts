@@ -38,6 +38,7 @@ import {
   PROVIDER_ERROR_CODES,
   TimelineSubmissionUnavailableError,
   type ControllerContractViolation,
+  type NewerOptions, type NewerResult,
   type EntryTarget,
   type GetSubmissionStatusRequest,
   type InvalidateInput,
@@ -702,7 +703,32 @@ class HeadlessTimelineController implements TimelineController {
     await this.#fetchFirstPageSeries(operation, true);
   }
 
-  async loadAround(target: EntryTarget | null, filter: TimelineFilter, signal: AbortSignal) {
+  #end: string | null = null;
+
+  canShowNewer() {
+    const state = this.#state;
+    return !this.#destroyed && state.pagination.displayWindow === 'older' && !state.stale &&
+      this.#effectivePageSize() >= 2 && this.#navigation.supportsNewer() &&
+      state.entries[0]?.contentState === 'visible' && state.entries[0].id !== this.#end;
+  }
+
+  async showNewer({ signal = new AbortController().signal, parentEntryId }: NewerOptions = {}): Promise<NewerResult> {
+    if (this.#destroyed || signal.aborted) return { status: 'cancelled' };
+    if (parentEntryId !== undefined || !this.#navigation.supportsNewer() || this.#effectivePageSize() < 2)
+      return { status: 'unsupported' };
+    const { entries, filter } = this.#state;
+    if (!this.canShowNewer()) return { status: this.#end && entries[0]?.id === this.#end ? 'end' : 'unavailable' };
+    const first = entries[0]!;
+    const status = await this.#loadWindow({ entryId: first.id, projectionVersion: first.projectionVersion }, filter, signal, true);
+    if (status !== 'ready') return { status };
+    return this.#state.entries === entries ? { status: 'end' } : { status: 'shown', changed: false };
+  }
+
+  loadAround(target: EntryTarget | null, filter: TimelineFilter, signal: AbortSignal) {
+    return this.#loadWindow(target, filter, signal, false);
+  }
+
+  async #loadWindow(target: EntryTarget | null, filter: TimelineFilter, signal: AbortSignal, newer: boolean) {
     if (this.#destroyed || signal.aborted) return 'cancelled' as const;
     const { accessVersion, context, pagination, phase } = this.#state;
     const revision = this.#dataRevision;
@@ -728,13 +754,24 @@ class HeadlessTimelineController implements TimelineController {
       if (abort.signal.aborted) return 'cancelled' as const;
       const result = await this.#navigation.around(
         { scope: context.scope, filter: normalized, limit: this.#effectivePageSize() },
-        target, accessVersion, { signal: abort.signal },
+        target, accessVersion, { signal: abort.signal, newer },
       );
       if (abort.signal.aborted || !this.#isOperationCurrent(operation)) return 'cancelled' as const;
       if (revision !== this.#dataRevision) return 'cancelled' as const;
       if (result.status !== 'ready') return result.status;
       const page = result.page;
       if (sumEntryBytes(page.entries) > this.#maxRetainedBytes) return 'failed' as const;
+      if (newer) {
+        if (page.viewId === this.#state.viewId || (page.nextCursor && this.seenCursors.has(page.nextCursor)) ||
+            page.entries.slice(0, -1).some(row => this.#state.entries.some(old => old.id === row.id)))
+          return 'failed' as const;
+        if (page.entries.length === 1) {
+          this.#end = target.entryId;
+          this.#notify();
+          return this.#isOperationCurrent(operation) ? 'ready' as const : 'cancelled' as const;
+        }
+      }
+      this.#end = newer && !result.hasNewer ? page.entries[0]!.id : null;
       this.#commit({ filter: normalized, generations: this.#generations({ list: 1 }) });
       this.#acceptFirstPage(operation, page, false, new Set(page.nextCursor ? [page.nextCursor] : []), 'older');
       return this.#isOperationCurrent(operation) ? 'ready' as const : 'cancelled' as const;
@@ -1141,6 +1178,7 @@ class HeadlessTimelineController implements TimelineController {
       throw new TypeError('invalidate.reason must be "access" or "data"');
     }
     if (reason === 'data') {
+      this.#end = null;
       this.#dataRevision++;
       if (!this.#state.stale) {
         this.#update({ stale: true });
@@ -1484,6 +1522,7 @@ class HeadlessTimelineController implements TimelineController {
     // this call, so adopting it is the commit instead of copying it again.
     this.seenCursors = seenCursors;
     this.#rebuildIndex(page.entries);
+    if (displayWindow === 'latest') this.#end = null;
     this.#accessBaseline = page.accessVersion;
     this.#update({
       entries: page.entries,
@@ -1864,6 +1903,7 @@ class HeadlessTimelineController implements TimelineController {
   }
 
   #clearedDisplay(): Partial<TimelineControllerState> {
+    this.#end = null;
     return {
       entries: EMPTY_ENTRIES,
       nextCursor: null,

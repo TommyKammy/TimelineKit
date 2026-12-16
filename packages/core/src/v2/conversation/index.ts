@@ -1295,15 +1295,30 @@ export function applyConversationPage(
   state: ConversationState,
   input: unknown,
   generation: number,
-  requestedCursor: string,
+  requestedCursor: string | { readonly newerFrom: string; readonly limit: number; readonly hasNewer: boolean },
 ): ConversationState {
   if (state.phase !== 'live' || state.generation !== generation) return state;
-  if (state.sync.nextCursor !== requestedCursor) return state;
+  const replacing = typeof requestedCursor === 'object' && requestedCursor !== null;
+  if (!replacing && state.sync.nextCursor !== requestedCursor) return state;
   const parsedPage = validateConversationPage(input);
   if (!parsedPage.ok) return reset(generation, 'invalid');
   const page = parsedPage.value;
   if (canonicalJson(page.surface) !== canonicalJson(state.surface))
     return reset(generation, 'gap');
+  if (replacing) {
+    const { newerFrom, limit, hasNewer } = requestedCursor;
+    const incoming = page.page.page.entries;
+    const visible = visibleSyncRows(state.sync)!.entries;
+    const anchor = visible.at(state.surface.kind === 'thread' ? -1 : 0)?.entry;
+    if (anchor?.id !== newerFrom || anchor.contentState !== 'visible' ||
+        !Number.isSafeInteger(limit) || limit < 2 || incoming.length > limit ||
+        typeof hasNewer !== 'boolean' || (hasNewer && incoming.length < 2) ||
+        incoming.at(-1)?.entry.id !== newerFrom ||
+        incoming.at(-1)!.entry.projectionVersion < anchor.projectionVersion ||
+        incoming.some(({entry}, i) => entry.contentState !== 'visible' ||
+          (i < incoming.length - 1 && visible.some(old => old.entry.id === entry.id))))
+      return reset(generation, 'gap');
+  }
   let nextSync = applySyncPage(
     state.sync,
     page.page,
@@ -1313,7 +1328,11 @@ export function applyConversationPage(
   if (nextSync.phase === 'revoked') return revoked(generation);
   if (nextSync.phase !== 'live') return reset(generation, nextSync.reason);
   if (nextSync === state.sync) return state;
-  if (state.surface.kind === 'thread') {
+  // A confirmed end must not collapse the visible range to the anchor.
+  if (replacing && page.page.page.entries.length === 1) return state;
+  if (replacing && state.surface.kind === 'thread') {
+    nextSync = deepFreeze({ ...nextSync, baseline: [...nextSync.baseline].reverse() });
+  } else if (state.surface.kind === 'thread') {
     const previous = new Set(state.sync.baseline.map((item) => item.entry.id));
     const rows = new Map(
       nextSync.baseline.map((item) => [item.entry.id, item]),
@@ -1341,6 +1360,13 @@ export function applyConversationPage(
       page.reactions,
       (item) => item.targetId,
     );
+    if (replacing) {
+      const retained = new Set([...nextSync.baseline.map(item => item.entry.id),
+        ...nextSync.overlay.map(item => item.entryId)]);
+      const parent = state.surface.kind === 'thread' ? state.surface.rootId : null;
+      summary = summary.filter(item => item.rootId === parent || retained.has(item.rootId));
+      reaction = reaction.filter(item => retained.has(item.targetId));
+    }
     const { restricted, hidden } = suppressed(nextSync);
     reaction = reaction.filter((item) => !restricted.has(item.targetId));
     if (state.surface.kind === 'main')
@@ -1352,6 +1378,7 @@ export function applyConversationPage(
       return reset(generation, 'gap');
     const updated = {
       ...state,
+      ...(replacing && { anchorId: requestedCursor.newerFrom }),
       sync: nextSync,
       summaries: summary,
       reactions: reaction,

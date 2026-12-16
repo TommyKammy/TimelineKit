@@ -24,40 +24,55 @@ export async function minifyWithTerser(source) {
   return result.code;
 }
 
-// In self-contained ESM bundles only, share long property names as string
+// For self-contained bundles or a verified entry with no importers, share long keys as string
 // constants. obj.field becomes obj[key] with key === "field". No key is
 // renamed. Avoid cyclic imports (bindings might be used before initialization)
 // and eval (which can observe new bindings). Input is already minified ASCII.
-export function sharePropertyKeys(code) {
+export function sharePropertyKeys(code, { entryWithoutImporters = false } = {}) {
   if (code.startsWith('#!') || /[^\x00-\x7f]/.test(code)) return code;
   const program = parseAst(code);
-  if (program.body.some(node => node.type === 'ImportDeclaration' || node.source)) return code;
+  if (!entryWithoutImporters && program.body.some(node => node.type === 'ImportDeclaration' || node.source)) return code;
   const used = new Set(['do', 'if', 'in']);
   const accesses = new Map();
-  function visit(node) {
+  function record(key, start, end, literal = false) {
+    // Plain ASCII. Do not decode escapes or rewrite quoted directives.
+    if (!/^[a-zA-Z0-9$-][\w .:/-]{3,90}$/.test(key)) return;
+    if (!accesses.has(key)) accesses.set(key, []);
+    accesses.get(key).push({ start, end, literal });
+  }
+  function visit(node, parent) {
     if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const child of node) visit(child, parent);
+      return;
+    }
     if (node.type === 'Identifier') used.add(node.name);
     if (node.type === 'MemberExpression' && !node.computed && node.property.type === 'Identifier') {
       const { name, start, end } = node.property;
-      if (name.length > 4 && code[start - 1] === '.' && code.slice(start, end) === name) {
-        if (!accesses.has(name)) accesses.set(name, []);
-        // Preserve the optional chain operator in obj?.[key].
-        accesses.get(name).push([node.optional ? start : start - 1, end]);
+      if (code[start - 1] === '.' && code.slice(start, end) === name) {
+        record(name, node.optional ? start : start - 1, end);
       }
+    } else if (node.type === 'Property' &&
+        (parent.type === 'ObjectExpression' || parent.type === 'ObjectPattern') &&
+        node.kind === 'init' && !node.method && !node.shorthand && !node.computed &&
+        node.key.type === 'Identifier' && node.key.name !== '__proto__') {
+      record(node.key.name, node.key.start, node.key.end);
+    } else if (node.type === 'TemplateLiteral' && !node.expressions.length &&
+        parent.type !== 'TaggedTemplateExpression' && parent.type !== 'ImportExpression') {
+      record(code.slice(node.start + 1, node.end - 1), node.start, node.end, true);
     }
-    for (const child of Object.values(node)) visit(child);
+    for (const child of Object.values(node)) visit(child, node);
   }
   visit(program);
   if (used.has('eval')) return code;
 
-  // Estimate raw savings after paying for the declaration and brackets.
+  // First use keeps aliases for nearby accesses close together.
   const declarations = [], edits = [];
   const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ$_0123456789';
   let i = 0;
-  // Sort by spelling to group common prefixes in the compressed dictionary.
-  for (const key of [...accesses.keys()].sort()) {
-    const refs = accesses.get(key);
-    if ((key.length - 3) * (refs.length - 1) <= 80) continue;
+  const ordered = [...accesses].sort((a, b) => a[1][0].start - b[1][0].start);
+  for (const [key, refs] of ordered) {
+    if ((key.length - 3) * (refs.length - 1) <= 30) continue;
     let id;
     do {
       if (i >= 26 * alphabet.length) return code;
@@ -65,30 +80,45 @@ export function sharePropertyKeys(code) {
       i++;
     } while (used.has(id));
     declarations.push(id + '=' + JSON.stringify(key));
-    for (const [start, end] of refs) edits.push({ start, end, id });
+    for (const ref of refs) edits.push({ ...ref, id });
   }
   if (!edits.length) return code;
-  let result = 'const ' + declarations.join(',') + ';', offset = 0;
-  for (const { start, end, id } of edits.sort((a, b) => a.start - b.start)) {
-    result += code.slice(offset, start) + '[' + id + ']';
+  let result = 'const ' + declarations.join(',') + ';';
+  let offset = 0;
+  for (const { start, end, id, literal } of edits.sort((a, b) => a.start - b.start)) {
+    result += code.slice(offset, start);
+    if (literal) {
+      // Keep adjacent tokens separate, e.g. return`value` and `value`in obj.
+      if (/[$\w]/.test(code.charAt(start - 1))) result += ' ';
+      result += id;
+      if (/[$\w\\]/.test(code.charAt(end))) result += ' ';
+    } else {
+      result += '[' + id + ']';
+    }
     offset = end;
   }
   return result + code.slice(offset);
 }
 
-export async function optimizeOptionalBrowser(source) {
+export async function optimizeOptionalBrowser(source, options) {
   const code = await minifyWithTerser(source);
   // Oxc can further simplify the bundled editor. Keep the smaller gzip
   // representation per file, with public keys and chunk URLs untouched.
-  const compact = minifySync('bundle.mjs', code, {
+  const compactBundle = input => minifySync('bundle.mjs', input, {
     module: true,
     compress: { target: 'es2022' },
     codegen: { asciiOnly: true },
   }).code;
+  const compact = compactBundle(code);
   const size = gzipSync(code).length, compactSize = gzipSync(compact).length;
   const best = compactSize < size ? compact : code;
-  const shared = sharePropertyKeys(best);
-  return shared !== best && gzipSync(shared).length < Math.min(size, compactSize) ? shared : best;
+  const shared = sharePropertyKeys(best, options);
+  if (shared === best) return best;
+  // Let the minifier allocate the new aliases together with local bindings.
+  // Keep the public property names and use the smallest actual wire payload.
+  const remangled = compactBundle(shared);
+  const candidate = gzipSync(remangled).length < gzipSync(shared).length ? remangled : shared;
+  return gzipSync(candidate).length < Math.min(size, compactSize) ? candidate : best;
 }
 
 // Generate both representations from the exact bytes used for the identity response.

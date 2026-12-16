@@ -13,6 +13,18 @@ export default defineConfig({
   resolve: {
     alias: [
       {
+        find: '@timelinekit/core/controller/history',
+        replacement: `${root}/packages/core/src/controller/history.ts`,
+      },
+      {
+        find: '@timelinekit/core/controller/activity-summary',
+        replacement: `${root}/packages/core/src/controller/activity-summary.ts`,
+      },
+      {
+        find: '@timelinekit/element/history',
+        replacement: `${root}/packages/element/src/history.ts`,
+      },
+      {
         find: '@timelinekit/core/controller',
         replacement: `${root}/packages/core/src/controller/index.ts`,
       },

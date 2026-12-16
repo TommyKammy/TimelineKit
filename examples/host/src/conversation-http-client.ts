@@ -1,4 +1,6 @@
 /** Same-origin negotiated conversation transport. Browser bundlers resolve core .js imports to TypeScript. */
+import { readActivitySummary } from '../../../packages/core/src/controller/activity-summary.js';
+import type { ConversationHistory, SummaryRequest } from '../../../packages/core/src/controller/history.js';
 import type { ReadonlyScope } from '@timelinekit/core';
 import {
   validateConversationSnapshot,
@@ -45,6 +47,9 @@ type Options = {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
   limit?: number;
+  /** Enable only for a host advertising conversation-newer. */
+  newer?: boolean;
+  summary?: boolean;
 };
 type Context = {
   surface: ConversationSurface;
@@ -64,7 +69,12 @@ const surfaceKey = (s: ConversationSurface) =>
   s.kind === 'main' ? 'main' : JSON.stringify(['thread', s.rootId, s.audience]);
 const sameSurface = (a: ConversationSurface, b: ConversationSurface) =>
   surfaceKey(a) === surfaceKey(b);
-export interface ConversationHttpClient {
+export interface ConversationHttpClient extends ConversationHistory {
+  newer?: {
+    limit: number;
+    load(surface: ConversationSurface, anchorId: string, checkpoint: string, signal: AbortSignal):
+      Promise<{page: ConversationPage; hasNewer: boolean}>;
+  };
   snapshot(
     surface: ConversationSurface,
     anchorId: string | null,
@@ -641,7 +651,44 @@ export function createConversationHttpClient(
       accepts: value => sameSurface(value, surface),
     });
   }
+  async function newer(surface: ConversationSurface, anchorId: string, token: string, signal: AbortSignal) {
+    const c = ctx(surface), generation = c.viewGeneration;
+    const raw = await request(url('/api/v2/timeline/conversation-newer', {
+      ...query(surface), anchorId, checkpoint: token, limit: String(limit),
+    }), 'GET', signal, () => current(c) && c.viewGeneration === generation, c.surface,
+    undefined, 'UNAVAILABLE', true);
+    if (!raw || typeof raw !== 'object' || Object.keys(raw).length !== 2 ||
+        !('hasNewer' in raw) || typeof raw.hasNewer !== 'boolean' || !('page' in raw))
+      throw error('CONTRACT_INVALID');
+    const parsed = validateConversationPage(raw.page);
+    if (!parsed.ok || !sameSurface(parsed.value.surface, surface) ||
+        !sameScope(parsed.value.page.page.scope, scope) || parsed.value.page.page.viewId !== c.viewId ||
+        parsed.value.page.page.entries.at(-1)?.entry.id !== anchorId)
+      throw error('CONTRACT_INVALID');
+    if (parsed.value.page.page.accessVersion !== c.accessVersion) {
+      revoke(c);
+      throw error('VIEW_CHANGED');
+    }
+    return { page: parsed.value, hasNewer: raw.hasNewer };
+  }
   return Object.freeze({
+    ...(options.newer && limit >= 2 && options.summary && {
+      async getActivitySummary(input: SummaryRequest) {
+        if (!sameScope(input.scope, scope)) throw error('CONTRACT_INVALID');
+        const surface = { kind: 'main' } as const;
+        const context = ctx(surface);
+        const raw = await request(url('/api/v2/timeline/summary', {
+          ...scopeQuery(), periodHours: String(input.periodHours),
+        }), 'GET', input.signal, () => current(context), surface, undefined, 'UNAVAILABLE');
+        const summary = readActivitySummary(raw, input, true);
+        if (summary.accessVersion !== context.accessVersion) {
+          revoke(context);
+          throw error('VIEW_CHANGED');
+        }
+        return summary;
+      },
+    }),
+    ...(options.newer && limit >= 2 && { newer: { limit, load: newer } }),
     snapshot,
     page,
     stream,
