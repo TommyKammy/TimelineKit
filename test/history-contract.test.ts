@@ -1,9 +1,24 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import type { TimelineKitElement } from '@timelinekit/element';
+import type { mountActivitySummary } from '@timelinekit/element/history';
 import type { TimelineProvider } from '@timelinekit/core/controller';
 import { readActivitySummary } from '@timelinekit/core/controller/activity-summary';
 import { historyFeatures, type HistoryProvider } from '@timelinekit/core/controller/history';
 
 describe('opt-in history capabilities', () => {
+  it('accepts a custom element bridge without exposing controller mutations', () => {
+    type Handle = NonNullable<TimelineKitElement['submissionController']>;
+    type Options = Extract<Parameters<typeof mountActivitySummary>[2], { provider: HistoryProvider }>;
+    type Bridge = {
+      signal: AbortSignal;
+      revealEntry: TimelineKitElement['revealEntry'];
+      controller: Pick<Handle, 'getState' | 'subscribe'> & { invalidate(): void };
+    };
+    expectTypeOf<Bridge>().toMatchTypeOf<Options['view']>();
+    expectTypeOf<Omit<Bridge, 'signal'>>().not.toMatchTypeOf<Options['view']>();
+    expectTypeOf<Pick<Handle, 'getState' | 'subscribe'>>().not.toMatchTypeOf<Options['view']['controller']>();
+  });
+
   it('accepts the original provider type, never probes and respects prerequisites', () => {
     const unexpected = vi.fn(async () => { throw new Error('unexpected request'); });
     const legacy: TimelineProvider = { list: unexpected };

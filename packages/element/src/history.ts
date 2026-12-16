@@ -25,11 +25,17 @@ export function mountHistoryPeriods(
   return () => buttons.forEach(remove => remove());
 }
 
+// A custom-element host can bind its connection's submissionController
+// for reads and supply its own teardown and access-loss handlers.
+type SummaryView = Pick<TimelineInstance, 'signal' | 'revealEntry'> & {
+  controller: Pick<TimelineInstance['controller'], 'getState' | 'subscribe' | 'invalidate'>;
+};
+
 type SummaryOptions = {
   locale?: string;
   timeZone?: string;
 } & (
-  | { provider: HistoryProvider; view: TimelineInstance }
+  | { provider: HistoryProvider; view: SummaryView }
   | {
       transport: ConversationHistory;
       scope: ReadonlyScope;
