@@ -1,10 +1,10 @@
 # 配布ガイド（T4 / P01–P03）
 
-このブランチの配布候補は `0.4.0-rc.1` です。以下の例ではローカルで作成した tarball を使います。公開済みの安定版は [v0.3.0](https://github.com/TommyKammy/TimelineKit/releases/tag/v0.3.0) です。[安定版の導入手順](https://github.com/TommyKammy/TimelineKit/blob/v0.3.0/docs/distribution-guide.md) と RC のバージョンを混在させないでください。全パッケージは MIT ライセンスで `private: true` を維持し、npm には公開していません。
+[GitHub Release v0.4.0](https://github.com/TommyKammy/TimelineKit/releases/tag/v0.4.0) の配布物、または同じソースから作ったローカルtarballを使います。core と element は両方とも `0.4.0` に揃えてください。全パッケージは MIT ライセンスで `private: true` を維持し、npm には公開していません。[移行手順と変更点](release-notes-v0.4.0.md)も参照してください。
 
 公開契約の一覧は [contracts.md](contracts.md)、受入の追跡は [acceptance-tracking.md](acceptance-tracking.md)、サイズ実測は [bundle measurements](measurements/bundle.md) を参照してください。
 
-[RC の再ビルドと SHA-256 照合、Prood の切戻し試験](measurements/v0.4-m5-3.md)には任意の Nobita アダプターも含む3つの配布物の作成手順を掲載しています。
+[正式版の検証記録](measurements/v0.4-m5-4.md)には、任意の Nobita アダプターを含む配布物の再ビルド手順とProodでの切戻し結果を掲載しています。
 
 ## 1. 配布物
 
@@ -23,19 +23,19 @@
 
 `package.json` の `exports` に列挙した entry だけが公開契約です。`dist` 内部の深い import、`src`、`fixtures`、`test` は利用できません。ESM のみで、型宣言（`.d.ts`）を併置します。CJS / UMD は提供しません。
 
-### v0.4.0-rc.1 の配布物
+### v0.4.0 の配布物
 
 | パッケージ | tarball | サイズ |
 |---|---|---:|
-| `@timelinekit/core` | `timelinekit-core-0.4.0-rc.1.tgz` | 141,716 B |
-| `@timelinekit/element` | `timelinekit-element-0.4.0-rc.1.tgz` | 91,700 B |
-| `@timelinekit/nobita-adapter`（任意） | `timelinekit-nobita-adapter-0.4.0-rc.1.tgz` | 96,232 B |
+| `@timelinekit/core` | `timelinekit-core-0.4.0.tgz` | 141,711 B |
+| `@timelinekit/element` | `timelinekit-element-0.4.0.tgz` | 91,695 B |
+| `@timelinekit/nobita-adapter`（任意） | `timelinekit-nobita-adapter-0.4.0.tgz` | 96,223 B |
 
-公式 Node.js 26.13.0 と pnpm 10.34.9 で作成しました。RC の3ファイルを同じディレクトリに置き、[固定値](measurements/v0.4.0-rc.1.sha256) と照合します。リポジトリ直下から `(cd dist/0.4.0-rc.1 && shasum -a 256 -c ../../docs/measurements/v0.4.0-rc.1.sha256)` を実行してください。
+公式 Node.js 26.13.0 と pnpm 10.34.9 で作成しました。3ファイルと `SHA256SUMS` を同じディレクトリに置き、`shasum -a 256 -c SHA256SUMS` を実行します。個別に取得する場合も[固定値](measurements/v0.4.0.sha256) と照合してください。
 
 - `dist` には `.js`、`.d.ts`、`.js.map`、`.d.ts.map` が含まれます。source map は `sourcesContent` を持たず、元ソース本文を同梱しません。
 - `files` は core が `["dist", "schema"]`、element が `["dist"]` です。
-- `workspace:*` は pack 時に実バージョンへ変換されます。element tarball の `dependencies` は `"@timelinekit/core": "0.4.0-rc.1"` です。
+- `workspace:*` は pack 時に実バージョンへ変換されます。element tarball の `dependencies` は `"@timelinekit/core": "0.4.0"` です。
 - `private: true`、`license: "MIT"`、`publishConfig` なし、`publish` script なしを検証します。npm への publish は行いません。
 - MIT適用後の実tarballは各package直下の `LICENSE` を同梱し、root本文とのbyte一致を両Nodeで確認済みです。`files` whitelistは変更していません。
 - 標準 CSS は独立した `.css` asset ではなく、`TIMELINE_CSS` という JavaScript 文字列として同梱されます。外部 font / image / icon font / CDN URL はありません。
@@ -76,12 +76,12 @@ consumer の `package.json`:
   "private": true,
   "type": "module",
   "dependencies": {
-    "@timelinekit/core": "file:./vendor/timelinekit-core-0.4.0-rc.1.tgz",
-    "@timelinekit/element": "file:./vendor/timelinekit-element-0.4.0-rc.1.tgz"
+    "@timelinekit/core": "file:./vendor/timelinekit-core-0.4.0.tgz",
+    "@timelinekit/element": "file:./vendor/timelinekit-element-0.4.0.tgz"
   },
   "pnpm": {
     "overrides": {
-      "@timelinekit/core": "file:./vendor/timelinekit-core-0.4.0-rc.1.tgz"
+      "@timelinekit/core": "file:./vendor/timelinekit-core-0.4.0.tgz"
     }
   }
 }
@@ -92,7 +92,7 @@ cd /tmp/tk-consumer
 pnpm install --ignore-scripts --offline
 ```
 
-`pnpm.overrides` は**ローカル tarball からの導入用**です。element tarball は `@timelinekit/core` を `0.4.0-rc.1` として宣言しますが、どちらも未公開のため registry から解決できません。そのため、element が使う core を同じローカル core tarball へ向けます。両パッケージを同時に公開する通常の registry 導入では、この override は不要です。override は core の公開契約を変えず、consumer の依存解決だけをローカルに向けます。
+`pnpm.overrides` は**ローカル tarball からの導入用**です。element tarball は `@timelinekit/core` を `0.4.0` として宣言しますが、どちらも未公開のため registry から解決できません。そのため、element が使う core を同じローカル core tarball へ向けます。両パッケージを同時に公開する通常の registry 導入では、この override は不要です。override は core の公開契約を変えず、consumer の依存解決だけをローカルに向けます。
 
 ### P01: Node（DOM 不要）
 
