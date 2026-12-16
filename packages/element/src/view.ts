@@ -763,11 +763,9 @@ export class TimelineView {
     if (!controller || this.#destroyed || options.signal.aborted) return { status: 'cancelled' };
     const firstPage = async (restore: Position): Promise<RevealResult> => {
       // The original window may be empty or its first visible row gone.
-      const types = (filter: Position['filter']) => filter.eventTypes?.join('\0');
-      if (types(controller.getState().filter) === types(restore.filter)) await controller.refresh();
-      else await controller.setFilter(restore.filter);
+      const status = await controller.loadAround(null, restore.filter, options.signal);
       if (options.signal.aborted || this.#destroyed) return { status: 'cancelled' };
-      if (controller.getState().phase !== 'ready') return { status: 'failed' };
+      if (status !== 'ready') return { status };
       const focus = restore.focus?.deref();
       (focus?.isConnected ? focus : this.#filterSelect).focus({ preventScroll: true });
       return entryId === undefined ? { status: 'shown', changed: false } : { status: 'unavailable' };

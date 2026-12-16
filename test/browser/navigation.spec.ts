@@ -202,3 +202,44 @@ test('a missing return anchor restores the filter and retires the old position',
   });
   expect(result).toEqual(['unavailable', { eventTypes: ['comment.created'] }, 'replacement']);
 });
+
+for (const missing of [false, true]) {
+  test('cancel fallback restoration from ' + (missing ? 'a missing anchor' : 'an empty window'), async ({ page }) => {
+    await openFixture(page);
+    await setupHarness(page, 'setupFunctional', { manual: true, ignoreAbort: true });
+    await page.evaluate(() => window.__tk!.release());
+    await waitForLoadedEntries(page);
+    const result = await page.evaluate(async missing => {
+      const h = window.__tk!;
+      const view = h.instance!;
+      const first = h.entries[0]!;
+      const controller = view.controller;
+      const initial = controller.setFilter({ eventTypes: [missing ? first.eventType : 'no.matches'] });
+      h.release();
+      await initial;
+      h.provider.listAround = async ({ entryId, scope }) => ({
+        scope, accessVersion: 'access-t2', viewId: 'at-' + entryId, nextCursor: null,
+        entries: entryId === first.id ? [] : [{ ...first, id: entryId }],
+        capabilities: { commentAudiences: [], maxCommentBytes: 0 },
+      });
+      await view.revealEntry({ entryId: 'one' }, { clearFilter: true });
+      const before = h.calls.length;
+      const abort = new AbortController();
+      const pending = view.restorePosition({ signal: abort.signal });
+      // Wait for list(), including when listAround first rejects the missing anchor.
+      for (let i = 0; i < 30 && h.calls.length === before; i++) await Promise.resolve();
+      if (h.calls.length !== before + 1) throw Error('Fallback never reached list');
+      if (!missing) abort.abort();
+      const newer = missing ? await view.revealEntry({ entryId: 'two' }) : undefined;
+      const restored = await pending;
+      h.release(); // The provider deliberately completes after cancellation.
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const state = controller.getState();
+      const expected = missing ? 'two' : 'one';
+      return { newer: newer?.status, restored: restored.status, filter: state.filter.eventTypes ?? [],
+        phase: state.phase, ids: state.entries.map(row => row.id), focus: view.findVisibleEntry(expected)?.matches(':focus') };
+    }, missing);
+    expect(result).toEqual({ newer: missing ? 'shown' : undefined, restored: 'cancelled', filter: [],
+      phase: 'ready', ids: [missing ? 'two' : 'one'], focus: true });
+  });
+}

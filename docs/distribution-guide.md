@@ -25,8 +25,8 @@ TimelineKit v0.3.0 の標準配布物を、[GitHub Release](https://github.com/T
 
 | パッケージ | tarball | サイズ |
 |---|---|---:|
-| `@timelinekit/core` | `timelinekit-core-0.3.0.tgz` | 135,546 B |
-| `@timelinekit/element` | `timelinekit-element-0.3.0.tgz` | 86,000 B |
+| `@timelinekit/core` | `timelinekit-core-0.3.0.tgz` | 136,028 B |
+| `@timelinekit/element` | `timelinekit-element-0.3.0.tgz` | 85,888 B |
 | `@timelinekit/nobita-adapter`（任意） | `timelinekit-nobita-adapter-0.3.0.tgz` | 93,768 B |
 
 公式 Node.js 26.13.0 と pnpm 10.34.9 で作成しました。ダウンロードした各ファイルの SHA-256 を[固定値](measurements/v0.3.0.sha256)と照合してください。3ファイルをまとめて取得した場合は、同じディレクトリで `shasum -a 256 -c SHA256SUMS` を実行できます。アダプターの peer とカスタム要素の登録手順は[移行案内](release-notes-v0.3.0.md)を参照してください。
@@ -163,8 +163,8 @@ pnpm verify:bundles    # 再ビルドして記録済みのサイズ・SHA-256 �
 | Fixture | 実際に使う API | 実測 combined gzip | 予算 | 差 |
 |---|---|---:|---:|---:|
 | A pure core | `validateTimelineEntry`、`toEntryDisplayView`、`createTextPreview` | 6,135 B | 10 KiB | 4,105 B under |
-| B core + controller | A + `createTimelineController` の list / submit / status lookup | 15,848 B | 20 KiB | 4,632 B under |
-| C element + composer | `createTimeline`、`/define`、標準 CSS、`ja`、plain composer | 38,157 B | 45 KiB | 7,923 B under |
+| B core + controller | A + `createTimelineController` の list / submit / status lookup | 16,002 B | 20 KiB | 4,478 B under |
+| C element + composer | `createTimeline`、`/define`、標準 CSS、`ja`、plain composer | 38,269 B | 45 KiB | 7,811 B under |
 
 以前の Homebrew Node による計測は[旧記録](measurements/bundle-homebrew-node26-2026-11-30.md)に保存しています。圧縮ライブラリによって gzip サイズが変わるため、比較には表と同じ公式 Node ビルドを使ってください。
 

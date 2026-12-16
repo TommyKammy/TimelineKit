@@ -702,14 +702,22 @@ class HeadlessTimelineController implements TimelineController {
     await this.#fetchFirstPageSeries(operation, true);
   }
 
-  async loadAround(target: EntryTarget, filter: TimelineFilter, signal: AbortSignal) {
+  async loadAround(target: EntryTarget | null, filter: TimelineFilter, signal: AbortSignal) {
     if (this.#destroyed || signal.aborted) return 'cancelled' as const;
     const { accessVersion, context, pagination, phase } = this.#state;
     const revision = this.#dataRevision;
     if (phase === 'loading' || pagination.loadingMore) return 'blocked' as const;
-    if (!accessVersion || !isIdentifier(target.entryId)) return 'unavailable' as const;
+    if (!accessVersion || (target !== null && !isIdentifier(target.entryId))) return 'unavailable' as const;
     const normalized = normalizeFilter(filter);
     const operation = this.#nextOperation();
+    if (target === null) {
+      // Keep the current window usable while a missing/empty origin is restored.
+      // The provider can ignore abort, so guard the commit as well as the request.
+      const cancelled = () => signal.aborted || revision !== this.#dataRevision;
+      const ready = await this.#fetchFirstPageSeries(operation, false, { filter: normalized, signal, cancelled });
+      if (cancelled() || !this.#isOperationCurrent(operation)) return 'cancelled' as const;
+      return ready ? 'ready' as const : 'failed' as const;
+    }
     const previous = this.#detachActiveRequest();
     const abort = new AbortController();
     this.#activeAbort = abort;
@@ -1341,13 +1349,14 @@ class HeadlessTimelineController implements TimelineController {
   async #requestPage(
     operation: number,
     cursor: string | undefined,
+    restore?: { filter: TimelineFilter; signal: AbortSignal },
   ): Promise<ListOutcome> {
     const previousRequest = this.#detachActiveRequest();
     this.#abortListRequest(previousRequest);
     // An abort listener may have started a newer operation. In that case this
     // attempt is stale and must not install its handle/token over the newer
     // request (empty-page follow-up and completed-signal listeners included).
-    if (!this.#isOperationCurrent(operation)) {
+    if (!this.#isOperationCurrent(operation) || restore?.signal.aborted) {
       return { token: -1, ok: false, error: null };
     }
     const abort = new AbortController();
@@ -1355,9 +1364,9 @@ class HeadlessTimelineController implements TimelineController {
     const token = (this.#requestSerial += 1);
     const request: TimelineListRequest = {
       scope: this.#state.context.scope,
-      filter: this.#state.filter,
+      filter: restore?.filter ?? this.#state.filter,
       limit: this.#effectivePageSize(),
-      signal: abort.signal,
+      signal: restore ? AbortSignal.any([abort.signal, restore.signal]) : abort.signal,
       ...(cursor === undefined ? {} : { cursor }),
     };
     try {
@@ -1371,7 +1380,8 @@ class HeadlessTimelineController implements TimelineController {
   async #fetchFirstPageSeries(
     operation: number,
     allowRecovery: boolean,
-  ): Promise<void> {
+    restore?: { filter: TimelineFilter; signal: AbortSignal; cancelled: () => boolean },
+  ): Promise<true | undefined> {
     let cursor: string | undefined;
     let followCount = 0;
     let seriesViewId: string | null = null;
@@ -1381,10 +1391,11 @@ class HeadlessTimelineController implements TimelineController {
       if (!this.#isOperationCurrent(operation)) {
         return;
       }
-      const outcome = await this.#requestPage(operation, cursor);
+      const outcome = await this.#requestPage(operation, cursor, restore);
       if (
         !this.#isCurrent(outcome.token) ||
-        !this.#isOperationCurrent(operation)
+        !this.#isOperationCurrent(operation) ||
+        restore?.cancelled()
       ) {
         return;
       }
@@ -1438,13 +1449,17 @@ class HeadlessTimelineController implements TimelineController {
         cursor = page.nextCursor;
         continue;
       }
+      if (restore) {
+        if (restore.cancelled() || !this.#isOperationCurrent(operation)) return;
+        this.#commit({ filter: restore.filter, generations: this.#generations({ list: 1 }) });
+      }
       this.#acceptFirstPage(
         operation,
         page,
         page.entries.length === 0 && page.nextCursor !== null,
         seenCursors,
       );
-      return;
+      return this.#state.phase === 'ready' ? true : undefined;
     }
   }
 

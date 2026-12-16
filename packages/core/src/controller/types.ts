@@ -482,8 +482,8 @@ export interface TimelineController {
   /** New first page; on success replaces the current display range. */
   refresh(): Promise<void>;
 
-  /** Replace the display series only after validating the requested anchor. */
-  loadAround(target: EntryTarget, filter: TimelineFilter, signal: AbortSignal):
+  /** Navigate atomically to an anchor, or to the filtered first page for a null anchor. */
+  loadAround(target: EntryTarget | null, filter: TimelineFilter, signal: AbortSignal):
     Promise<'ready' | Exclude<RevealResult['status'], 'shown'>>;
 
   /** Next page from the current cursor; at most one request at a time. */

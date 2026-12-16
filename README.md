@@ -115,8 +115,8 @@ Cumulative production fixture totals (combined gzip of emitted JS/CSS), not inst
 | Fixture | Combined gzip | Budget | Result |
 |---|---:|---:|---|
 | A pure core | 6,135 B | 10 KiB | PASS (4,105 B under) |
-| B core + controller | 15,848 B | 20 KiB | PASS (4,632 B under) |
-| C element + plain composer | 38,157 B | 45 KiB | PASS (7,923 B under) |
+| B core + controller | 16,002 B | 20 KiB | PASS (4,478 B under) |
+| C element + plain composer | 38,269 B | 45 KiB | PASS (7,811 B under) |
 
 `pnpm verify:bundles` compares gzip and Brotli bytes, so it needs the official nodejs.org Node 26.13.0 build; the measurement files record the zlib and Brotli versions it requires.
 
