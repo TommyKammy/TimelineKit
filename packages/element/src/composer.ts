@@ -616,7 +616,8 @@ export class TimelineComposer {
     const over = bytes > maxBytes;
     const empty = normalized.trim().length === 0;
     this.#updateCount(maxBytes, bytes);
-    this.#limitError.textContent = this.#translate('timeline.composer.tooLong');
+    // aria-describedby includes referenced text even when its node is hidden.
+    this.#limitError.textContent = over ? this.#translate('timeline.composer.tooLong') : '';
     this.#limitError.hidden = !over;
     this.#textarea.setAttribute(
       'aria-invalid',
@@ -1024,7 +1025,7 @@ export class TimelineComposer {
     }
     const maxBytes = this.#maxBytesForState();
     if (utf8Bytes(normalized) > maxBytes) {
-      this.#limitError.hidden = false;
+      this.#updateValidity();
       return;
     }
     if (this.#textarea.value !== normalized) {

@@ -25,17 +25,41 @@ export function bindEntryHistory(
   const position = () => history.state?.timelinePosition ?? 0;
   let index = position();
   let current = location.href;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  function cancelWrite() {
+    clearTimeout(retry);
+    retry = undefined;
+  }
+  // WebKit can reject a burst of history changes after the view has moved.
+  // Retry only the last destination, once, while still on the same entry.
+  function write(url: string, push: boolean, canRetry = true) {
+    cancelWrite();
+    if (!push && location.href === url) return;
+    const before = location.href;
+    try {
+      if (push) history.pushState({ ...history.state, timelinePosition: index + 1 }, '', url);
+      else history.replaceState(history.state, '', url);
+      index = position();
+      current = location.href;
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'SecurityError')) throw error;
+      if (canRetry) retry = setTimeout(() => {
+        if (location.href === before && position() === index) write(url, push, false);
+      }, 10_000);
+    }
+  }
   const unsubscribe = view.onLatest?.(() => {
     if (disposed || route() !== base) return;
     active?.abort();
-    if (new URLSearchParams(location.hash.slice(1)).has('entry'))
-      history.replaceState(history.state, '', base);
+    cancelWrite();
+    if (new URLSearchParams(location.hash.slice(1)).has('entry')) write(base, false);
     current = location.href;
   });
 
   async function move(target: EntryTarget | undefined, options: RevealOptions, mode: 'push' | 'replace' | 'pop'): Promise<RevealResult> {
     const cancelled = { status: 'cancelled' } as const;
     if (disposed || options.signal?.aborted || route() !== base) return cancelled;
+    cancelWrite();
     const destination = position();
     const request = new AbortController();
     const previous = active;
@@ -49,8 +73,7 @@ export function bindEntryHistory(
     if (signal.aborted || route() !== base) return cancelled;
     if (result.status === 'shown' || (!target && result.status === 'unavailable')) {
       index = destination;
-      if (mode === 'push') history.pushState({ ...history.state, timelinePosition: ++index }, '', url);
-      if (mode === 'replace') history.replaceState(history.state, '', url);
+      if (mode !== 'pop') write(url, mode === 'push');
       current = location.href;
     } else if (mode === 'pop' && result.status === 'blocked' && index !== destination) {
       // The browser already traversed. Undo the traversal without overwriting
@@ -70,6 +93,7 @@ export function bindEntryHistory(
     return undefined;
   }
   function pop() {
+    cancelWrite();
     // Ignore the compensating pop, including when a draft still blocks moves.
     if (position() === index && location.href === current) active?.abort();
     else void openCurrent();
@@ -83,6 +107,7 @@ export function bindEntryHistory(
     destroy() {
       if (disposed) return;
       disposed = true;
+      cancelWrite();
       unsubscribe?.();
       active?.abort();
       window.removeEventListener('popstate', pop);

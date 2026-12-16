@@ -355,10 +355,17 @@ test.describe('T3 plain composer', () => {
       submissionPollIntervalMs: 60_000,
     });
     await waitForComposer(page);
-    await page.locator(TEXTAREA).fill('12345678901');
+    const input = page.locator(TEXTAREA);
+    await expect(input).not.toHaveAccessibleDescription(/longer than/);
+    await input.fill('12345678901');
+    await expect(input).toHaveAccessibleDescription(/longer than/);
     await expect(page.locator(SUBMIT)).toBeDisabled();
     await expect(page.locator(`${HOST} .composer-limit-error`)).toBeVisible();
     await expect(page.locator(`${HOST} .composer-limit-error`)).toContainText('longer than');
+    await input.fill('1234567890');
+    await expect(input).not.toHaveAccessibleDescription(/longer than/);
+    await expect(input).toHaveAttribute('aria-invalid', 'false');
+    await expect(page.locator(SUBMIT)).toBeEnabled();
     expect(
       await page.evaluate(
         () => (window as unknown as { __tk: { submission: { submitCalls: unknown[] } } }).__tk.submission.submitCalls.length,

@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { ensureSearchPartitionInTransaction, backfillSearchBatchInTransaction } from '../../../examples/host/src/search-index.ts';
 import { searchIndexTerms } from '../../../packages/core/dist/v2/search/index.js';
+import { verifySession } from './verify-session.mjs';
 import { verifyEntryLinks } from './verify-entry-links.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -86,9 +87,10 @@ try {
       import {bindEntryHistory} from './examples/host/src/entry-links.ts';
       import {createTimeline} from './packages/element/dist/index.js';
       import {createHttpTimelineProvider} from './examples/host/src/http-provider.ts';
+      import {mountSearchView,createSearchHttpTransport} from './adapters/nobita/dist/search.js';
       import {mountConversationView} from './adapters/nobita/dist/conversation.js';
       import {createConversationHttpClient} from './examples/host/src/conversation-http-client.ts';
-      globalThis.api={bindEntryHistory,createTimeline,createHttpTimelineProvider,mountConversationView,createConversationHttpClient};` },
+      globalThis.api={mountSearchView,createSearchHttpTransport,bindEntryHistory,createTimeline,createHttpTimelineProvider,mountConversationView,createConversationHttpClient};` },
     platform: 'browser', bundle: true, write: false, format: 'esm',
   });
   for (const engine of (process.env.TIMELINE_VIEWER_BROWSERS || 'chromium').split(',')) {
@@ -137,6 +139,22 @@ try {
       assert.equal((await page.evaluate(() => standard.restorePosition())).status, 'shown');
       assert.equal(await page.evaluate(id => standard.findVisibleEntry(id)?.matches(':focus'), newest), true);
       assert.equal((await page.evaluate(id => standard.revealEntry({ entryId: id }), deleted.parentEntryId)).status, 'unavailable');
+      if (process.argv.includes('--soak') && (engine === 'chrome' || engine === 'chromium')) {
+        const input = page.locator('#plain textarea').first();
+        const cdp = await context.newCDPSession(page);
+        try {
+          await input.focus();
+          await cdp.send('Input.imeSetComposition', { text: '未確定', selectionStart: 3, selectionEnd: 3 });
+          assert.equal(await input.inputValue(), '未確定');
+          assert.equal(await page.evaluate(() => standard.getDraftState().hasDraft), true);
+          await cdp.send('Input.insertText', { text: '変換済み' });
+          assert.equal(await input.inputValue(), '変換済み');
+          await input.fill('');
+          assert.equal(await page.evaluate(() => standard.getDraftState().hasDraft), false);
+        } finally {
+          await cdp.detach();
+        }
+      }
       const race = await page.evaluate(async ({ visible, newest }) => {
         delayOnce();
         const stale = view.revealEntry(visible);
@@ -211,6 +229,10 @@ try {
       assert.deepEqual(writes, []);
       await context.close();
       await verifyEntryLinks({ browser, engine, host, scope, server, ids, deleted, visible, newest, author: session, stale: stale.get(engine), app: app.outputFiles[0].text });
+      if (process.argv.includes('--soak')) {
+        await verifySession({ browser, engine, server, host, scope, author: session,
+          script: bundle.outputFiles[0].text, visible, newest, oldest: ids[0] });
+      }
       console.log(engine, browser.version(), 'v1 + main/thread HTTP navigation passed');
     } finally { await browser.close(); }
   }

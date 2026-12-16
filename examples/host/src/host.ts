@@ -2268,8 +2268,19 @@ export function createReferenceTimelineHost(
           ORDER BY before_position ASC LIMIT -1 OFFSET 30)`)
           .run(session.tenantId,session.viewerKey,ctx.key,viewId,cursor);
         const ownerCount=db.prepare('SELECT COUNT(*) AS n FROM timeline_conversation_cursor WHERE tenant_id=? AND viewer_key=? AND scope_key=?').get(session.tenantId,session.viewerKey,ctx.key) as {n:number};
+        // Direct navigation creates a new view on each restore. At capacity
+        // expire the oldest boundary outside the current series. Keep this
+        // viewer's in-flight retry and other viewers' cursors intact.
+        if (Number(ownerCount.n) === 1000) {
+          const removed = db.prepare(`DELETE FROM timeline_conversation_cursor WHERE token=(
+            SELECT token FROM timeline_conversation_cursor
+            WHERE tenant_id=? AND viewer_key=? AND scope_key=? AND view_id<>?
+            ORDER BY expires_at_ms, rowid LIMIT 1)`)
+            .run(session.tenantId, session.viewerKey, ctx.key, viewId);
+          if (!removed.changes) throw new HostError('RATE_LIMITED');
+        }
         const total=db.prepare('SELECT COUNT(*) AS n FROM timeline_conversation_cursor').get() as {n:number};
-        if(Number(ownerCount.n)>=1000 || Number(total.n)>=100000) throw new HostError('RATE_LIMITED');
+        if(Number(ownerCount.n)>1000 || Number(total.n)>=100000) throw new HostError('RATE_LIMITED');
         db.prepare('INSERT INTO timeline_conversation_cursor VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(nextCursor,session.tenantId,session.viewerKey,ctx.key,surface.kind,parts.root,parts.audience,ctx.accessVersion,viewId,upper,lastPosition,expires);
       }
     }

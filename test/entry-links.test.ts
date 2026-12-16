@@ -56,3 +56,40 @@ it('suppresses obsolete history writes even when navigation ignores cancellation
   await Promise.resolve();
   expect(report).toHaveBeenCalledTimes(3);
 });
+
+it('coalesces throttled WebKit writes and never replays them after teardown', async () => {
+  vi.useFakeTimers();
+  const location = new URL('https://example.test/t/1');
+  const history = {
+    state: { host: 3 }, scrollRestoration: 'auto',
+    pushState: vi.fn(), replaceState: vi.fn(),
+  };
+  vi.stubGlobal('location', location);
+  vi.stubGlobal('window', new EventTarget());
+  vi.stubGlobal('history', history);
+  const shown = async () => ({ status: 'shown', changed: false } as const);
+  const links = bindEntryHistory({ revealEntry: shown, restorePosition: shown });
+  const throttle = () => { throw new DOMException('too frequent', 'SecurityError'); };
+  try {
+    history.replaceState.mockImplementationOnce(throttle);
+    history.pushState.mockImplementationOnce(throttle);
+    await links.revealEntry({ entryId: 'first' }, { replace: true });
+    expect(await links.revealEntry({ entryId: 'last' })).toEqual(await shown());
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(10_000);
+    expect(history.replaceState).toHaveBeenCalledTimes(1);
+    expect(history.pushState).toHaveBeenCalledTimes(2);
+    expect(history.pushState).toHaveBeenLastCalledWith(
+      { host: 3, timelinePosition: 1 }, '', location.href + '#entry=last',
+    );
+    history.pushState.mockImplementationOnce(throttle);
+    await links.revealEntry({ entryId: 'cancel' });
+    links.destroy();
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(10_000);
+    expect(history.pushState).toHaveBeenCalledTimes(3);
+  } finally {
+    links.destroy();
+    vi.useRealTimers();
+  }
+});

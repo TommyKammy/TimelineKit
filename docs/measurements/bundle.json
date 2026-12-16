@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "phase": "T4-P02",
-  "measuredAt": "2026-12-16T04:40:48.188Z",
+  "measuredAt": "2026-12-16T05:24:10.975Z",
   "command": "pnpm measure:bundles",
   "toolchain": {
     "node": "v26.13.0",
@@ -218,8 +218,8 @@
       "sizes": {
         "js": {
           "rawBytes": 158665,
-          "gzipBytes": 38148,
-          "brotliBytes": 32381
+          "gzipBytes": 38157,
+          "brotliBytes": 32409
         },
         "css": {
           "present": false,
@@ -229,18 +229,18 @@
         },
         "combined": {
           "rawBytes": 158665,
-          "gzipBytes": 38148,
-          "brotliBytes": 32381
+          "gzipBytes": 38157,
+          "brotliBytes": 32409
         },
-        "artifactSha256": "cfe6288a8abe2426ce814ed14cb39a6689fcbedab60af41dde91fdeb33ed7796",
-        "artifactSetSha256": "fcd3c45595a11d0776f3d657bd90580f295e1adcdb84294a19421a3297207244",
+        "artifactSha256": "3b63da420714a0cc7a5f46fc4eb5d059bc691e6bd9f82db3c9b6ba52ec6378a3",
+        "artifactSetSha256": "ca450ec4a9b844869c749de2a11a6e1751844c1fdebcc7be83479d71a75fbf12",
         "artifacts": [
           {
             "path": "bundle.js",
             "bytes": 158665,
-            "sha256": "cfe6288a8abe2426ce814ed14cb39a6689fcbedab60af41dde91fdeb33ed7796",
-            "gzipBytes": 38148,
-            "brotliBytes": 32381
+            "sha256": "3b63da420714a0cc7a5f46fc4eb5d059bc691e6bd9f82db3c9b6ba52ec6378a3",
+            "gzipBytes": 38157,
+            "brotliBytes": 32409
           }
         ],
         "jsFiles": [
