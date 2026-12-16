@@ -75,7 +75,7 @@ globalThis.startBookmark = (first, legacy) => {
         output.textContent = 'しおりを読み込めませんでした。もう一度開いてください。';
         return;
       }
-      const [{ bookmarkFeatures }, { bookmarkAction }, { captureEntryFocus }] = modules;
+      const [{ bookmarkFeatures }, { bookmarkAction }, { bindHostNavigation }] = modules;
       const features = bookmarkFeatures(provider, store, true);
       if (!features.resume) return;
       const stop = controller.subscribe(state => {
@@ -100,18 +100,24 @@ globalThis.startBookmark = (first, legacy) => {
           change({ entryId, projectionVersion }));
         return action ? [action] : [];
       };
+      const navigation = bindHostNavigation(timeline, {
+        signal,
+        getMode: () => timeline.hasAttribute('data-resumed'),
+        modeFor: () => true,
+        applyMode(resumed) {
+          timeline.toggleAttribute('data-resumed', resumed);
+          timeline.dictionary = resumed ? { 'timeline.filterAll': 'すべての種別' } : undefined;
+        },
+      });
       const resume = button('しおりから再開', async () => {
         const { target } = await store.read({ scope: first.scope, signal });
         if (!current()) return;
         if (!target) { output.textContent = 'しおりはありません'; return; }
-        const result = await timeline.revealEntry(target, { revalidate: true, clearFilter: true, signal });
+        const result = await navigation.revealEntry(target, { revalidate: true, clearFilter: true, signal });
         if (!current() || result.status !== 'shown') return;
-        const restore = captureEntryFocus(timeline, target.entryId, signal);
-        timeline.dictionary = { 'timeline.filterAll': 'すべての種別' };
-        restore();
         output.textContent = '再開しました';
       });
-      button('元の表示に戻る', () => timeline.restorePosition({ signal }));
+      button('元の表示に戻る', () => navigation.restorePosition());
       if (features.save) button('しおりを外す', () => change(null));
       if (focused) resume.focus({ preventScroll: true });
     });

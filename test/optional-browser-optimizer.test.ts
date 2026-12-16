@@ -148,6 +148,25 @@ describe('static property sharing', () => {
     );
   });
 
+  it('preserves medium-size modules across first- and last-use orderings', async () => {
+    const { optimizeOptionalBrowser, minifyWithTerser, sharePropertyKeys } = await optimizer();
+    const keys = Array.from({ length: 80 }, (_, i) => 'navigationState' + i);
+    const order = [...keys, ...keys.slice().reverse(), ...keys.slice(12), ...keys];
+    const source = 'export function read(aa,ab){return [' + order.map((key, i) =>
+      '{' + key + ':aa?.' + key + '??ab.navigationFallback,entryLabel:`' + key +
+      '`,navigationRecord:`' + 'x'.repeat(66) + i + '`}').join(',') + ']}';
+    const input = await minifyWithTerser(source);
+    expect(input.length).toBeGreaterThan(32768);
+    const output = await optimizeOptionalBrowser(source, { entryWithoutImporters: true });
+    const load = async (code: string) => import(/* @vite-ignore */ 'data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+    const actual = (await load(output)).read({ navigationState19: false }, { navigationFallback: 3 });
+    expect(actual).toEqual(order.map((key, i) => ({
+      [key]: key === 'navigationState19' ? false : 3, entryLabel: key, navigationRecord: 'x'.repeat(66) + i,
+    })));
+    expect(gzipSync(output).length).toBeLessThanOrEqual(gzipSync(input).length);
+    expect(sharePropertyKeys(input, {}, 40)).not.toBe(input);
+  });
+
   it('can omit marginal aliases without changing the public object keys', async () => {
     const { sharePropertyKeys } = await optimizer();
     const source = 'export const rows=[' + '{frequentProperty:1,rareProperty:2},'.repeat(6) + '];';

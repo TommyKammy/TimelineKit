@@ -73,9 +73,12 @@ export async function verifyBookmarkBrowser(build, temp) {
         } else {
           await enter('しおりから再開');
           await page.locator('[part~=comment]:focus').filter({ hasText: 'コメント 2' }).waitFor();
+          assert.equal(await page.locator('timeline-kit[data-resumed]').count(), 1);
           assert.deepEqual(await calls(), ['list', 'read', 'around']);
           await enter('元の表示に戻る');
           await page.getByText('コメント 3', { exact: true }).waitFor();
+          await page.locator('timeline-kit:not([data-resumed])').waitFor();
+          await page.getByText('しおりから再開', { exact: true }).and(page.locator(':focus')).waitFor();
           await enter('しおりを外す');
           await page.getByText('解除しました', { exact: true }).waitFor();
           await enter('しおりから再開');

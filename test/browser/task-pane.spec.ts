@@ -40,7 +40,7 @@ async function openPane(page: Page, commentsOnly: boolean) {
     const { signal } = connection;
     const navigation = discussionNavigation(timeline, signal, only => ({
       ...timeline.dictionary, 'timeline.filterAll': only ? 'コメント' : 'すべての種別',
-    }));
+    }), () => recent);
     const recent = document.createElement('button');
     recent.textContent = '最近の変更';
     const panel = document.createElement('div');
@@ -151,4 +151,20 @@ test('a different summary access version discards the panel, rows and draft', as
   await expect(page.locator('section[aria-label="最近の変更"]')).toHaveCount(0);
   await expect(pane.locator('[part~="entry"], textarea')).toHaveCount(0);
   expect(await pane.evaluate(el => (el as TimelineKitElement).getDraftState())).toEqual({ hasDraft: false, frozen: false });
+});
+
+test('a dismissed summary returns to its stable trigger at 200% zoom in forced colours', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  const pane = await openPane(page, true);
+  await page.evaluate(() => { document.documentElement.style.zoom = '2'; });
+  const recent = page.getByRole('button', { name: '最近の変更' });
+  await recent.press('Enter');
+  const hit = page.getByRole('button', { name: '活動 1' });
+  await hit.press('Enter');
+  await expect(pane.locator('[part~="activity"]')).toBeFocused();
+  await hit.press('Escape');
+  await expect(hit).toHaveCount(0);
+  await page.getByRole('button', { name: '元の表示に戻る' }).press('Enter');
+  await expect(pane).toHaveAttribute('data-comments-only');
+  await expect(recent).toBeFocused();
 });
