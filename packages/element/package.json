@@ -23,6 +23,14 @@
       "types": "./dist/define.d.ts",
       "import": "./dist/define.js"
     },
+    "./navigation": {
+      "types": "./dist/navigation.d.ts",
+      "import": "./dist/navigation.js"
+    },
+    "./bookmark": {
+      "types": "./dist/bookmark.d.ts",
+      "import": "./dist/bookmark.js"
+    },
     "./history": {
       "types": "./dist/history.d.ts",
       "import": "./dist/history.js"

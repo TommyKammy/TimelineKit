@@ -9,6 +9,7 @@ import {gzipSync,constants} from 'node:zlib';
 import {minifyWithTerser,optimizeOptionalBrowser,precompressBrowserAsset} from '../../../scripts/optimize-optional-browser.mjs';
 import {optionalBrowserCss} from '../../../scripts/optional-browser-css.mjs';
 import {buildViewerBundles, buildFullWithViewer} from './viewer-bundles.mjs';
+import {verifyBookmarkBrowser} from './bookmark-browser.mjs';
 import {verifyHistoryBrowser} from './history-browser.mjs';
 import {verifyViewerBrowser} from './viewer-browser.mjs';
 const timeline=resolve(import.meta.dirname,'../../..');
@@ -105,9 +106,18 @@ try {
  const linkedBytes=gzipSync(linked).length;
  const linkedDelta=linkedBytes-optimized['installed-plain'];
  if(linkedDelta>163840) throw Error(`Optional browser delta including host links ${linkedDelta} exceeds 163840 bytes`);
- const historyBytes=gzipSync(await buildFullWithViewer(build,temp,packedCore,join(timeline,'examples/host/src/entry-links.ts'),true)).length;
+ const configurations = {};
+ for (const mode of ['off', 'navigation', 'bookmark']) {
+   const output = await buildFullWithViewer(build,temp,packedCore,join(timeline,'examples/host/src/entry-links.ts'),true,mode);
+   const bytes = gzipSync(output).length;
+   const delta = bytes - optimized['installed-plain'];
+   configurations[mode] = { bytes, delta, br: precompressBrowserAsset(output).br.length };
+   if (bytes > 196608 || delta > 163840) throw Error(mode + ' budget exceeded: ' + bytes + ' / ' + delta);
+ }
+ const historyBytes = configurations.off.bytes;
  const historyDelta=historyBytes-optimized['installed-plain'];
  if(Math.max(historyBytes,linkedBytes)>196608 || historyDelta>163840) throw Error(`History budget exceeded: ${historyBytes} / ${historyDelta}`);
+ const bookmarkBrowser=await verifyBookmarkBrowser(build,temp);
  const historyBrowser=await verifyHistoryBrowser(build,temp);
  const sidecars=measureSidecars('linkedBytes',linked);
  gzipBest.linkedDelta=gzipBest.linkedBytes-gzipBest['installed-plain'];
@@ -201,6 +211,6 @@ try {
      Object.keys(globalThis.optional).length!==11) throw Error('Brotli full consumer failed');
  },brotli.linkedBytes);
  if(pageErrors.length) throw Error(JSON.stringify(pageErrors));
- console.log(JSON.stringify({linkedBrotliLoaded:true,sha,node:process.version,zlib:process.versions.zlib,noDuplicatePhysicalCoreModules:true,plainBundleExcludesNobita:true,optimizedFullBrowserLoaded:true,optimizedCspTrustedTypes:true,standardRegistration:true,browser:browser.version(),packedM3:true,packedM4:true,packedM5:true,packedM6:true,packedM7:true,viewerBrowsers,historyBrowser,metrics,brotli,gzipBest,gzip:{historyBytes,historyDelta,...sizes,terserOnly,allBytes,allDelta,linkedBytes,linkedDelta,delta:sizes.plus-sizes.plain,m3Delta:sizes["plus-m3"]-sizes.plain,m4Delta:sizes["plus-m4"]-sizes.plain,m5Delta:sizes["plus-m5"]-sizes.plain,m6Delta:sizes["plus-m6"]-sizes.plain,combinedDelta:sizes["plus-combined"]-sizes.plain,installedCombinedDelta:sizes["installed-combined"]-sizes["installed-plain"],installedFullDelta:sizes["installed-full"]-sizes["installed-plain"],optimizedPlain:optimized['installed-plain'],optimizedFull:optimized['installed-full'],optimizedFullDelta:optimizedDelta,optimizedBudget:163840,method:'esbuild minify, Node gzip default compression; TimelineKit element plus packed adapter; optimized values use static CSS minification and token substitution, Terser, optional Oxc minification and static property sharing'},result},null,2));
+ console.log(JSON.stringify({linkedBrotliLoaded:true,sha,node:process.version,zlib:process.versions.zlib,noDuplicatePhysicalCoreModules:true,plainBundleExcludesNobita:true,optimizedFullBrowserLoaded:true,optimizedCspTrustedTypes:true,standardRegistration:true,browser:browser.version(),packedM3:true,packedM4:true,packedM5:true,packedM6:true,packedM7:true,viewerBrowsers,historyBrowser,bookmarkBrowser,configurations,metrics,brotli,gzipBest,gzip:{historyBytes,historyDelta,...sizes,terserOnly,allBytes,allDelta,linkedBytes,linkedDelta,delta:sizes.plus-sizes.plain,m3Delta:sizes["plus-m3"]-sizes.plain,m4Delta:sizes["plus-m4"]-sizes.plain,m5Delta:sizes["plus-m5"]-sizes.plain,m6Delta:sizes["plus-m6"]-sizes.plain,combinedDelta:sizes["plus-combined"]-sizes.plain,installedCombinedDelta:sizes["installed-combined"]-sizes["installed-plain"],installedFullDelta:sizes["installed-full"]-sizes["installed-plain"],optimizedPlain:optimized['installed-plain'],optimizedFull:optimized['installed-full'],optimizedFullDelta:optimizedDelta,optimizedBudget:163840,method:'esbuild minify, Node gzip default compression; TimelineKit element plus packed adapter; optimized values use static CSS minification and token substitution, Terser, optional Oxc minification and static property sharing'},result},null,2));
  if(Object.entries(result).some(([key,value])=>key!=='pasted' && !value)) process.exitCode=1;
 } finally {await browser?.close(); if(browserServer?.listening) await new Promise((resolve,reject)=>browserServer.close(error=>error?reject(error):resolve())); await rm(temp,{recursive:true,force:true});}

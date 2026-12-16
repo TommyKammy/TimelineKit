@@ -12,6 +12,9 @@
 
 import { TIMELINE_ELEMENT_TAG, createTimeline } from '@timelinekit/element';
 import { ja } from '@timelinekit/element/locales/ja';
+import type { captureEntryFocus } from '@timelinekit/element/navigation';
+import type { bookmarkAction } from '@timelinekit/element/bookmark';
+import type { TimelineEntryAction } from '@timelinekit/element';
 import type {
   Capabilities,
   ReadonlyTimelineEntry,
@@ -43,6 +46,13 @@ type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type Expect<T extends true> = T;
 type HasKey<T, K extends PropertyKey> = K extends keyof T ? true : false;
 type KeysOfUnion<T> = T extends unknown ? keyof T : never;
+
+export type OptionalFocusTarget = Expect<Equal<
+  Parameters<typeof captureEntryFocus>[0], TimelineKitElement | TimelineInstance
+>>;
+export type OptionalBookmarkAction = Expect<Equal<
+  ReturnType<typeof bookmarkAction>, TimelineEntryAction | null
+>>;
 
 /** The packed declaration keeps the same entry/page key surface. */
 export type ConsumerReadonlyEntryKeys = Expect<
