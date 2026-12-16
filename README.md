@@ -4,7 +4,9 @@ TimelineKit renders the conversation and activity history of a business record â
 
 The host owns authentication, authorization, persistence, and paging cursors. TimelineKit renders the authorized projections it is given; the included Node/SQLite reference host is an evaluation example, not production infrastructure.
 
-> **npm status:** not published. Both packages are `private: true`, version `0.2.1`, MIT, and are consumed from this repository or from local `pnpm pack` tarballs. Source: [github.com/TommyKammy/TimelineKit](https://github.com/TommyKammy/TimelineKit).
+> **npm status:** not published. Both packages are `private: true`, version `0.3.0-rc.1`, MIT, and are consumed from this repository or from local `pnpm pack` tarballs. Source: [github.com/TommyKammy/TimelineKit](https://github.com/TommyKammy/TimelineKit).
+
+[RC checks, package hashes and Prood rollback results](docs/measurements/v0.3-m5-5.md) (Japanese)
 
 ## Packages
 

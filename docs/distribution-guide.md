@@ -1,8 +1,10 @@
 # 配布ガイド（T4 / P01–P03）
 
-TimelineKit v0.2.1 の標準配布物を、**公開前のローカル tarball** として検証するためのガイドです。npm namespace の確保・publish・registry への問い合わせは行っていません。両パッケージは `private: true` / `license: MIT` / version `0.2.1` のままで、npm へは公開していません。source の公開先はユーザー承認済みの [GitHub public repository](https://github.com/TommyKammy/TimelineKit) です。現状は [github-publication.md](github-publication.md) を参照してください。
+TimelineKit v0.3.0-rc.1 の標準配布物を、**公開前のローカル tarball** として検証するためのガイドです。npm namespace の確保・publish・registry への問い合わせは行っていません。両パッケージは `private: true` / `license: MIT` / version `0.3.0-rc.1` のままで、npm へは公開していません。source の公開先はユーザー承認済みの [GitHub public repository](https://github.com/TommyKammy/TimelineKit) です。現状は [github-publication.md](github-publication.md) を参照してください。
 
 公開契約の一覧は [contracts.md](contracts.md)、受入の追跡は [acceptance-tracking.md](acceptance-tracking.md)、サイズ実測は [bundle measurements](measurements/bundle.md) を参照してください。
+
+[RC の再ビルドと SHA-256 照合、Prood の切戻し試験](measurements/v0.3-m5-5.md)には任意の Nobita アダプターも含む3つの配布物の作成手順を掲載しています。
 
 ## 1. 配布物
 
@@ -39,7 +41,7 @@ tarball は pack のたびに再生成されるため、これらの digest は�
 
 - `dist` には `.js`、`.d.ts`、`.js.map`、`.d.ts.map` が含まれます。source map は `sourcesContent` を持たず、元ソース本文を同梱しません。
 - `files` は core が `["dist", "schema"]`、element が `["dist"]` です。
-- `workspace:*` は pack 時に実バージョンへ変換されます。element tarball の `dependencies` は `"@timelinekit/core": "0.2.1"` です。
+- `workspace:*` は pack 時に実バージョンへ変換されます。element tarball の `dependencies` は `"@timelinekit/core": "0.3.0-rc.1"` です。
 - `private: true`、`license: "MIT"`、`publishConfig` なし、`publish` script なしを検証します。npm への publish は行いません。
 - MIT適用後の実tarballは各package直下の `LICENSE` を同梱し、root本文とのbyte一致を両Nodeで確認済みです。`files` whitelistは変更していません。
 - 標準 CSS は独立した `.css` asset ではなく、`TIMELINE_CSS` という JavaScript 文字列として同梱されます。外部 font / image / icon font / CDN URL はありません。
@@ -80,12 +82,12 @@ consumer の `package.json`:
   "private": true,
   "type": "module",
   "dependencies": {
-    "@timelinekit/core": "file:./vendor/timelinekit-core-0.2.1.tgz",
-    "@timelinekit/element": "file:./vendor/timelinekit-element-0.2.1.tgz"
+    "@timelinekit/core": "file:./vendor/timelinekit-core-0.3.0-rc.1.tgz",
+    "@timelinekit/element": "file:./vendor/timelinekit-element-0.3.0-rc.1.tgz"
   },
   "pnpm": {
     "overrides": {
-      "@timelinekit/core": "file:./vendor/timelinekit-core-0.2.1.tgz"
+      "@timelinekit/core": "file:./vendor/timelinekit-core-0.3.0-rc.1.tgz"
     }
   }
 }
@@ -96,7 +98,7 @@ cd /tmp/tk-consumer
 pnpm install --ignore-scripts --offline
 ```
 
-`pnpm.overrides` は**ローカル検証専用**です。element tarball は `@timelinekit/core` を `0.2.1` として宣言しますが、どちらも未公開のため registry から解決できません。そのため、element が使う core を同じローカル core tarball へ向けます。両パッケージを同時に公開する通常の registry 導入では、この override は不要です。override は core の公開契約を変えず、consumer の依存解決だけをローカルに向けます。
+`pnpm.overrides` は**ローカル検証専用**です。element tarball は `@timelinekit/core` を `0.3.0-rc.1` として宣言しますが、どちらも未公開のため registry から解決できません。そのため、element が使う core を同じローカル core tarball へ向けます。両パッケージを同時に公開する通常の registry 導入では、この override は不要です。override は core の公開契約を変えず、consumer の依存解決だけをローカルに向けます。
 
 ### P01: Node（DOM 不要）
 
