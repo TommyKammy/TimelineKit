@@ -11,7 +11,7 @@ const data = {
   results: await fixture('search/valid-results'), projection: await fixture('edits/visible'),
   first: await fixture('pages/first-page'),
 };
-const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
+const csp = "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
 
 function mount({ main, thread, results, projection, first, mode }) {
   const el = id => document.getElementById(id);
@@ -28,7 +28,9 @@ function mount({ main, thread, results, projection, first, mode }) {
     loads++;
     if (mode.endsWith('retry') && loads === 1) throw Error('private loader failure');
     if (mode === 'lost' || mode === 'close' || mode === 'shared') await gate;
-    return loadEditor();
+    const module = await loadEditor();
+    globalThis.editorLoaded = true;
+    return module;
   };
   const options = { newOperationId: () => 'op' + ++id, ...(mode === 'view' ? {} : { loadEditor: load }) };
   timeline(el('plain'), {
@@ -124,7 +126,7 @@ async function check(browser, origin, files, mode, encoding) {
           release();
         }, mode);
       }
-      await page.waitForFunction(() => customElements.get('nobita-editor') !== undefined);
+      await page.waitForFunction(() => globalThis.editorLoaded === true);
       if (mode === 'lost' || mode === 'close') {
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
         assert.equal(await page.locator('[contenteditable=true]').count(), 0);
@@ -136,8 +138,23 @@ async function check(browser, origin, files, mode, encoding) {
         }
         await editor.click();
         await page.keyboard.insertText('確認 reply');
+        const expectedText = mode === 'shared' ? '確認 replyA\tB' : '確認 reply';
+        if (mode === 'shared') {
+          // A tab-separated paste with HTML must stay literal. A table renderer
+          // request also fails the exact chunk comparison below.
+          await editor.evaluate(node => {
+            const data = new DataTransfer();
+            data.setData('text/plain', 'A\tB');
+            data.setData('text/html', '<table><tr><td>ignored</td></tr></table>');
+            // Some engines ignore clipboardData in synthetic ClipboardEvents.
+            const paste = new Event('paste', { bubbles: true, composed: true, cancelable: true });
+            Object.defineProperty(paste, 'clipboardData', { value: data });
+            if (node.dispatchEvent(paste)) throw Error('Default paste was not blocked');
+          });
+        }
         await reply.click();
-        await page.waitForFunction(() => globalThis.sent?.body?.plainText === '確認 reply');
+        await page.waitForFunction(() => globalThis.sent?.body);
+        assert.equal(await page.evaluate(() => sent.body.plainText), expectedText);
         await summary.click();
         await editor.waitFor({ state: 'detached' });
         await summary.click();
@@ -146,7 +163,9 @@ async function check(browser, origin, files, mode, encoding) {
         assert.equal(await page.evaluate(() => loads), mode === 'retry' ? 2 : 1);
       }
     }
+    assert.equal(await page.evaluate(() => !!customElements.get('nobita-editor')), false);
     if (mode !== 'view') {
+      assert.equal(await page.evaluate(() => globalThis.editorLoaded), true);
       const expected = [...files].filter(([, file]) => file.onReply).map(([path]) => path);
       assert.deepEqual([...requests].sort(), expected.sort());
     }

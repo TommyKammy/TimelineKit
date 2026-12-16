@@ -6,7 +6,7 @@ import {join, resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {gzipSync,constants} from 'node:zlib';
-import {optimizeOptionalBrowser,precompressBrowserAsset} from '../../../scripts/optimize-optional-browser.mjs';
+import {minifyWithTerser,optimizeOptionalBrowser,precompressBrowserAsset} from '../../../scripts/optimize-optional-browser.mjs';
 import {optionalBrowserCss} from '../../../scripts/optional-browser-css.mjs';
 import {buildViewerBundles, buildFullWithViewer} from './viewer-bundles.mjs';
 import {verifyViewerBrowser} from './viewer-browser.mjs';
@@ -19,7 +19,7 @@ const run=(cmd,args,cwd)=>execFileSync(cmd,args,{cwd,encoding:'utf8',stdio:['ign
 let browser, browserServer;
 try {
  const sha=run('git',['rev-parse','HEAD'],nobita);
- if(sha!=='82ad8396e298c78b8672a14721df2e9a30cd5b04') throw Error('Unexpected Nobita checkout');
+ if(sha!=='d8ea07e97ce31a320ef426c399196e0fe53af403') throw Error('Unexpected Nobita checkout');
  if(run('git',['status','--porcelain','--untracked-files=all','--','packages/core','packages/element'],nobita)) throw Error('Nobita core/element source must be clean');
  for(const p of ['core','element']) run('pnpm',['--filter',`@nobita/${p}`,'build'],nobita);
  const nc=run('pnpm',['pack','--pack-destination',temp],nobita+'/packages/core');
@@ -82,7 +82,7 @@ try {
   }
   sizes[mode]=gzipSync(built.outputFiles[0].contents,{level:constants.Z_DEFAULT_COMPRESSION}).length;
   if (mode === 'installed-plain' || mode === 'installed-full') {
-   terserOnly[mode] = gzipSync(await optimizeOptionalBrowser(built.outputFiles[0].text)).length;
+   terserOnly[mode] = gzipSync(await minifyWithTerser(built.outputFiles[0].text)).length;
    const cssBuild = await build({
     entryPoints:[join(temp,mode+'.js')], bundle:true, format:'esm', platform:'browser',
     minify:true, write:false, plugins:[packedCore, optionalBrowserCss],
@@ -110,14 +110,22 @@ try {
  gzipBest.metrics=viewerGzipBest;
  brotli.metrics=viewerBrotli;
  const viewerBrowsers=await verifyViewerBrowser(files);
+ // A host may opt into Nobita's custom element alongside the lite composer.
+ const standard=await build({
+  stdin:{contents:"import '@nobita/element';",resolveDir:temp},
+  bundle:true,format:'esm',platform:'browser',minify:true,write:false,
+ });
  browserServer=createServer((request,response)=>{
   if(request.url==='/' || request.url==='/linked') {
-   response.writeHead(200,{'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'"});
+   response.writeHead(200,{'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'"});
    const script=request.url==='/linked'?'/linked.js':'/app.js';
    response.end('<!doctype html><div id="host"></div><div id="render"></div><script src="/monitor.js"></script><script type="module" src="'+script+'"></script>');
   } else if(request.url==='/linked.js') {
    response.writeHead(200,{'content-type':'text/javascript; charset=utf-8','content-encoding':'br','content-length':sidecars.br.length});
    response.end(sidecars.br);
+  } else if(request.url==='/standard.js') {
+   response.writeHead(200,{'content-type':'text/javascript; charset=utf-8'});
+   response.end(standard.outputFiles[0].contents);
   } else if(request.url==='/monitor.js') {
    response.writeHead(200,{'content-type':'text/javascript; charset=utf-8'});
    response.end("globalThis.violations=[];addEventListener('securitypolicyviolation',event=>violations.push(event.violatedDirective));");
@@ -132,6 +140,7 @@ try {
  await page.waitForFunction(()=>globalThis.optional && globalThis.violations);
 
  await page.evaluate(()=>{
+  if(customElements.get('nobita-editor')) throw Error('Unexpected Nobita custom element registration');
   const required={a:'mountManagedNobitaComposer',b:'mountAttachmentComposer',c:'mountEditView',d:'mountSyncView',e:'mountSearchView',f:'mountConversationView',g:'createRichHttpClient',h:'createAttachmentHttpClient',i:'createEditHttpClient',j:'createSyncHttpClient',k:'createConversationHttpClient'};
   if(typeof globalThis.timeline!=='function'||Object.keys(globalThis.optional||{}).length!==11||Object.entries(required).some(([key,name])=>typeof globalThis.optional[key]?.[name]!=='function')) throw Error('Optimized complete consumer missing exports');
   globalThis.api=globalThis.optional.a;
@@ -164,6 +173,16 @@ try {
   let accessLost=0; const denied=createRichSubmissionCoordinator({scope:{tenantId:'t',subject:{type:'ticket',id:'1'}},audience:'internal',newSubmissionId:()=> 'denied',onAccessLost:()=>accessLost++,transport:{submit:async()=>{throw Object.assign(new Error('denied'),{code:'FORBIDDEN'});},lookup:async()=>({status:'unknown'})}}); await denied.submit(body); denied.destroy(); const forbidden=accessLost===1 && denied.state()===null;
   return {roundtrip,readonlyPaste,safeRender,unknownSafe,unsafeSafe,literal,revoked,same,late,imeGuard,pendingNoResend,disposed,accessRace,forbidden,frozen,pasted};
  });
+ await page.evaluate(async()=>{
+  await import('/standard.js');
+  const element=customElements.get('nobita-editor');
+  if(!element) throw Error('Standard editor registration failed');
+  const handle=api.mountNobitaComposer(document.querySelector('#host'),{onSend(){}});
+  handle.focus();
+  if(customElements.get('nobita-editor')!==element || !document.querySelector('#host button'))
+    throw Error('Standard and lite editors could not coexist');
+  handle.destroy();
+ });
  const violations=await page.evaluate(()=>globalThis.violations);
  if(pageErrors.length||violations.length) throw Error(`Optimized consumer browser errors: ${JSON.stringify({pageErrors,violations})}`);
  // Exercise the measured version with all original exports, viewer and host links together.
@@ -176,6 +195,6 @@ try {
      Object.keys(globalThis.optional).length!==11) throw Error('Brotli full consumer failed');
  },brotli.linkedBytes);
  if(pageErrors.length) throw Error(JSON.stringify(pageErrors));
- console.log(JSON.stringify({linkedBrotliLoaded:true,sha,node:process.version,zlib:process.versions.zlib,noDuplicatePhysicalCoreModules:true,plainBundleExcludesNobita:true,optimizedFullBrowserLoaded:true,optimizedCspTrustedTypes:true,browser:browser.version(),packedM3:true,packedM4:true,packedM5:true,packedM6:true,packedM7:true,viewerBrowsers,metrics,brotli,gzipBest,gzip:{...sizes,terserOnly,allBytes,allDelta,linkedBytes,linkedDelta,delta:sizes.plus-sizes.plain,m3Delta:sizes["plus-m3"]-sizes.plain,m4Delta:sizes["plus-m4"]-sizes.plain,m5Delta:sizes["plus-m5"]-sizes.plain,m6Delta:sizes["plus-m6"]-sizes.plain,combinedDelta:sizes["plus-combined"]-sizes.plain,installedCombinedDelta:sizes["installed-combined"]-sizes["installed-plain"],installedFullDelta:sizes["installed-full"]-sizes["installed-plain"],optimizedPlain:optimized['installed-plain'],optimizedFull:optimized['installed-full'],optimizedFullDelta:optimizedDelta,optimizedBudget:163840,method:'esbuild minify, Node gzip default compression; TimelineKit element plus packed adapter; optimized values use static CSS syntax and whitespace minification and the optional-browser Terser build'},result},null,2));
+ console.log(JSON.stringify({linkedBrotliLoaded:true,sha,node:process.version,zlib:process.versions.zlib,noDuplicatePhysicalCoreModules:true,plainBundleExcludesNobita:true,optimizedFullBrowserLoaded:true,optimizedCspTrustedTypes:true,standardRegistration:true,browser:browser.version(),packedM3:true,packedM4:true,packedM5:true,packedM6:true,packedM7:true,viewerBrowsers,metrics,brotli,gzipBest,gzip:{...sizes,terserOnly,allBytes,allDelta,linkedBytes,linkedDelta,delta:sizes.plus-sizes.plain,m3Delta:sizes["plus-m3"]-sizes.plain,m4Delta:sizes["plus-m4"]-sizes.plain,m5Delta:sizes["plus-m5"]-sizes.plain,m6Delta:sizes["plus-m6"]-sizes.plain,combinedDelta:sizes["plus-combined"]-sizes.plain,installedCombinedDelta:sizes["installed-combined"]-sizes["installed-plain"],installedFullDelta:sizes["installed-full"]-sizes["installed-plain"],optimizedPlain:optimized['installed-plain'],optimizedFull:optimized['installed-full'],optimizedFullDelta:optimizedDelta,optimizedBudget:163840,method:'esbuild minify, Node gzip default compression; TimelineKit element plus packed adapter; optimized values use static CSS minification and token substitution, Terser and optional Oxc minification'},result},null,2));
  if(Object.entries(result).some(([key,value])=>key!=='pasted' && !value)) process.exitCode=1;
 } finally {await browser?.close(); if(browserServer?.listening) await new Promise((resolve,reject)=>browserServer.close(error=>error?reject(error):resolve())); await rm(temp,{recursive:true,force:true});}

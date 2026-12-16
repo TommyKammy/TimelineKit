@@ -34,7 +34,7 @@ export function traceOutputs(outputs, entry) {
       if (edge.kind === 'dynamic-import') visit(edge.path, onReply, false);
     }
   }
-  const modules = new Set();
+  const modules = new Map();
   const editor = new Set();
   for (const path of all) {
     for (const [file, info] of Object.entries(outputs[path].inputs)) {
@@ -42,11 +42,24 @@ export function traceOutputs(outputs, entry) {
       const id = file.replaceAll('\\', '/').split('node_modules/').at(-1);
       if (!/^@(timelinekit|nobita)\//.test(id)) continue;
       assert(!modules.has(id), 'duplicate module ' + id);
-      modules.add(id);
+      modules.set(id, path);
       if (id.startsWith('@nobita/') || /^@timelinekit\/nobita-adapter\/dist\/(?:m3|editor-input|editor-keyboard|rich-doc)\.js$/.test(id)) editor.add(path);
     }
   }
-  return { initial, onReply, all, editor };
+  return { initial, onReply, all, editor, modules };
+}
+
+// Check the actual packed dependency graph, including renderers that remain
+// reachable but must not be fetched by a normal reply or edit.
+export function assertLiteEditor({ modules, onReply, initial }, split) {
+  const path = name => modules.get('@nobita/element/dist/' + name + '.js');
+  assert(onReply.has(path('lite')), 'missing lite editor');
+  assert(!path('index') && !path('element'), 'unexpected standard Nobita entry');
+  if (split) assert(!initial.has(path('lite')), 'eager lite editor');
+  for (const name of ['table-view', 'database-view', 'database-popovers']) {
+    assert(path(name), 'missing ' + name);
+    if (split) assert(!onReply.has(path(name)), name + ' loaded on reply');
+  }
 }
 
 export async function buildViewerBundles(build, temp) {
@@ -74,7 +87,9 @@ export async function buildViewerBundles(build, temp) {
     });
     const outputs = result.metafile.outputs;
     const root = Object.keys(outputs).find(path => basename(path) === name + '.js');
-    const { initial, onReply, all, editor } = traceOutputs(outputs, root);
+    const graph = traceOutputs(outputs, root);
+    const { initial, onReply, all, editor } = graph;
+    if (['eager', 'eagerCombined', 'split'].includes(name)) assertLiteEditor(graph, name === 'split');
     if (name === 'eager' || name === 'eagerCombined') assert(editor.has(root), 'missing synchronous editor');
     else for (const path of initial) assert(!editor.has(path), 'editor in ' + name);
     const empty = () => ({ initial: 0, reply: 0, other: 0, total: 0 });
@@ -106,6 +121,7 @@ export async function buildViewerBundles(build, temp) {
   for (const [name, kib] of Object.entries({ search: 40, conversation: 56, split: 60 })) {
     assert(metrics[name].initial <= kib * 1024, name + ' initial gzip ' + metrics[name].initial);
   }
+  assert(metrics.split.reply <= 90 * 1024, 'reply gzip ' + metrics.split.reply);
   return { metrics, brotli, gzipBest, files };
 }
 
@@ -119,6 +135,6 @@ export async function buildFullWithViewer(build, temp, packedCore, links) {
     entryPoints: [entry], bundle: true, format: 'esm', platform: 'browser',
     minify: true, metafile: true, write: false, plugins: [packedCore, optionalBrowserCss],
   });
-  traceOutputs(result.metafile.outputs, Object.keys(result.metafile.outputs)[0]);
+  assertLiteEditor(traceOutputs(result.metafile.outputs, Object.keys(result.metafile.outputs)[0]), false);
   return optimizeOptionalBrowser(result.outputFiles[0].text);
 }

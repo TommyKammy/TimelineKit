@@ -167,14 +167,9 @@ try {
 
 let upstream;
 const accessVersion = host.attachmentCapabilities(session, scope).accessVersion;
-// `'unsafe-inline'` in style-src is needed only by the pinned Nobita editor:
-// `@nobita/element` src/editor.ts (Editor constructor, `document.createElement('style')`
-// with its whole stylesheet, appended to the editor shadow root). Without it the
-// page reports one `style-src-elem` violation per editor and the editor is unstyled.
-// TimelineKit's adapter adopts constructed stylesheets instead; `assertStyleSources`
-// below fails if adapter code creates any `<style>` element.
+// Both the pinned editor and the adapter use constructed stylesheets.
 const policy =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
 let server, browser;
 try {
   await writeFile(
@@ -285,8 +280,6 @@ try {
     }
   }
 
-  // The only `<style>` elements allowed are Nobita's own, one per editor shadow
-  // root ahead of `.nb-root`. Adapter rules must arrive as adopted sheets.
   async function assertStyleSources() {
     const audit = await page.evaluate(() => {
       const roots = [document];
@@ -297,13 +290,9 @@ try {
       let editors = 0;
       for (const r of roots) {
         const styles = [...r.querySelectorAll('style')];
-        const nobita =
-          r instanceof ShadowRoot &&
-          r.firstElementChild?.localName === 'style' &&
-          r.firstElementChild.nextElementSibling?.classList.contains('nb-root');
-        if (nobita) {
+        if (r instanceof ShadowRoot && r.querySelector('.nb-root')) {
           editors++;
-          styles.shift();
+          if (!r.adoptedStyleSheets.length) foreign.push('editor stylesheet missing');
           const title = r.querySelector('.nb-title');
           if (title && getComputedStyle(title).display !== 'none')
             foreign.push('editor title visible');

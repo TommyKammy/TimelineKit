@@ -20,6 +20,22 @@ const cli = fileURLToPath(
 const fixture = () =>
   mkdtempSync(join(tmpdir(), 'timeline-optional-optimize-'));
 
+describe('static stylesheet compression', () => {
+  it('restores repeated and overlapping text, escapes and existing markers exactly', async () => {
+    const { stylesheetExpression } = await import(
+      new URL('../scripts/optional-browser-css.mjs', import.meta.url).href
+    );
+    const css = '.nb-db-row{background:var(--nb-bg);color:var(--nb-text);content:"$&|日本語\\A "}\n'.repeat(800);
+    const expression = stylesheetExpression(css);
+    expect(expression.length).toBeLessThan(JSON.stringify(css).length);
+    const url = 'data:text/javascript;base64,' + Buffer.from('export default ' + expression).toString('base64');
+    expect((await import(/* @vite-ignore */ url)).default).toBe(css);
+    const saturated = css + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ_~|&$?<>';
+    expect(stylesheetExpression(saturated)).toBe(JSON.stringify(saturated));
+    expect(stylesheetExpression('a{}')).toBe('"a{}"');
+  });
+});
+
 describe('optional browser ESM optimizer', () => {
   it('preserves exported behavior and property names in an ASCII ESM artifact', async () => {
     const dir = fixture();

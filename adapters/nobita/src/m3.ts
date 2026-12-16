@@ -3,7 +3,7 @@ import { sameScope, authError } from "./access.js";
 import { draftDoc, richDataFromDoc } from "./rich-doc.js";
 import { installComposerInput } from "./editor-input.js";
 import { adoptRootStyles } from "./styles.js";
-import { createEditor } from "@nobita/element";
+import { createEditor } from "@nobita/element/lite";
 import {
   findBlock,
   setBlockText,
@@ -598,20 +598,6 @@ export function mountAttachmentComposer(
       () => editor,
       () => locked || composing,
       (value) => { composing = value; },
-      ({ blockId, start, end, text, next }) => {
-        if (next === "@") {
-          saved = {
-            blockId,
-            start,
-            end: start + 1,
-            text: text.slice(0, start) + next + text.slice(end),
-          };
-          picker.hidden = false;
-          query.value = "";
-          query.focus();
-          void search();
-        }
-      },
     );
   };
   installEvents();

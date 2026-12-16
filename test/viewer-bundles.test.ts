@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-const { traceOutputs } = await import(
+const { traceOutputs, assertLiteEditor } = await import(
   new URL('../adapters/nobita/test/viewer-bundles.mjs', import.meta.url).href
 );
 
@@ -49,4 +49,23 @@ it('rejects omitted chunks, orphans, external imports and duplicate physical cop
   const external = graph();
   Object.assign(external.main.imports[0]!, { external: true });
   expect(() => traceOutputs(external, 'main')).toThrow('external dependency');
+});
+
+it('keeps both deferred renderers available beyond the first lite reply', () => {
+  const outputs = graph();
+  const add = (name: string) => ({ ['node_modules/@nobita/element/dist/' + name + '.js']: { bytesInOutput: 1 } });
+  Object.assign(outputs.editor.inputs, add('lite'));
+  Object.assign(outputs.optional.inputs, add('table-view'), add('database-view'), add('database-popovers'));
+  const check = () => assertLiteEditor(traceOutputs(outputs, 'main'), true);
+  expect(check).not.toThrow();
+  outputs.editor.imports[1]!.kind = 'import-statement';
+  expect(check).toThrow('table-view loaded on reply');
+  outputs.editor.imports[1]!.kind = 'dynamic-import';
+  outputs.editor.inputs = add('editor');
+  expect(check).toThrow('missing lite editor');
+  Object.assign(outputs.editor.inputs, add('lite'), add('index'));
+  expect(check).toThrow('unexpected standard Nobita entry');
+  outputs.editor.inputs = add('lite');
+  outputs.optional.inputs = add('table-view');
+  expect(check).toThrow('missing database-view');
 });

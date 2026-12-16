@@ -4,8 +4,9 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { minify } from 'terser';
+import { minifySync } from 'rolldown/experimental';
 
-export async function optimizeOptionalBrowser(source) {
+export async function minifyWithTerser(source) {
   if (typeof source !== 'string' || source.trim().length === 0) {
     throw new TypeError('Input must be non-empty JavaScript source');
   }
@@ -20,6 +21,18 @@ export async function optimizeOptionalBrowser(source) {
   if (typeof result.code !== 'string')
     throw new Error('Terser produced no output');
   return result.code;
+}
+
+export async function optimizeOptionalBrowser(source) {
+  const code = await minifyWithTerser(source);
+  // Oxc can further simplify the bundled editor. Keep the smaller gzip
+  // representation per file, with public keys and chunk URLs untouched.
+  const compact = minifySync('bundle.mjs', code, {
+    module: true,
+    compress: { target: 'es2022' },
+    codegen: { asciiOnly: true },
+  }).code;
+  return gzipSync(compact).length < gzipSync(code).length ? compact : code;
 }
 
 // Generate both representations from the exact bytes used for the identity response.
