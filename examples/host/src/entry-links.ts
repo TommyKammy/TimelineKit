@@ -22,6 +22,8 @@ export function bindEntryHistory(
   history.scrollRestoration = 'manual';
   let active: AbortController | undefined;
   let disposed = false;
+  const position = () => history.state?.timelinePosition ?? 0;
+  let index = position();
   let current = location.href;
   const unsubscribe = view.onLatest?.(() => {
     if (disposed || route() !== base) return;
@@ -34,6 +36,7 @@ export function bindEntryHistory(
   async function move(target: EntryTarget | undefined, options: RevealOptions, mode: 'push' | 'replace' | 'pop'): Promise<RevealResult> {
     const cancelled = { status: 'cancelled' } as const;
     if (disposed || options.signal?.aborted || route() !== base) return cancelled;
+    const destination = position();
     const request = new AbortController();
     const previous = active;
     active = request;
@@ -44,12 +47,15 @@ export function bindEntryHistory(
       ? await view.revealEntry(target, { ...options, signal })
       : await view.restorePosition({ signal });
     if (signal.aborted || route() !== base) return cancelled;
-    if (result.status === 'shown') {
-      if (mode === 'push') history.pushState(history.state, '', url);
+    if (result.status === 'shown' || (!target && result.status === 'unavailable')) {
+      index = destination;
+      if (mode === 'push') history.pushState({ ...history.state, timelinePosition: ++index }, '', url);
       if (mode === 'replace') history.replaceState(history.state, '', url);
       current = location.href;
-    } else if (mode === 'pop' && result.status === 'blocked') {
-      history.replaceState(history.state, '', current);
+    } else if (mode === 'pop' && result.status === 'blocked' && index !== destination) {
+      // The browser already traversed. Undo the traversal without overwriting
+      // the entry the user will return to after resolving their draft.
+      history.go(index - destination);
     }
     if (result.status !== 'cancelled') report?.(result);
     return result;
@@ -63,7 +69,12 @@ export function bindEntryHistory(
     if (!location.hash && current !== location.href) return move(undefined, {}, 'pop');
     return undefined;
   }
-  window.addEventListener('popstate', openCurrent);
+  function pop() {
+    // Ignore the compensating pop, including when a draft still blocks moves.
+    if (position() === index && location.href === current) active?.abort();
+    else void openCurrent();
+  }
+  window.addEventListener('popstate', pop);
   return {
     openCurrent,
     revealEntry: (target: EntryTarget, options: RevealOptions & { replace?: boolean } = {}) =>
@@ -74,7 +85,7 @@ export function bindEntryHistory(
       disposed = true;
       unsubscribe?.();
       active?.abort();
-      window.removeEventListener('popstate', openCurrent);
+      window.removeEventListener('popstate', pop);
       history.scrollRestoration = scroll;
     },
   };

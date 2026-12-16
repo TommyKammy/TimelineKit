@@ -39,6 +39,7 @@ export function createEntryNavigation<P extends Partial<EntryTarget>>(
       ]);
       if (signal.aborted) return cancelled;
       if (result.status === 'shown') origin = restore ? undefined : point;
+      else if (restore && result.status === 'unavailable') origin = undefined;
       return result;
     } catch {
       return signal.aborted ? cancelled : { status: 'failed' };

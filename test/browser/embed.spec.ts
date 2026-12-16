@@ -92,3 +92,25 @@ for (const kind of ['setupElement', 'setupFunctional'] as const) {
     await events('+-+-+-Xx');
   });
 }
+
+test('uncommitted IME input counts as unsaved without committing it', async ({ page }) => {
+  await openFixture(page);
+  await page.evaluate(async () => {
+    const url = '/test/browser/support/page-harness.ts';
+    const h = await (await import(/* @vite-ignore */ url)).setupFunctional({ commenting: true });
+    Object.defineProperty(window, 'draft', { get: () => h.instance.getDraftState() });
+  });
+  await waitForLoadedEntries(page, '#host-0');
+  const states = await page.locator('textarea').first().evaluate((field: HTMLTextAreaElement) => {
+    const state = () => Reflect.get(window, 'draft').hasDraft;
+    field.dispatchEvent(new CompositionEvent('compositionstart'));
+    const empty = state();
+    field.value = '未確定';
+    field.dispatchEvent(new InputEvent('input', { isComposing: true }));
+    const active = state();
+    field.value = '';
+    field.dispatchEvent(new CompositionEvent('compositionend'));
+    return [empty, active, state()];
+  });
+  expect(states).toEqual([false, true, false]);
+});

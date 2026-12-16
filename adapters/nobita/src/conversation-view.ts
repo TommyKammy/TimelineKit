@@ -89,6 +89,8 @@ export interface ConversationTransport {
   ): Promise<MarkReadResult>;
   reply(command: ReplySubmission, signal?: AbortSignal): Promise<ReplyResult>;
   replyStatus(lookup: ReplyLookup, signal?: AbortSignal): Promise<ReplyResult>;
+  /** Release the view and its streams, retaining unresolved operation identities. */
+  closeThread?(surface: Extract<ConversationSurface, { kind: "thread" }>): void;
   clear?(): void;
 }
 type Labels = Partial<
@@ -347,6 +349,7 @@ export function mountConversationView(
       state = null;
       lease.release();
       shell.remove();
+      if (surface.kind === "thread") options.transport.closeThread?.(surface);
     };
     const hardReset = (purgeSensitive = true) => {
       if (!active) return;
@@ -522,25 +525,6 @@ export function mountConversationView(
         },
       });
     };
-    const checkedReaction = (raw: unknown, command: ReactionCommand) => {
-      const parsed = validateReactionResult(raw);
-      if (!parsed.ok || parsed.value.operationId !== command.operationId)
-        throw Object.assign(Error("Invalid reaction result"), {
-          code: "VIEW_CHANGED",
-        });
-      const value = parsed.value;
-      if (
-        value.status === "committed" &&
-        (!equalScope(value.scope, options.scope) ||
-          !equalSurface(value.surface, surface) ||
-          value.accessVersion !== surfaceAccess ||
-          value.targetId !== command.targetId)
-      )
-        throw Object.assign(Error("Stale reaction result"), {
-          code: "VIEW_CHANGED",
-        });
-      return value;
-    };
     const reactionValue = (id: string) => {
       if (!state || state.phase !== "live") return undefined;
       const current = state.reactions.find((x) => x.targetId === id),
@@ -549,131 +533,69 @@ export function mountConversationView(
         ? override
         : current;
     };
-    const adoptReaction = (aggregate: ReactionAggregate) => {
-      const current = reactionValue(aggregate.targetId);
-      if (current && aggregate.revision < current.revision) return;
-      if (
-        current &&
-        aggregate.revision === current.revision &&
-        JSON.stringify(current) !== JSON.stringify(aggregate)
-      ) {
-        hardReset();
-        return;
-      }
-      reactionOverrides.set(aggregate.targetId, aggregate);
-      if (state?.phase === "live" && !reserve(state)) {
-        hardReset();
-        status.textContent = labels.limit ?? "Display limit reached";
-      }
-    };
-    const reactRun = async (row: Row, lookup: boolean) => {
-      const op = row.reactionOp;
-      if (!active || !op || op.busy) return;
-      op.busy = true;
-      op.status = "pending";
-      render();
-      const c = ctrl();
-      try {
-        const raw = lookup
-          ? await options.transport.reactionStatus(
-              {
-                schemaVersion: 2,
-                scope: options.scope,
-                surface,
-                operationId: op.command.operationId,
-                targetId: op.command.targetId,
-              },
-              c.signal,
-            )
-          : await options.transport.reaction(op.command, c.signal);
-        if (!active || c.signal.aborted || row.reactionOp !== op) return;
-        const result = checkedReaction(raw, op.command);
-        if (result.status === "committed") {
-          adoptReaction(result.aggregate);
-          row.reactionOp = null;
-        } else if (result.status === "rejected") {
-          row.reactionOp = null;
-          status.textContent = statusText("rejected");
-        } else op.status = result.status;
-      } catch (e) {
-        if (!active || c.signal.aborted) return;
-        fail(e);
-        if (active) op.status = "unknown";
-      } finally {
-        release(c);
-        if (!c.signal.aborted) op.busy = false;
-        if (active && !c.signal.aborted) render();
-      }
-    };
-    const checkedRead = (raw: unknown, command: MarkReadCommand) => {
-      const parsed = validateMarkReadResult(raw);
-      if (!parsed.ok || parsed.value.operationId !== command.operationId)
-        throw Object.assign(Error("Invalid read result"), {
-          code: "VIEW_CHANGED",
-        });
-      const value = parsed.value;
-      if (
-        value.status === "committed" &&
-        (!equalScope(value.scope, options.scope) ||
-          !equalSurface(value.surface, surface) ||
-          value.accessVersion !== surfaceAccess)
-      )
-        throw Object.assign(Error("Stale read result"), {
-          code: "VIEW_CHANGED",
-        });
-      return value;
-    };
     const readValue = () => {
       if (!state || state.phase !== "live") return undefined;
       return readOverride && readOverride.revision > state.read.revision
         ? readOverride
         : state.read;
     };
-    const adoptRead = (value: SelfRead) => {
-      const current = readValue();
+    const adopt = (value: ReactionAggregate | SelfRead) => {
+      const current = "targetId" in value ? reactionValue(value.targetId) : readValue();
       if (current && value.revision < current.revision) return;
-      if (
-        current &&
-        value.revision === current.revision &&
-        JSON.stringify(current) !== JSON.stringify(value)
-      ) {
+      if (current && value.revision === current.revision &&
+          JSON.stringify(current) !== JSON.stringify(value)) {
         hardReset();
         return;
       }
-      readOverride = value;
+      if ("targetId" in value) reactionOverrides.set(value.targetId, value);
+      else readOverride = value;
       if (state?.phase === "live" && !reserve(state)) {
         hardReset();
         status.textContent = labels.limit ?? "Display limit reached";
       }
     };
-    const readRun = async (lookup: boolean) => {
-      const op = readOp;
+    // One in-flight command per reaction row, one read marker per surface.
+    // A lookup and its retry must retain the same operation and target.
+    const runOperation = async (row: Row | null, lookup: boolean) => {
+      const op = row ? row.reactionOp : readOp;
       if (!active || !op || op.busy) return;
       op.busy = true;
       op.status = "pending";
       render();
       const c = ctrl();
       try {
-        const raw = lookup
-          ? await options.transport.markReadStatus(
-              {
-                schemaVersion: 2,
-                scope: options.scope,
-                surface,
-                operationId: op.command.operationId,
-              },
-              c.signal,
-            )
-          : await options.transport.markRead(op.command, c.signal);
-        if (!active || c.signal.aborted || readOp !== op) return;
-        const result = checkedRead(raw, op.command);
+        const { command } = op;
+        const { operationId } = command;
+        const request = { schemaVersion: 2, scope: options.scope, surface, operationId } as const;
+        const transport = options.transport;
+        let raw: unknown;
+        if ("targetId" in command) {
+          raw = lookup
+            ? await transport.reactionStatus({ ...request, targetId: command.targetId }, c.signal)
+            : await transport.reaction(command, c.signal);
+        } else {
+          raw = lookup
+            ? await transport.markReadStatus(request, c.signal)
+            : await transport.markRead(command, c.signal);
+        }
+        if (!active || c.signal.aborted || (row ? row.reactionOp : readOp) !== op) return;
+        const parsed = row ? validateReactionResult(raw) : validateMarkReadResult(raw);
+        if (!parsed.ok || parsed.value.operationId !== operationId) return revoke();
+        const result = parsed.value;
         if (result.status === "committed") {
-          adoptRead(result.read);
-          readOp = null;
+          if (!equalScope(result.scope, options.scope) || !equalSurface(result.surface, surface) ||
+              result.accessVersion !== surfaceAccess ||
+              ("targetId" in command && (!("targetId" in result) || result.targetId !== command.targetId)))
+            return revoke();
+          adopt("aggregate" in result ? result.aggregate : result.read);
         } else if (result.status === "rejected") {
-          readOp = null;
-          readStatus.textContent = statusText("rejected");
-        } else op.status = result.status;
+          (row ? status : readStatus).textContent = statusText("rejected");
+        } else {
+          op.status = result.status;
+          return;
+        }
+        if (row) row.reactionOp = null;
+        else readOp = null;
       } catch (e) {
         if (!active || c.signal.aborted) return;
         fail(e);
@@ -723,7 +645,7 @@ export function mountConversationView(
           status: "pending",
           busy: false,
         };
-        void readRun(false);
+        void runOperation(null, false);
       } catch (e) {
         if (active && !c.signal.aborted) {
           fail(e);
@@ -778,7 +700,7 @@ export function mountConversationView(
             status: "pending",
             busy: false,
           };
-          void reactRun(row, false);
+          void runOperation(row, false);
         };
         row.reaction.append(b);
       }
@@ -795,19 +717,19 @@ export function mountConversationView(
           row.reaction.append(b);
         };
         if (op.status === "pending" || op.status === "unknown")
-          add(labels.check ?? "Check status", () => void reactRun(row, true));
+          add(labels.check ?? "Check status", () => void runOperation(row, true));
         if (op.status === "unknown")
           add(
             labels.retry ?? "Retry",
             () =>
               void (async () => {
-                await reactRun(row, true);
+                await runOperation(row, true);
                 if (active && row.reactionOp === op && op.status === "unknown")
-                  await reactRun(row, false);
+                  await runOperation(row, false);
               })(),
           );
         if (op.status === "pending")
-          add(labels.continue ?? "Continue", () => void reactRun(row, false));
+          add(labels.continue ?? "Continue", () => void runOperation(row, false));
       }
       if (hadFocus) {
         const target =
@@ -1154,7 +1076,8 @@ export function mountConversationView(
         }
         surfaceAccess = result.value.sync.accessVersion;
         if (!reserve(result.value)) {
-          hardReset();
+          // The transport has not committed the replacement cursor yet.
+          if (state) connect();
           notifyEntries(result.value.sync.baseline);
           if (active)
             status.textContent = labels.limit ?? "Display limit reached";
@@ -1359,12 +1282,13 @@ export function mountConversationView(
           revoke();
           return;
         }
-        if (next.phase !== "live") {
+        if (next.phase !== "live" && next.reason !== "overflow") {
           hardReset();
           return;
         }
-        if (!reserve(next)) {
-          hardReset();
+        // Paging is speculative. A local limit must not evict the accepted
+        // window, its draft, or a command awaiting reconciliation.
+        if (next.phase !== "live" || !reserve(next)) {
           notifyEntries(
             parsed.value.page.page.entries.filter(
               (item) => item.entry.contentState !== "visible",
@@ -1416,15 +1340,15 @@ export function mountConversationView(
       if (options.onNavigate) options.onNavigate(targetFor(entryId));
       else if (!focusEntry(entryId)) void start(entryId);
     };
-    readCheck.onclick = () => void readRun(true);
-    readContinue.onclick = () => void readRun(false);
+    readCheck.onclick = () => void runOperation(null, true);
+    readContinue.onclick = () => void runOperation(null, false);
     readRetry.onclick = () => {
       const op = readOp;
       if (!op || op.status !== "unknown") return;
       void (async () => {
-        await readRun(true);
+        await runOperation(null, true);
         if (active && readOp === op && op.status === "unknown")
-          await readRun(false);
+          await runOperation(null, false);
       })();
     };
     const visibility = () => {
@@ -1496,6 +1420,18 @@ export function mountConversationView(
       }
       return first;
     };
+    const restoreThreads = (position: Position) => {
+      for (const [id, row] of rows) {
+        if (!row.details) continue;
+        if (position.threads.includes(id)) {
+          if (!row.thread) open(row, id);
+        } else {
+          row.details.open = false;
+          row.thread?.destroy();
+          row.thread = null;
+        }
+      }
+    };
     const move = async (
       target: EntryTarget, opts: MoveOptions, restore?: Position,
     ): Promise<RevealResult> => {
@@ -1505,7 +1441,7 @@ export function mountConversationView(
       if (!active || opts.signal.aborted) return { status: "cancelled" };
       const version = () => rows.get(id)?.fingerprint?.entry.projectionVersion ?? 0;
       let row = rows.get(id);
-      if (row && row.li.dataset.contentState !== "visible" &&
+      if (!restore && row && row.li.dataset.contentState !== "visible" &&
           !(parent && row.li.dataset.contentState === "deleted")) return { status: "unavailable" };
       const needsPage = !row || !!restore || (!parent && version() < (projectionVersion ?? 0));
       if (surface.kind === "main" && dirty(needsPage ? undefined : parentEntryId))
@@ -1515,8 +1451,19 @@ export function mountConversationView(
         const result = await start(id, opts.signal, parent ? entryId : undefined, parent ? undefined : projectionVersion);
         if (!alive) return { status: "unavailable" };
         if (!active || opts.signal.aborted || generation !== epoch) return { status: "cancelled" };
-        // A stale deep link may have superseded the initial load before any rows were mounted.
-        if (result === "unavailable" && !state) void start(null);
+        if (result === "unavailable" && surface.kind === "main") {
+          // An initial deep link may have superseded the first page. A lost
+          // return point also needs a fresh, authorized unanchored list.
+          if (restore) {
+            const latest = await start(null, opts.signal);
+            if (opts.signal.aborted || !active || generation !== epoch + 1) return { status: "cancelled" };
+            if (latest !== "ready") return { status: latest ?? "failed" };
+            restoreThreads(restore);
+            app.querySelector(".tkc-target")?.classList.remove("tkc-target");
+            shell.tabIndex = -1;
+            shell.focus();
+          } else if (!state) void start(null);
+        }
         if (result !== "ready") return { status: result ?? "failed" };
         row = rows.get(id);
       }
@@ -1524,19 +1471,30 @@ export function mountConversationView(
         return { status: "unavailable" };
       if (parent) {
         if (!row.details || !row.threadHost) return { status: "unavailable" };
+        const existing = row.thread;
         const thread = open(row, parent, entryId, true);
-        return thread ? thread.move(target, opts) : { status: "blocked" };
+        if (!thread) return { status: "blocked" };
+        if (existing) return thread.move(target, opts);
+        // Cancel synchronously before a successor can adopt this provisional
+        // thread. A thread opened by the user is never rolled back here.
+        const rollback = () => {
+          if (row.thread !== thread) return;
+          row.thread = null;
+          row.details!.open = false;
+          thread.destroy();
+        };
+        opts.signal.addEventListener("abort", rollback, { once: true });
+        try {
+          const result = await thread.move(target, opts);
+          if (result.status !== "shown") rollback();
+          return result;
+        } finally {
+          opts.signal.removeEventListener("abort", rollback);
+        }
       }
       if (row.li.dataset.contentState !== "visible") return { status: "unavailable" };
       if (projectionVersion && version() < projectionVersion) return { status: "failed" };
-      if (restore) {
-        for (const [key, other] of rows) {
-          if (!other.details) continue;
-          if (restore.threads.includes(key)) {
-            if (!other.thread) open(other, key);
-          } else other.details.open = false;
-        }
-      }
+      if (restore) restoreThreads(restore);
       const li = row.li;
       app.querySelector(".tkc-target")?.classList.remove("tkc-target");
       if (!restore && opts.highlight !== false) li.classList.add("tkc-target");

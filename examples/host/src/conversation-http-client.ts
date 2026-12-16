@@ -32,7 +32,7 @@ import {
   type ReplyLookup,
 } from '../../../packages/core/src/v2/conversation/index.js';
 // @ts-ignore Node type stripping requires an explicit .ts path.
-import { scopedRoutes, error, sameScope, statusError, checkpoint, readJson } from './browser-http.ts';
+import { scopedRoutes, safeSegment as segment, error, sameScope, statusError, checkpoint, readJson } from './browser-http.ts';
 // @ts-ignore Node type stripping requires explicit .ts.
 import { HostError, TargetUnavailableError, type HostErrorCode } from './errors.ts';
 import type { SyncFrameDecision } from './sync-http-client.js';
@@ -64,16 +64,6 @@ const surfaceKey = (s: ConversationSurface) =>
   s.kind === 'main' ? 'main' : JSON.stringify(['thread', s.rootId, s.audience]);
 const sameSurface = (a: ConversationSurface, b: ConversationSurface) =>
   surfaceKey(a) === surfaceKey(b);
-function segment(v: string): string {
-  if (!checkpoint(v) || v === '.' || v === '..' || [...v].length > 256)
-    throw error('CONTRACT_INVALID');
-  try {
-    return encodeURIComponent(v);
-  } catch {
-    throw error('CONTRACT_INVALID');
-  }
-}
-
 export interface ConversationHttpClient {
   snapshot(
     surface: ConversationSurface,
@@ -114,6 +104,7 @@ export interface ConversationHttpClient {
   ): Promise<MarkReadResult>;
   reply(command: ReplySubmission, signal?: AbortSignal): Promise<ReplyResult>;
   replyStatus(lookup: ReplyLookup, signal?: AbortSignal): Promise<ReplyResult>;
+  closeThread(surface: Extract<ConversationSurface, { kind: 'thread' }>): void;
   clear(): void;
 }
 /** One client owns separate view contexts; callers explicitly adopt checkpoints. */
@@ -661,6 +652,11 @@ export function createConversationHttpClient(
     markReadStatus,
     reply,
     replyStatus,
+    // A normal close preserves pending wire identities across reopen. Only
+    // revocation, terminal results and disposal retire pending operations.
+    closeThread(surface: Extract<ConversationSurface, { kind: 'thread' }>) {
+      close(surfaceKey(surface));
+    },
     clear,
   });
 }

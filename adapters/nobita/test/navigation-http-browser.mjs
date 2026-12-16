@@ -57,6 +57,8 @@ try {
   };
   host.reserveEdit(session, edit);
   assert.equal(host.commitEdit(session, edit).status, 'committed');
+  // Enough main entries for a real page to overflow the 500-entry window.
+  for (let i = 0; i < 480; i++) comment('history-' + i);
   const stale = new Map(['chromium', 'chrome', 'firefox', 'webkit'].map(engine => [engine, comment('obsolete' + engine)]));
   const deleted = seed(true), visible = seed(false), newest = comment('latest');
   const version = host.attachmentCapabilities(session, scope).accessVersion;
@@ -81,11 +83,12 @@ try {
   server = await createServer({ host, port: 0 });
   const bundle = await build({
     stdin: { resolveDir: root, contents: `
+      import {bindEntryHistory} from './examples/host/src/entry-links.ts';
       import {createTimeline} from './packages/element/dist/index.js';
       import {createHttpTimelineProvider} from './examples/host/src/http-provider.ts';
       import {mountConversationView} from './adapters/nobita/dist/conversation.js';
       import {createConversationHttpClient} from './examples/host/src/conversation-http-client.ts';
-      globalThis.api={createTimeline,createHttpTimelineProvider,mountConversationView,createConversationHttpClient};` },
+      globalThis.api={bindEntryHistory,createTimeline,createHttpTimelineProvider,mountConversationView,createConversationHttpClient};` },
     platform: 'browser', bundle: true, write: false, format: 'esm',
   });
   for (const engine of (process.env.TIMELINE_VIEWER_BROWSERS || 'chromium').split(',')) {
@@ -203,6 +206,9 @@ try {
       assert.deepEqual(writes, []);
       assert.deepEqual(errors, []);
       await page.evaluate(() => { view.destroy(); standard.destroy(); });
+      await verifyRecovery(page, { scope, accessVersion: version, csrfToken: session.csrfToken }, visible);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(writes, []);
       await context.close();
       await verifyEntryLinks({ browser, engine, host, scope, server, ids, deleted, visible, newest, author: session, stale: stale.get(engine), app: app.outputFiles[0].text });
       console.log(engine, browser.version(), 'v1 + main/thread HTTP navigation passed');
@@ -212,4 +218,87 @@ try {
   await server?.close();
   host.close();
   await rm(tmp, { recursive: true, force: true });
+}
+
+// Reuse the isolated HTTP host. Each browser gets a fresh client and DOM.
+async function verifyRecovery(page, options, visible) {
+  await page.evaluate(options => {
+    const transport = api.createConversationHttpClient({ ...options, limit: 30 });
+    globalThis.view = api.mountConversationView(document.querySelector('#conversation'), {
+      ...options, transport, attachments: () => ({}), newOperationId: () => crypto.randomUUID(),
+    });
+    globalThis.links = api.bindEntryHistory(view, r => { globalThis.last = r.status; });
+  }, options);
+  const roots = page.locator('#conversation summary');
+  await roots.nth(29).waitFor();
+  const parents = await roots.evaluateAll(items => items.slice(-3).map(e => e.closest('li').dataset.entryId));
+  for (const parentEntryId of parents) {
+    const result = await page.evaluate(parentEntryId =>
+      view.revealEntry({ parentEntryId, entryId: 'not-a-reply' }), parentEntryId);
+    assert.equal(result.status, 'unavailable');
+    assert.equal(await page.locator('#conversation details[open]').count(), 0);
+  }
+  const base = page.url();
+  const length = await page.evaluate(() => history.length);
+  assert.equal((await page.evaluate(t => links.revealEntry(t), visible)).status, 'shown');
+  const url = page.url();
+  const editor = page.locator('#conversation [contenteditable=true]:visible').first();
+  await editor.click();
+  await page.keyboard.insertText('保持');
+  // Simulate the remaining capacity being occupied by another search surface.
+  await page.evaluate(() => {
+    const { entries } = view.budget.usage();
+    globalThis.searchLease = view.budget.lease();
+    if (!searchLease.replace(Array.from({ length: 500 - entries }, (_, i) => 'hit-' + i), 100000))
+      throw Error('failed to reserve search budget');
+  });
+  const older = page.locator('#conversation').getByRole('button', { name: 'Load older' }).first();
+  await older.click();
+  await page.getByText('Display limit reached').waitFor();
+  assert.equal(await editor.textContent(), '保持');
+  assert.equal(await page.evaluate(() => view.budget.usage().entries), 500);
+  await page.evaluate(() => searchLease.release());
+  await older.click();
+  await roots.nth(31).waitFor();
+  assert.equal(await editor.textContent(), '保持');
+  await page.goBack();
+  await page.waitForFunction(url => last === 'blocked' && location.href === url, url);
+  assert.equal(await editor.textContent(), '保持');
+  assert.equal(await page.evaluate(() => history.length), length + 1);
+  await editor.click();
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await page.goBack();
+  await page.waitForURL(base);
+  await page.waitForFunction(() => last === 'shown' && !document.querySelector('details[open]'));
+  await page.goForward();
+  await page.waitForURL(url);
+  await editor.waitFor();
+  // The saved first row is no longer addressable. A fresh unanchored read is required.
+  await page.route('**/conversation-snapshot?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    assert.equal(params.get('surface'), 'main');
+    assert.ok(params.get('anchorId'));
+    return route.fulfill({ status: 404 });
+  }, { times: 1 });
+  assert.equal((await page.evaluate(() => links.restorePosition())).status, 'unavailable');
+  assert.equal(page.url(), base);
+  assert.equal(await page.locator('#conversation details[open]').count(), 0);
+  assert.equal(await page.evaluate(() => view.budget.usage().entries), 30);
+
+  // Cover the reducer's own overflow separately from a shared lease refusal.
+  if (page.context().browser().browserType().name() === 'chromium') {
+    assert.equal((await page.evaluate(t => view.revealEntry(t), visible)).status, 'shown');
+    await editor.click();
+    await page.keyboard.insertText('keep this draft');
+    for (let i = 1; i <= 15; i++) {
+      await older.click();
+      await page.waitForFunction(n => view.budget.usage().entries === n, 31 + i * 30);
+    }
+    await older.click();
+    await page.getByText('Display limit reached').waitFor();
+    assert.equal(await page.evaluate(() => view.budget.usage().entries), 481);
+    assert.equal(await editor.textContent(), 'keep this draft');
+  }
+  await page.evaluate(() => { links.destroy(); view.destroy(); });
 }

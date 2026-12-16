@@ -172,3 +172,33 @@ test('100 round trips preserve the nested scroll offset, draft and focus without
   expect(result).toMatchObject({ moved: true, calls: 0, focus: true, text: '下書き', rows: 24 });
   expect(Math.abs(result.after - result.before)).toBeLessThanOrEqual(1);
 });
+
+test('a missing return anchor restores the filter and retires the old position', async ({ page }) => {
+  await openFixture(page);
+  await setupHarness(page, 'setupFunctional');
+  await waitForLoadedEntries(page);
+  const result = await page.evaluate(async () => {
+    const h = window.__tk!;
+    const view = h.instance!;
+    const original = h.entries[0]!;
+    const filter = { eventTypes: [original.eventType] };
+    await view.controller.setFilter(filter);
+    const calls: string[] = [];
+    h.provider.listAround = async ({ scope, entryId }) => {
+      calls.push(entryId);
+      return {
+        scope, accessVersion: 'access-t2', viewId: 'at-' + entryId, nextCursor: null,
+        entries: entryId === original.id ? [] : [{ ...original, id: entryId }],
+        capabilities: { commentAudiences: [], maxCommentBytes: 0 },
+      };
+    };
+    await view.revealEntry({ entryId: 'one' }, { clearFilter: true });
+    h.setEntries([{ ...original, id: 'replacement' }]);
+    const restored = await view.restorePosition();
+    const state = view.controller.getState();
+    await view.revealEntry({ entryId: 'two' }, { clearFilter: true });
+    await view.restorePosition();
+    return [restored.status, state.filter, calls.at(-1)];
+  });
+  expect(result).toEqual(['unavailable', { eventTypes: ['comment.created'] }, 'replacement']);
+});

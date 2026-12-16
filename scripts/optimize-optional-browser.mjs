@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { minify } from 'terser';
 import { minifySync } from 'rolldown/experimental';
+import { parseAst } from 'rolldown/parseAst';
 
 export async function minifyWithTerser(source) {
   if (typeof source !== 'string' || source.trim().length === 0) {
@@ -23,6 +24,58 @@ export async function minifyWithTerser(source) {
   return result.code;
 }
 
+// In self-contained ESM bundles only, share long property names as string
+// constants. obj.field becomes obj[key] with key === "field". No key is
+// renamed. Avoid cyclic imports (bindings might be used before initialization)
+// and eval (which can observe new bindings). Input is already minified ASCII.
+export function sharePropertyKeys(code) {
+  if (code.startsWith('#!') || /[^\x00-\x7f]/.test(code)) return code;
+  const program = parseAst(code);
+  if (program.body.some(node => node.type === 'ImportDeclaration' || node.source)) return code;
+  const used = new Set(['do', 'if', 'in']);
+  const accesses = new Map();
+  function visit(node) {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'Identifier') used.add(node.name);
+    if (node.type === 'MemberExpression' && !node.computed && node.property.type === 'Identifier') {
+      const { name, start, end } = node.property;
+      if (name.length > 4 && code[start - 1] === '.' && code.slice(start, end) === name) {
+        if (!accesses.has(name)) accesses.set(name, []);
+        // Preserve the optional chain operator in obj?.[key].
+        accesses.get(name).push([node.optional ? start : start - 1, end]);
+      }
+    }
+    for (const child of Object.values(node)) visit(child);
+  }
+  visit(program);
+  if (used.has('eval')) return code;
+
+  // Estimate raw savings after paying for the declaration and brackets.
+  const declarations = [], edits = [];
+  const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ$_0123456789';
+  let i = 0;
+  // Sort by spelling to group common prefixes in the compressed dictionary.
+  for (const key of [...accesses.keys()].sort()) {
+    const refs = accesses.get(key);
+    if ((key.length - 3) * (refs.length - 1) <= 80) continue;
+    let id;
+    do {
+      if (i >= 26 * alphabet.length) return code;
+      id = alphabet[Math.floor(i / alphabet.length)] + alphabet[i % alphabet.length];
+      i++;
+    } while (used.has(id));
+    declarations.push(id + '=' + JSON.stringify(key));
+    for (const [start, end] of refs) edits.push({ start, end, id });
+  }
+  if (!edits.length) return code;
+  let result = 'const ' + declarations.join(',') + ';', offset = 0;
+  for (const { start, end, id } of edits.sort((a, b) => a.start - b.start)) {
+    result += code.slice(offset, start) + '[' + id + ']';
+    offset = end;
+  }
+  return result + code.slice(offset);
+}
+
 export async function optimizeOptionalBrowser(source) {
   const code = await minifyWithTerser(source);
   // Oxc can further simplify the bundled editor. Keep the smaller gzip
@@ -32,7 +85,10 @@ export async function optimizeOptionalBrowser(source) {
     compress: { target: 'es2022' },
     codegen: { asciiOnly: true },
   }).code;
-  return gzipSync(compact).length < gzipSync(code).length ? compact : code;
+  const size = gzipSync(code).length, compactSize = gzipSync(compact).length;
+  const best = compactSize < size ? compact : code;
+  const shared = sharePropertyKeys(best);
+  return shared !== best && gzipSync(shared).length < Math.min(size, compactSize) ? shared : best;
 }
 
 // Generate both representations from the exact bytes used for the identity response.

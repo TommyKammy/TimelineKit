@@ -127,3 +127,32 @@ describe('optional browser ESM optimizer', () => {
     }
   });
 });
+
+describe('static property sharing', () => {
+  const optimizer = () => import(new URL('../scripts/optimize-optional-browser.mjs', import.meta.url).href);
+
+  it('keeps receivers, property spelling, optional chains and shadowed locals intact', async () => {
+    const { sharePropertyKeys } = await optimizer();
+    const source = [
+      'export function run(aa,x){',
+      'const ab={veryLongPropertyName:aa,methodWithLongName(){return this.veryLongPropertyName}};',
+      'ab.veryLongPropertyName++;'.repeat(20),
+      'return [Object.keys(ab),x?.veryLongPropertyName,ab["veryLongPropertyName"],',
+      'ab.methodWithLongName()+'.repeat(20), '0]}',
+    ].join('');
+    const code = sharePropertyKeys(source);
+    expect(code.length).toBeLessThan(source.length);
+    const url = 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
+    const { run } = await import(/* @vite-ignore */ url);
+    expect(run(1, null)).toEqual([['veryLongPropertyName', 'methodWithLongName'], undefined, 21, 420]);
+    expect(run(2, { veryLongPropertyName: 99 })[1]).toBe(99);
+  });
+
+  it('skips modules with static dependencies or observable lexical bindings', async () => {
+    const { sharePropertyKeys } = await optimizer();
+    const accesses = 'a.repeatedProperty();'.repeat(30);
+    for (const prefix of ['import "./other.js";', 'export * from "./other.js";', 'eval("aa");']) {
+      expect(sharePropertyKeys(prefix + accesses)).toBe(prefix + accesses);
+    }
+  });
+});

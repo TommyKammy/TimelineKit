@@ -126,6 +126,9 @@ describe('M7 conversation HTTP client', () => {
     });
     await client.snapshot(thread.surface, thread.anchorId, signal());
     await expect(client.reply(command)).rejects.toThrow('lost');
+    // A closed thread relinquishes its cursor, not its idempotency check.
+    client.closeThread(thread.surface);
+    await client.snapshot(thread.surface, thread.anchorId, signal());
     const lookup = {
       schemaVersion: 2 as const,
       scope: options.scope,
@@ -742,4 +745,24 @@ describe('M7 conversation HTTP client', () => {
       client.snapshot(main.surface, null, signal()),
     ).rejects.toMatchObject({ code: 'CONTRACT_INVALID' });
   });
+});
+
+it('releases closed thread views without invalidating the main context', async () => {
+  const client = createConversationHttpClient({
+    ...options, fetchImpl: async url => {
+      const id = new URL(String(url)).searchParams.get('rootId');
+      return json(id ? JSON.parse(JSON.stringify(thread).replaceAll('root1', id)) : main);
+    },
+  });
+  await client.snapshot(main.surface, null, signal());
+  for (let i = 0; i < 510; i++) {
+    const surface = { ...thread.surface, rootId: 'parent-' + i };
+    await client.snapshot(surface, thread.anchorId, signal());
+    client.closeThread(surface);
+    client.closeThread(surface);
+  }
+  await expect(client.page({ ...thread.surface, rootId: 'parent-509' }, 'older', signal()))
+    .rejects.toMatchObject({ code: 'VIEW_CHANGED' });
+  await expect(client.snapshot(main.surface, null, signal())).resolves.toEqual(main);
+  client.clear();
 });

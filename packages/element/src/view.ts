@@ -761,29 +761,30 @@ export class TimelineView {
     const controller = this.#controller;
     const { entryId, projectionVersion } = target;
     if (!controller || this.#destroyed || options.signal.aborted) return { status: 'cancelled' };
-    if (entryId === undefined) {
-      if (!restore) return { status: 'unavailable' };
-      // No visible row existed to use as an anchor. Fetch the original first page.
+    const firstPage = async (restore: Position): Promise<RevealResult> => {
+      // The original window may be empty or its first visible row gone.
       const types = (filter: Position['filter']) => filter.eventTypes?.join('\0');
       if (types(controller.getState().filter) === types(restore.filter)) await controller.refresh();
       else await controller.setFilter(restore.filter);
       if (options.signal.aborted || this.#destroyed) return { status: 'cancelled' };
       if (controller.getState().phase !== 'ready') return { status: 'failed' };
-      this.#filterSelect.focus({ preventScroll: true });
-      return { status: 'shown', changed: false };
-    }
+      const focus = restore.focus?.deref();
+      (focus?.isConnected ? focus : this.#filterSelect).focus({ preventScroll: true });
+      return entryId === undefined ? { status: 'shown', changed: false } : { status: 'unavailable' };
+    };
+    if (entryId === undefined) return restore ? firstPage(restore) : { status: 'unavailable' };
     if (target.parentEntryId !== undefined) return { status: 'unsupported' };
     const current = controller.getState();
     const find = () => controller.getState().entries.find(e => e.id === entryId);
     let entry = find();
-    if (entry && entry.contentState !== 'visible') return { status: 'unavailable' };
+    if (entry && entry.contentState !== 'visible') return restore ? firstPage(restore) : { status: 'unavailable' };
     if (!entry || current.stale || (projectionVersion && entry.projectionVersion < projectionVersion) ||
         restore || (options.clearFilter && current.filter.eventTypes?.length)) {
       const filter = restore?.filter ?? (options.clearFilter ? {} : current.filter);
       const status = await controller.loadAround({ ...target, entryId }, filter, options.signal);
       if (options.signal.aborted || this.#destroyed) return { status: 'cancelled' };
       if (status !== 'ready' && !(status === 'unsupported' && restore && entry)) {
-        if (restore && status === 'unavailable') await controller.refresh();
+        if (restore && status === 'unavailable') return firstPage(restore);
         return { status };
       }
       entry = find();

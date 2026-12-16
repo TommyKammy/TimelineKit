@@ -125,7 +125,7 @@ export class TimelineComposer {
   getDraftState() {
     const submission = this.#state?.submission;
     return {
-      hasDraft: this.#drafts.size > 0,
+      hasDraft: this.#drafts.size > 0 || (this.#composing && !!this.#textarea.value),
       frozen: !this.#destroyed && !!submission &&
         (editorLocked(submission.phase) || submission.checking || submission.reconciliationRequired),
     };
@@ -998,6 +998,7 @@ export class TimelineComposer {
   }
 
   #resetDrafts(): void {
+    this.#composing = false;
     this.#drafts.clear();
     this.#textarea.value = '';
     this.#unmount();
@@ -1014,7 +1015,7 @@ export class TimelineComposer {
     if (this.#destroyed || this.#controller === null) {
       return;
     }
-    if (!this.#settings.canComment || this.#submitButton.disabled) {
+    if (this.#composing || !this.#settings.canComment || this.#submitButton.disabled) {
       return;
     }
     const normalized = normalizeLineEndings(this.#textarea.value);

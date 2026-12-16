@@ -43,7 +43,7 @@ it('suppresses obsolete history writes even when navigation ignores cancellation
   expect(await pending).toEqual({ status: 'cancelled' });
   expect(report).toHaveBeenCalledTimes(1);
   await links.revealEntry({ entryId: 'blocked' });
-  expect(history.pushState).toHaveBeenCalledExactlyOnceWith(history.state, '', location.href + '#entry=latest');
+  expect(history.pushState).toHaveBeenCalledExactlyOnceWith({ task: 1, timelinePosition: 1 }, '', location.href + '#entry=latest');
   await links.revealEntry({ entryId: 'next' }, { replace: true });
   expect(history.replaceState).toHaveBeenCalledExactlyOnceWith(history.state, '', location.href + '#entry=next');
   const lost = links.revealEntry({ entryId: 'slow' });

@@ -89,7 +89,7 @@ tarball は pack のたびに再生成されるため、これらの SHA-256 は
 |---|---:|---:|---:|
 | A pure core | 6,135 B | 10 KiB | 4,105 B under |
 | B core + controller | 15,848 B | 20 KiB | 4,632 B under |
-| C element + plain composer | 38,088 B | 45 KiB | 7,992 B under |
+| C element + plain composer | 38,148 B | 45 KiB | 7,932 B under |
 
 2026-12-02 に計測基準を公式 Node 26.13.0 配布ビルド（zlib 1.3.2.1-motley-456ae73 / Brotli 1.2.0）へ移行しました。raw と Brotli は移行前と同一で、gzip だけが異なります。移行前の macOS Homebrew Node（システム zlib 1.2.12）の記録は [bundle-homebrew-node26-2026-11-30.json](measurements/bundle-homebrew-node26-2026-11-30.json) と [.md](measurements/bundle-homebrew-node26-2026-11-30.md) に履歴として保存しています。
 
