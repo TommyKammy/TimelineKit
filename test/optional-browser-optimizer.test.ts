@@ -131,6 +131,20 @@ describe('optional browser ESM optimizer', () => {
 describe('static property sharing', () => {
   const optimizer = () => import(new URL('../scripts/optimize-optional-browser.mjs', import.meta.url).href);
 
+  it('can omit marginal aliases without changing the public object keys', async () => {
+    const { sharePropertyKeys } = await optimizer();
+    const source = 'export const rows=[' + '{frequentProperty:1,rareProperty:2},'.repeat(6) + '];';
+    const dense = sharePropertyKeys(source, {}, 30);
+    const sparse = sharePropertyKeys(source, {}, 60);
+    expect(dense).not.toContain('rareProperty:2');
+    expect(sparse).toContain('rareProperty:2');
+    expect(sparse).not.toContain('frequentProperty:1');
+    for (const code of [dense, sparse]) {
+      const { rows } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+      expect(rows).toEqual(Array(6).fill({ frequentProperty: 1, rareProperty: 2 }));
+    }
+  });
+
   it('preserves public keys after allocating aliases with local bindings', async () => {
     const { optimizeOptionalBrowser } = await optimizer();
     const fields = Array.from({length: 50}, (_, i) => 'activitySummaryBinding' + i);

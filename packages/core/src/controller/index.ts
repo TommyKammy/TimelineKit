@@ -7,5 +7,6 @@
  */
 
 export * from './types.js';
+export { accessErrorCode } from './access.js';
 export { createTimelineController } from './controller.js';
 export { createEntryNavigation, resolveEntryUrl, type CreateEntryUrl } from './entry-navigation.js';

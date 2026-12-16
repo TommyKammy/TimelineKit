@@ -1049,6 +1049,12 @@ const reset = (
   deepFreeze({ phase: 'reset_required', generation, reason });
 const revoked = (generation: number): ConversationState =>
   deepFreeze({ phase: 'revoked', generation });
+function latest<T extends { revision: number }>(current: T, incoming: T | null): T {
+  if (!incoming || incoming.revision < current.revision) return current;
+  if (incoming.revision === current.revision && canonicalJson(incoming) !== canonicalJson(current))
+    throw invalid;
+  return incoming;
+}
 function mergeVersioned<T extends { revision: number }>(
   current: readonly T[],
   incoming: readonly T[],
@@ -1056,26 +1062,11 @@ function mergeVersioned<T extends { revision: number }>(
 ): T[] {
   const output = new Map(current.map((value) => [key(value), value]));
   for (const value of incoming) {
-    const old = output.get(key(value));
-    if (old && value.revision < old.revision) continue;
-    if (
-      old &&
-      value.revision === old.revision &&
-      canonicalJson(old) !== canonicalJson(value)
-    )
-      throw invalid;
-    output.set(key(value), value);
+    const id = key(value);
+    const old = output.get(id);
+    output.set(id, old ? latest(old, value) : value);
   }
   return [...output.values()];
-}
-function mergeRead(current: SelfRead, incoming: SelfRead | null): SelfRead {
-  if (!incoming || incoming.revision < current.revision) return current;
-  if (
-    incoming.revision === current.revision &&
-    canonicalJson(incoming) !== canonicalJson(current)
-  )
-    throw invalid;
-  return incoming;
 }
 function mergeCapability(
   current: ThreadCapability | null,
@@ -1083,18 +1074,10 @@ function mergeCapability(
 ): ThreadCapability | null {
   if (!incoming) return current;
   if (!current) throw invalid;
-  if (incoming.revision < current.revision) return current;
-  if (
-    incoming.revision === current.revision &&
-    canonicalJson(incoming) !== canonicalJson(current)
-  )
+  const next = latest(current, incoming);
+  if (current.rootContentState === 'deleted' && next.rootContentState === 'visible')
     throw invalid;
-  if (
-    current.rootContentState === 'deleted' &&
-    incoming.rootContentState === 'visible'
-  )
-    throw invalid;
-  return incoming;
+  return next;
 }
 function withinBudget(
   state: Extract<ConversationState, { phase: 'live' }>,
@@ -1126,6 +1109,41 @@ function suppressed(sync: Extract<SyncState, { phase: 'live' }>): {
     }
   }
   return { restricted, hidden };
+}
+// Bind summaries, reactions and read targets to the same accepted projections.
+// Deltas may mention removed rows, but never an unknown or non-comment row.
+function mergeMetadata(
+  state: Extract<ConversationState, { phase: 'live' }>,
+  sync: Extract<SyncState, { phase: 'live' }>,
+  incoming: ConversationDelta | ConversationPage,
+  read: SelfRead,
+  replacing = false,
+) {
+  const parent = state.surface.kind === 'thread' ? state.surface.rootId : null;
+  const { restricted, hidden } = suppressed(sync);
+  if (read.firstUnreadEntryId !== null &&
+      (read.firstUnreadEntryId === parent || restricted.has(read.firstUnreadEntryId))) throw invalid;
+  const known = new Map<string, SyncEntry | null>(
+    sync.baseline.map(item => [item.entry.id, item]),
+  );
+  for (const item of sync.overlay)
+    known.set(item.entryId, item.type === 'remove' ? null : item.entry);
+  if (incoming.kind === 'conversation_delta') {
+    const invalidTarget = (id: string) => {
+      const row = known.get(id);
+      return row !== null && row?.entry.family !== 'comment';
+    };
+    if (incoming.summaries.some(item => item.rootId !== parent && invalidTarget(item.rootId)) ||
+        incoming.reactions.some(item => invalidTarget(item.targetId))) throw invalid;
+  }
+  return {
+    summaries: mergeVersioned(state.summaries, incoming.summaries, item => item.rootId)
+      .filter(({ rootId }) => (parent !== null || !hidden.has(rootId)) &&
+        (!replacing || rootId === parent || known.has(rootId))),
+    reactions: mergeVersioned(state.reactions, incoming.reactions, item => item.targetId)
+      .filter(({ targetId }) => !restricted.has(targetId) && (!replacing || known.has(targetId))),
+    anchorId: state.anchorId && hidden.has(state.anchorId) ? null : state.anchorId,
+  };
 }
 export function initializeConversation(
   input: unknown,
@@ -1213,62 +1231,9 @@ export function applyConversationFrame(
   if (nextSync.phase === 'revoked') return revoked(generation);
   if (nextSync.phase !== 'live') return reset(generation, nextSync.reason);
   try {
-    let summary = mergeVersioned(
-      state.summaries,
-      frame.summaries,
-      (item) => item.rootId,
-    );
-    let reaction = mergeVersioned(
-      state.reactions,
-      frame.reactions,
-      (item) => item.targetId,
-    );
-    const { restricted, hidden } = suppressed(nextSync);
-    const known = new Map<string, SyncEntry | null>(
-      nextSync.baseline.map((item) => [item.entry.id, item]),
-    );
-    for (const item of nextSync.overlay)
-      known.set(item.entryId, item.type === 'remove' ? null : item.entry);
-    if (
-      frame.summaries.some((item) => {
-        if (
-          state.surface.kind === 'thread' &&
-          item.rootId === state.surface.rootId
-        )
-          return false;
-        if (!known.has(item.rootId)) return true;
-        const row = known.get(item.rootId);
-        return (
-          row !== null && row !== undefined && row.entry.family !== 'comment'
-        );
-      }) ||
-      frame.reactions.some((item) => {
-        if (!known.has(item.targetId)) return true;
-        const row = known.get(item.targetId);
-        return (
-          row !== null && row !== undefined && row.entry.family !== 'comment'
-        );
-      })
-    )
-      return reset(generation, 'gap');
-    reaction = reaction.filter((item) => !restricted.has(item.targetId));
-    if (state.surface.kind === 'main')
-      summary = summary.filter((item) => !hidden.has(item.rootId));
-    const nextRead = mergeRead(state.read, frame.read);
-    const nextCapability = mergeCapability(
-      state.threadCapability,
-      frame.threadCapability,
-    );
-    if (
-      state.surface.kind === 'thread' &&
-      nextRead.firstUnreadEntryId === state.surface.rootId
-    )
-      return reset(generation, 'gap');
-    if (
-      nextRead.firstUnreadEntryId !== null &&
-      restricted.has(nextRead.firstUnreadEntryId)
-    )
-      return reset(generation, 'gap');
+    const nextRead = latest(state.read, frame.read);
+    const nextCapability = mergeCapability(state.threadCapability, frame.threadCapability);
+    const metadata = mergeMetadata(state, nextSync, frame, nextRead);
     const seen = [
       ...state.seen,
       { base: frame.base, next: frame.next, digest },
@@ -1276,12 +1241,9 @@ export function applyConversationFrame(
     const updated = {
       ...state,
       sync: nextSync,
-      summaries: summary,
-      reactions: reaction,
+      ...metadata,
       read: nextRead,
       threadCapability: nextCapability,
-      anchorId:
-        state.anchorId && hidden.has(state.anchorId) ? null : state.anchorId,
       seen,
     };
     if (!withinBudget(updated)) return reset(generation, 'overflow');
@@ -1350,38 +1312,11 @@ export function applyConversationPage(
     });
   }
   try {
-    let summary = mergeVersioned(
-      state.summaries,
-      page.summaries,
-      (item) => item.rootId,
-    );
-    let reaction = mergeVersioned(
-      state.reactions,
-      page.reactions,
-      (item) => item.targetId,
-    );
-    if (replacing) {
-      const retained = new Set([...nextSync.baseline.map(item => item.entry.id),
-        ...nextSync.overlay.map(item => item.entryId)]);
-      const parent = state.surface.kind === 'thread' ? state.surface.rootId : null;
-      summary = summary.filter(item => item.rootId === parent || retained.has(item.rootId));
-      reaction = reaction.filter(item => retained.has(item.targetId));
-    }
-    const { restricted, hidden } = suppressed(nextSync);
-    reaction = reaction.filter((item) => !restricted.has(item.targetId));
-    if (state.surface.kind === 'main')
-      summary = summary.filter((item) => !hidden.has(item.rootId));
-    if (
-      state.read.firstUnreadEntryId !== null &&
-      restricted.has(state.read.firstUnreadEntryId)
-    )
-      return reset(generation, 'gap');
     const updated = {
       ...state,
-      ...(replacing && { anchorId: requestedCursor.newerFrom }),
       sync: nextSync,
-      summaries: summary,
-      reactions: reaction,
+      ...mergeMetadata(state, nextSync, page, state.read, replacing),
+      ...(replacing && { anchorId: requestedCursor.newerFrom }),
     };
     if (!withinBudget(updated)) return reset(generation, 'overflow');
     return deepFreeze(updated);

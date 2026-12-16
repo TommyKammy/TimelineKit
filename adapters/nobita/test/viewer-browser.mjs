@@ -83,6 +83,68 @@ function mount({ main, thread, results, projection, first, mode }) {
   });
 }
 
+// Exercise the actual packed viewer with an interleaved stream frame. A content
+// update supersedes a page, but never supersedes loss of the same viewer's access.
+async function checkForwardRaces(page) {
+  const results = await page.evaluate(async ({ main, delta }) => {
+    const runs = [];
+    for (const mode of ['denied', 'access', 'offline', 'deleted', 'aborted']) {
+      const root = document.createElement('div');
+      document.body.append(root);
+      const entryId = main.sync.page.entries[0].entry.id;
+      let push, connected, lost = 0;
+      const ready = new Promise(resolve => { connected = resolve; });
+      const abort = new AbortController();
+      const view = mountConversationView(root, {
+        scope: main.sync.page.scope, accessVersion: main.sync.page.accessVersion,
+        attachments: () => ({}), newOperationId: () => 'op', onAccessLost: () => lost++,
+        transport: {
+          snapshot: async (_, anchorId) => ({ ...main, anchorId }),
+          stream: (_, token, { signal, onFrame }) => {
+            push = onFrame;
+            connected();
+            return new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+          },
+          newer: { limit: 2, async load(surface) {
+            if (mode === 'aborted') abort.abort();
+            else if (push(delta).status !== 'applied') throw Error('stream not applied');
+            if (mode === 'access') return { hasNewer: false, page: {
+              schemaVersion: 2, kind: 'conversation_page', surface,
+              page: {schemaVersion: 2, kind: 'page', companions: [],
+                page: {...main.sync.page, accessVersion: 'other', nextCursor: null}},
+              parents: main.parents, summaries: [], reactions: [],
+            }};
+            throw { code: mode === 'offline' ? 'UNAVAILABLE' : 'ACCESS_DENIED' };
+          } },
+        },
+      });
+      await ready;
+      if ((await view.revealEntry({entryId}, {revalidate: true})).status !== 'shown') throw Error('missing anchor');
+      if (mode === 'deleted') {
+        const row = structuredClone(main.sync.page.entries[0]);
+        delete row.entry.content;
+        Object.assign(row.entry, { contentState: 'deleted', projectionVersion: 2 });
+        row.writeRevision = null;
+        row.capabilities = { edit: false, delete: false };
+        push({...delta, summaries: [], changes: [{type:'upsert', placement:'existing', entry:row, parentId:null}]});
+      }
+      const result = await view.showNewer({ signal: abort.signal });
+      runs.push([mode, lost, root.querySelectorAll('[data-entry-id]').length,
+        result.status, root.innerText.includes('Show newer activity'), root.innerText.includes('Refresh the timeline.')]);
+      view.destroy();
+      root.remove();
+    }
+    return runs;
+  }, { main: data.main, delta: await fixture('conversation/delta') });
+  assert.deepEqual(results, [
+    ['denied', 1, 0, 'cancelled', false, false],
+    ['access', 1, 0, 'cancelled', false, false],
+    ['offline', 0, 1, 'cancelled', true, false],
+    ['deleted', 0, 1, 'unavailable', false, true],
+    ['aborted', 0, 1, 'cancelled', true, false],
+  ]);
+}
+
 async function check(browser, origin, files, mode, encoding) {
   const page = await browser.newPage({
     viewport: { width: 320, height: 760 },
@@ -132,6 +194,7 @@ async function check(browser, origin, files, mode, encoding) {
       });
       assert.deepEqual(moved, ['shown', 'shown', 'end', ['reply0', 'reply1']]);
       assert.deepEqual([...requests].sort(), initial.sort());
+      await checkForwardRaces(page);
     } else if (mode === 'edit-retry') {
       await edit.click();
       await page.getByText('Editor unavailable. Try again.').waitFor();

@@ -1,3 +1,4 @@
+import { accessErrorCode } from './access.js';
 import { validateTimelinePage } from '../validate.js';
 import type { ReadonlyTimelinePage } from '../model.js';
 import type { EntryTarget, RevealResult, TimelineAroundRequest, TimelineProvider } from './types.js';
@@ -63,7 +64,7 @@ export function createNavigationLookup(provider: TimelineProvider, revoke?: () =
     } catch (error) {
       if (stale()) return { status: 'cancelled' };
       const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
-      if (code === 'ACCESS_DENIED' || code === 'SESSION_EXPIRED' || code === 'VIEW_CHANGED') {
+      if (accessErrorCode(code)) {
         revoke?.();
         return { status: 'unavailable' };
       }

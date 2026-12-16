@@ -92,6 +92,13 @@ The v0.4 development branch adds [forward history](docs/measurements/v0.4-m2.md)
 The optional panel loads counts for the last 24 hours or 7 days and rechecks access
 when opening the earliest entry in each category.
 
+When a host tab switch starts a new navigation sequence, call
+`resetNavigation()` on the standard element or `createTimeline` instance
+before applying the new filter. This cancels pending navigation and forgets
+the previous return point. Closing or disabling the summary alone should
+preserve that point. Both history APIs recognize `FORBIDDEN` and
+`UNAUTHENTICATED` as access loss. See the [M5-1 verification report](docs/measurements/v0.4-m5-1.md).
+
 ### Embedding in a task pane
 
 Use `density: 'compact'` and `controls: { filter: false, refresh: false, details: false }`
@@ -119,9 +126,9 @@ Cumulative production fixture totals (combined gzip of emitted JS/CSS), not inst
 
 | Fixture | Combined gzip | Budget | Result |
 |---|---:|---:|---|
-| A pure core | 6,135 B | 10 KiB | PASS (4,105 B under) |
-| B core + controller | 16,547 B | 20 KiB | PASS (3,933 B under) |
-| C element + plain composer | 39,361 B | 45 KiB | PASS (6,719 B under) |
+| A pure core | 6,141 B | 10 KiB | PASS (4,099 B under) |
+| B core + controller | 16,621 B | 20 KiB | PASS (3,859 B under) |
+| C element + plain composer | 39,470 B | 45 KiB | PASS (6,610 B under) |
 
 `pnpm verify:bundles` compares gzip and Brotli bytes, so it needs the official nodejs.org Node 26.13.0 build; the measurement files record the zlib and Brotli versions it requires.
 

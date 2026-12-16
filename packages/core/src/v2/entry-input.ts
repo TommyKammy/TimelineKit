@@ -1,7 +1,8 @@
 /** Bounded immutable snapshots for the v2 rich, attachment and edit parsers. */
+import { isIdentifier as id } from '../internal/identity.js';
 import { LIMITS, type ReadonlyScope, type ValidationResult } from '../model.js';
 import {
-  UNSAFE_KEYS, deepFreeze, hasControlCharacters, hasOnlyValidUnicode,
+  UNSAFE_KEYS, deepFreeze, hasOnlyValidUnicode,
   jsonUtf8ByteLength, utf8ByteLength,
 } from '../internal/json.js';
 
@@ -88,11 +89,7 @@ export function fields(
     Object.keys(value).every((k) => keys.includes(k) || optional.includes(k))
   );
 }
-export const id = (v: unknown): v is string =>
-  typeof v === 'string' &&
-  v.length > 0 &&
-  [...v].length <= LIMITS.identifierCharsMax &&
-  !hasControlCharacters(v);
+export { id };
 export const scope = (v: unknown): v is ReadonlyScope =>
   fields(v, ['tenantId', 'subject']) &&
   id(v.tenantId) &&

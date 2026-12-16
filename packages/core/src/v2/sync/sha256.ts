@@ -15,42 +15,39 @@ const K = [
 const rotr = (value: number, bits: number) =>
   (value >>> bits) | (value << (32 - bits));
 export function sha256(value: string): string {
-  const data: number[] = [];
+  // At most three UTF-8 bytes per UTF-16 code unit, plus padding.
+  // Keep the reducer independent of browser APIs and Node's Buffer.
+  const data = new Uint8Array(value.length * 3 + 72);
+  let size = 0;
   for (const char of value) {
     const cp = char.codePointAt(0)!;
-    if (cp < 0x80) data.push(cp);
-    else if (cp < 0x800) data.push(0xc0 | (cp >>> 6), 0x80 | (cp & 63));
-    else if (cp < 0x10000)
-      data.push(0xe0 | (cp >>> 12), 0x80 | ((cp >>> 6) & 63), 0x80 | (cp & 63));
-    else
-      data.push(
-        0xf0 | (cp >>> 18),
-        0x80 | ((cp >>> 12) & 63),
-        0x80 | ((cp >>> 6) & 63),
-        0x80 | (cp & 63),
-      );
+    if (cp < 0x80) {
+      data[size++] = cp;
+      continue;
+    }
+    if (cp < 0x800) data[size++] = 0xc0 | (cp >>> 6);
+    else {
+      if (cp < 0x10000) data[size++] = 0xe0 | (cp >>> 12);
+      else {
+        data[size++] = 0xf0 | (cp >>> 18);
+        data[size++] = 0x80 | ((cp >>> 12) & 63);
+      }
+      data[size++] = 0x80 | ((cp >>> 6) & 63);
+    }
+    data[size++] = 0x80 | (cp & 63);
   }
-  const bits = data.length * 8;
-  data.push(0x80);
-  while (data.length % 64 !== 56) data.push(0);
-  const high = Math.floor(bits / 0x100000000),
-    low = bits >>> 0;
-  for (let i = 3; i >= 0; i--) data.push((high >>> (i * 8)) & 255);
-  for (let i = 3; i >= 0; i--) data.push((low >>> (i * 8)) & 255);
+  const length = Math.ceil((size + 9) / 64) * 64;
+  data[size] = 0x80;
+  const words = new DataView(data.buffer);
+  words.setBigUint64(length - 8, BigInt(size) * 8n);
   const h = [
     0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c,
     0x1f83d9ab, 0x5be0cd19,
   ];
   const w = new Uint32Array(64);
-  for (let offset = 0; offset < data.length; offset += 64) {
+  for (let offset = 0; offset < length; offset += 64) {
     for (let i = 0; i < 16; i++) {
-      const p = offset + i * 4;
-      w[i] =
-        ((data[p]! << 24) |
-          (data[p + 1]! << 16) |
-          (data[p + 2]! << 8) |
-          data[p + 3]!) >>>
-        0;
+      w[i] = words.getUint32(offset + i * 4);
     }
     for (let i = 16; i < 64; i++) {
       const x = w[i - 15]!,

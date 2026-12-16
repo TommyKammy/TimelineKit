@@ -108,7 +108,7 @@ describe('M5 sync reducer', () => {
     expect(sha256('a'.repeat(1000000))).toBe(
       'cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0',
     );
-    for (const text of ['😀日本語', 'a'.repeat(1000)])
+    for (const text of ['😀日本語', ...[55, 56, 63, 64, 65, 1000].map(n => 'a'.repeat(n))])
       expect(sha256(text)).toBe(
         createHash('sha256').update(text).digest('hex'),
       );
@@ -293,6 +293,35 @@ describe('M5 sync reducer', () => {
     expect(applySyncFrame(next, { ...delayed, accessVersion: 'other' }, 1)).toMatchObject({
       phase: 'revoked',
     });
+  });
+  it('protects a newly encountered forward row until its first stream catch-up', () => {
+    const anchor = page.entries[0];
+    const id = anchor.entry.id;
+    const entry = row('first-seen', 'v3', 3);
+    const next = applySyncPage(start(), syncPage({
+      ...page, entries: [entry, anchor], nextCursor: 'older-2',
+    }), 1, { newerFrom: id });
+    const delayed = row('first-seen', 'v2', 2);
+    const update = { type: 'upsert', placement: 'existing', entry: delayed };
+    const advanced = applySyncFrame(next, delta('c0', 'c1', [update]), 1);
+    expect(advanced).toMatchObject({ phase: 'live', checkpoint: 'c1' });
+    expect(visibleSyncRows(advanced)?.entries[0]).toEqual(entry);
+    const caught = applySyncFrame(advanced, delta('c1', 'c2', [{ ...update, entry }]), 1);
+    expect(caught).toMatchObject({ phase: 'live', fences: [] });
+    expect(applySyncFrame(caught, delta('c2', 'c3', [update]), 1)).toMatchObject({
+      phase: 'reset_required', reason: 'gap',
+    });
+    const { content: _, ...base } = delayed.entry;
+    const deleted = { entry: { ...base, contentState: 'deleted' }, writeRevision: null,
+      capabilities: { edit: false, delete: false } };
+    expect(applySyncFrame(next, delta('c0', 'c1', [{ ...update, entry: deleted }]), 1))
+      .toMatchObject({ phase: 'reset_required', reason: 'gap' });
+    const moved = applySyncPage(next, syncPage({
+      ...page, entries: [row('third', 'another'), entry], nextCursor: 'older-3',
+    }), 1, { newerFrom: 'first-seen' });
+    expect(applySyncPage(moved, syncPage({
+      ...page, entries: [row('fourth', 'next'), row('third', 'another')], nextCursor: 'older-4',
+    }), 1, { newerFrom: 'third' })).toMatchObject({ phase: 'live', fences: [] });
   });
   it('does not fence an unchanged anchor or accept conflicting newer-page versions', () => {
     const anchor = page.entries[0];
