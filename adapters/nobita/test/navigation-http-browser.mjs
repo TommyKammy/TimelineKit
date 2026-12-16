@@ -500,5 +500,26 @@ async function verifySummary(page, options, changeId, replyId, update) {
   await page.evaluate(() => summaryTest.view.updateAccessVersion('revoked'));
   assert.equal(await panel.innerText(), '');
   await page.evaluate(() => summaryTest.destroy());
+  // A host-supplied transport may use v2 error names instead of the reference
+  // HTTP client's normalized ones. Start with an actual authorized snapshot.
+  for (const code of ['FORBIDDEN', 'UNAUTHENTICATED']) {
+    await page.evaluate(({ options, code }) => {
+      const transport = api.createConversationHttpClient({ ...options, limit: 3 });
+      const view = api.mountViewer(document.querySelector('#conversation'), {
+        ...options, transport, attachments: () => ({}), newOperationId: () => crypto.randomUUID(),
+      });
+      const open = document.createElement('button'), container = document.createElement('aside');
+      document.body.prepend(open, container);
+      open.textContent = 'Open summary';
+      open.onclick = () => api.mountActivitySummary(open, container, {
+        ...options, view, transport: { async getActivitySummary() { throw { code }; } },
+      });
+      globalThis.summaryTest = { destroy() { view.destroy(); open.remove(); container.remove(); } };
+    }, { options, code });
+    await page.locator('#conversation [data-entry-id]').first().waitFor();
+    await page.getByRole('button', { name: 'Open summary' }).click();
+    await page.waitForFunction(() => !document.querySelector('#conversation [data-entry-id], aside section'));
+    await page.evaluate(() => summaryTest.destroy());
+  }
   page.off('request', track);
 }

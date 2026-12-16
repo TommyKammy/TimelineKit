@@ -115,6 +115,7 @@ export function createTimeline(
     revealEntry: runtime.navigation.revealEntry,
     showNewer: runtime.navigation.showNewer,
     restorePosition: runtime.navigation.restorePosition,
+    resetNavigation: runtime.navigation.reset,
     findVisibleEntry: (entryId) => runtime.findVisibleEntry(entryId),
     destroy,
   };

@@ -183,3 +183,18 @@ test('retries a failed lazy request and releases panel subscriptions across 100 
   });
   expect(counts).toBe(101);
 });
+
+for (const code of ['UNAUTHENTICATED', 'FORBIDDEN', 'SESSION_EXPIRED', 'ACCESS_DENIED', 'VIEW_CHANGED']) {
+  test('summary clears sensitive content on ' + code, async ({ page }) => {
+    await page.goto('/fixtures/consumers/history/index.html');
+    await expect(page.getByText('Comment 50', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '最近の変更' }).click();
+    await expect(page.getByText('コメント 3', { exact: true })).toBeVisible();
+    await page.evaluate(value => {
+      demo.provider.getActivitySummary = async () => { throw { code: value }; };
+    }, code);
+    await page.getByRole('button', { name: '再集計' }).click();
+    await expect(page.locator('output section')).toHaveCount(0);
+    await expect(page.locator('main li.entry')).toHaveCount(0);
+  });
+}

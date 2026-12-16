@@ -9,6 +9,8 @@
  * Automatic status follow-up is optional and requires an injected scheduler.
  */
 
+import { isIdentifier } from '../internal/identity.js';
+import { accessErrorCode } from './access.js';
 import {
   AUDIENCES,
   LIMITS,
@@ -26,7 +28,6 @@ import { createNavigationLookup } from './navigation.js';
 import { validateSubmissionStatus, validateTimelinePage } from '../validate.js';
 import {
   canonicalJson,
-  codePointLength,
   deepFreeze,
   hasControlCharacters,
   hasOnlyValidUnicode,
@@ -117,16 +118,6 @@ function memberValue(value: unknown, key: string): unknown {
     return undefined;
   }
   return (value as Record<string, unknown>)[key];
-}
-
-function isIdentifier(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    value.length > 0 &&
-    codePointLength(value) <= LIMITS.identifierCharsMax &&
-    hasOnlyValidUnicode(value) &&
-    !hasControlCharacters(value)
-  );
 }
 
 function normalizeScope(value: unknown): Scope {
@@ -330,13 +321,7 @@ function normalizeRejection(
   code: string,
   message: string,
 ): { code: string; message: string } {
-  const safeCode =
-    code.length > 0 &&
-    codePointLength(code) <= LIMITS.identifierCharsMax &&
-    hasOnlyValidUnicode(code) &&
-    !hasControlCharacters(code)
-      ? code
-      : 'REJECTED';
+  const safeCode = isIdentifier(code) ? code : 'REJECTED';
   const safeMessage =
     message.length > 0 &&
     hasOnlyValidUnicode(message) &&
@@ -383,7 +368,8 @@ function normalizeProviderError(error: unknown): TimelineProviderError {
   let retryAfterMs: number | undefined;
   let diagnosticId: string | undefined;
   if (error !== null && typeof error === 'object') {
-    const rawCode = errorMember(error, 'code');
+    const value = errorMember(error, 'code');
+    const rawCode = accessErrorCode(value) ?? value;
     const isProviderError = errorMember(error, 'name') === 'TimelineProviderError';
     if (
       typeof rawCode === 'string' &&

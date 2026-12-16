@@ -1,5 +1,5 @@
 import type { ReadonlyScope } from '@timelinekit/core';
-import type { TimelineNavigation } from '@timelinekit/core/controller';
+import { accessErrorCode, type TimelineNavigation } from '@timelinekit/core/controller';
 import type { TimelineInstance } from './contract.js';
 import { readActivitySummary } from '@timelinekit/core/controller/activity-summary';
 import type { ConversationHistory, HistoryProvider, HistoryPeriod } from '@timelinekit/core/controller/history';
@@ -163,7 +163,7 @@ export function mountActivitySummary(trigger: HTMLButtonElement, container: HTML
     } catch (error) {
       if (signal.aborted) return;
       const code = (error as { code?: string })?.code;
-      if (code === 'VIEW_CHANGED' || code === 'SESSION_EXPIRED' || code === 'ACCESS_DENIED') {
+      if (accessErrorCode(code)) {
         destroy();
         if (conversation) options.view.revokeAccess();
         else controller?.invalidate({ reason: 'access' });

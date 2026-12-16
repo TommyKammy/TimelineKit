@@ -338,6 +338,8 @@ export type TimelineSubmissionHandle = Readonly<
  * `renderers`) are part of that first fetch.
  */
 export type TimelineKitElement = HTMLElement & TimelineNavigation & NewerNavigation & {
+  /** Forget the return point and cancel navigation when the host starts a new sequence. */
+  resetNavigation(): void;
   provider: TimelineProvider | undefined;
   context: TimelineContext | undefined;
   createSubmissionId: (() => string) | undefined;
@@ -385,6 +387,8 @@ export type TimelineKitElement = HTMLElement & TimelineNavigation & NewerNavigat
  * `@timelinekit/element/define` explicitly.
  */
 export type TimelineInstance = TimelineNavigation & NewerNavigation & {
+  /** Forget the return point and cancel navigation when the host starts a new sequence. */
+  resetNavigation(): void;
   /** Aborted synchronously when this mount is destroyed. */
   readonly signal: AbortSignal;
   readonly controller: TimelineController;

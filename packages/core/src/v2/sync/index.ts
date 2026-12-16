@@ -485,52 +485,36 @@ export function applySyncFrame(
         );
     }
   }
-  const overlay = [...overlays.values()];
-  const fenceValues = [...fences].map(([entryId, version]) => ({
-    entryId,
-    version,
-  }));
-  const companionValues = [...companions.values()];
-  const overlayCompanions = companionValues.filter((item) =>
-    overlays.has(item.entryId),
-  );
-  if (
-    overlay.length > MAX_OVERLAY ||
-    jsonUtf8ByteLength({
-      overlay,
-      companions: overlayCompanions,
-      fences: fenceValues,
-    }) > MAX_OVERLAY_BYTES
-  )
-    return reset(generation, 'overflow');
-  const retainedIds = new Set([
-    ...baseline.map((item) => item.entry.id),
-    ...overlay.map((item) => item.entryId),
-  ]);
-  if (
-    retainedIds.size > LIMITS.retainedEntriesMax ||
-    jsonUtf8ByteLength({
-      baseline,
-      overlay,
-      companions: companionValues,
-      fences: fenceValues,
-    }) > LIMITS.retainedDtoBytesMax
-  )
-    return reset(generation, 'overflow');
   const seen = [
     ...state.seen,
     { base: frame.base, next: frame.next, fingerprint },
   ].slice(-MAX_HISTORY);
-  return deepFreeze({
-    ...state,
-    checkpoint: frame.next,
-    baseline,
-    overlay,
-    companions: companionValues,
-    fences: fenceValues,
-    seen,
-  });
+  return retain({ ...state, checkpoint: frame.next, seen }, baseline, overlays, companions, fences);
 }
+// Stream updates and page replacements share the same retention limits.
+function retain(
+  state: Extract<SyncState, { phase: 'live' }>,
+  baseline: SyncEntry[],
+  overlays: Map<string, Overlay>,
+  companions: Map<string, EditProjection>,
+  guards: Map<string, number>,
+): SyncState {
+  const overlay = [...overlays.values()];
+  const fences = [...guards].map(([entryId, version]) => ({ entryId, version }));
+  const retained = { baseline, overlay, fences, companions: [...companions.values()] };
+  const ids = new Set(overlays.keys());
+  for (const row of baseline) ids.add(row.entry.id);
+  if (
+    overlay.length > MAX_OVERLAY ||
+    ids.size > LIMITS.retainedEntriesMax ||
+    jsonUtf8ByteLength({
+      overlay, fences, companions: retained.companions.filter(item => overlays.has(item.entryId)),
+    }) > MAX_OVERLAY_BYTES ||
+    jsonUtf8ByteLength(retained) > LIMITS.retainedDtoBytesMax
+  ) return reset(state.generation, 'overflow');
+  return deepFreeze({ ...state, ...retained });
+}
+
 /** A newer same-access page is adopted with a fence until the stream catches up. */
 export function applySyncPage(
   state: SyncState,
@@ -586,14 +570,14 @@ export function applySyncPage(
       adopted = true;
     }
     const prior = previous.get(entry.entry.id);
-    if (prior && !update) {
-      // A replacement page can outrun the stream even before its first delta.
-      // Compare against the old window without carrying its rows into the new one.
+    if (!update) {
+      // A replacement page reads current projections, even for rows outside
+      // the old window. A first-seen version above 1 may outrun the stream.
       if (replacing) {
-        if (!monotonic(prior, entry)) return reset(generation, 'gap');
-        if (entry.entry.projectionVersion > prior.entry.projectionVersion)
+        if (prior && !monotonic(prior, entry)) return reset(generation, 'gap');
+        if (entry.entry.projectionVersion > (prior?.entry.projectionVersion ?? 1))
           fences.set(entry.entry.id, entry.entry.projectionVersion);
-      } else if (canonicalJson(prior) !== canonicalJson(entry))
+      } else if (prior && canonicalJson(prior) !== canonicalJson(entry))
         return reset(generation, 'gap');
     }
     if (replacing || !prior)
@@ -616,47 +600,11 @@ export function applySyncPage(
       else companions.delete(entry.entry.id);
     }
   }
-  const baseline = [...byId.values()];
-  const overlay = [...overlays.values()];
-  const fenceValues = [...fences].map(([entryId, version]) => ({
-    entryId,
-    version,
-  }));
-  const retainedIds = new Set([
-    ...baseline.map((item) => item.entry.id),
-    ...overlay.map((item) => item.entryId),
-  ]);
-  const companionValues = [...companions.values()];
-  const overlayCompanions = companionValues.filter((item) =>
-    overlays.has(item.entryId),
-  );
-  if (
-    overlay.length > MAX_OVERLAY ||
-    jsonUtf8ByteLength({
-      overlay,
-      companions: overlayCompanions,
-      fences: fenceValues,
-    }) > MAX_OVERLAY_BYTES
-  )
-    return reset(generation, 'overflow');
-  if (
-    retainedIds.size > LIMITS.retainedEntriesMax ||
-    jsonUtf8ByteLength({
-      baseline,
-      overlay,
-      companions: companionValues,
-      fences: fenceValues,
-    }) > LIMITS.retainedDtoBytesMax
-  )
-    return reset(generation, 'overflow');
-  return deepFreeze({
-    ...state,
-    baseline,
-    overlay,
-    companions: companionValues,
-    fences: fenceValues,
-    nextCursor: page.nextCursor,
-  });
+  // A version guard is useful only while we retain its projection.
+  if (replacing) for (const key of fences.keys()) {
+    if (!byId.has(key) && !overlays.has(key)) fences.delete(key);
+  }
+  return retain({ ...state, nextCursor: page.nextCursor }, [...byId.values()], overlays, companions, fences);
 }
 /** Existing rows retain baseline order; newly committed rows are separate. */
 export function visibleSyncRows(state: SyncState): SyncView | null {

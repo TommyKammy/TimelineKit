@@ -28,7 +28,7 @@ export async function minifyWithTerser(source) {
 // constants. obj.field becomes obj[key] with key === "field". No key is
 // renamed. Avoid cyclic imports (bindings might be used before initialization)
 // and eval (which can observe new bindings). Input is already minified ASCII.
-export function sharePropertyKeys(code, { entryWithoutImporters = false } = {}) {
+export function sharePropertyKeys(code, { entryWithoutImporters = false } = {}, minSavings = 30) {
   if (code.startsWith('#!') || /[^\x00-\x7f]/.test(code)) return code;
   const program = parseAst(code);
   if (!entryWithoutImporters && program.body.some(node => node.type === 'ImportDeclaration' || node.source)) return code;
@@ -72,7 +72,7 @@ export function sharePropertyKeys(code, { entryWithoutImporters = false } = {}) 
   let i = 0;
   const ordered = [...accesses].sort((a, b) => a[1][0].start - b[1][0].start);
   for (const [key, refs] of ordered) {
-    if ((key.length - 3) * (refs.length - 1) <= 30) continue;
+    if ((key.length - 3) * (refs.length - 1) <= minSavings) continue;
     let id;
     do {
       if (i >= 26 * alphabet.length) return code;
@@ -112,13 +112,24 @@ export async function optimizeOptionalBrowser(source, options) {
   const compact = compactBundle(code);
   const size = gzipSync(code).length, compactSize = gzipSync(compact).length;
   const best = compactSize < size ? compact : code;
-  const shared = sharePropertyKeys(best, options);
-  if (shared === best) return best;
-  // Let the minifier allocate the new aliases together with local bindings.
-  // Keep the public property names and use the smallest actual wire payload.
-  const remangled = compactBundle(shared);
-  const candidate = gzipSync(remangled).length < gzipSync(shared).length ? remangled : shared;
-  return gzipSync(candidate).length < Math.min(size, compactSize) ? candidate : best;
+  // Shorter source isn't always smaller after gzip. Compare dense and sparse
+  // alias tables against the same input, keeping the unmodified fallback.
+  let output = best, bytes = Math.min(size, compactSize);
+  let previous;
+  for (const threshold of [30, 60]) {
+    const shared = sharePropertyKeys(best, options, threshold);
+    if (shared === best) break;
+    if (shared === previous) continue;
+    previous = shared;
+    for (const candidate of [shared, compactBundle(shared)]) {
+      const length = gzipSync(candidate).length;
+      if (length < bytes) {
+        output = candidate;
+        bytes = length;
+      }
+    }
+  }
+  return output;
 }
 
 // Generate both representations from the exact bytes used for the identity response.

@@ -8,6 +8,7 @@
  * ADR-02, ADR-03, ADR-06).
  */
 
+import { sameScope as scopeEquals } from './internal/identity.js';
 import {
   ACTOR_KINDS,
   AUDIENCES,
@@ -539,14 +540,6 @@ function isStrictUtcTimestamp(value: string): boolean {
 
 function isLeapYear(year: number): boolean {
   return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-}
-
-function scopeEquals(left: Scope, right: Scope): boolean {
-  return (
-    left.tenantId === right.tenantId &&
-    left.subject.type === right.subject.type &&
-    left.subject.id === right.subject.id
-  );
 }
 
 function readScope(

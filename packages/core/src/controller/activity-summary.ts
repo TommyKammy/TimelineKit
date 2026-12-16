@@ -1,15 +1,10 @@
-import { codePointLength, hasControlCharacters, hasOnlyValidUnicode, isPlainObject } from '../internal/json.js';
-import { LIMITS } from '../model.js';
+import { isPlainObject } from '../internal/json.js';
+import { isIdentifier as identifier } from '../internal/identity.js';
 import type { ActivitySummary, ConversationSummary, SummaryRequest } from './history.js';
 
 function fields(value: unknown, ...keys: string[]) {
   return isPlainObject(value) && Reflect.ownKeys(value).length === keys.length &&
     keys.every(key => Object.getOwnPropertyDescriptor(value, key)?.value !== undefined);
-}
-
-function identifier(value: string) {
-  return typeof value === 'string' && value.length > 0 && codePointLength(value) <= LIMITS.identifierCharsMax &&
-    hasOnlyValidUnicode(value) && !hasControlCharacters(value);
 }
 
 /** Fail closed on unrecognized fields, mixed scopes, malformed counts and invalid navigation targets.

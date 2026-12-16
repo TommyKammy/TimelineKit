@@ -482,6 +482,10 @@ export function createTimelineElementClass(): CustomElementConstructor {
       return this.#runtime?.navigation.showNewer(options) ?? { status: 'cancelled' };
     }
 
+    resetNavigation(): void {
+      this.#runtime?.navigation.reset();
+    }
+
     async restorePosition(options?: { signal?: AbortSignal }): Promise<RevealResult> {
       return this.#runtime?.navigation.restorePosition(options) ?? { status: 'cancelled' };
     }

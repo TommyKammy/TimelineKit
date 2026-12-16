@@ -276,8 +276,7 @@ export function mountConversationView(
       readOp: ReadOp | null = null,
       readBusy = false,
       readOverride: SelfRead | null = null,
-      replyDisabled = false,
-      threadOrder: string[] = [];
+      replyDisabled = false;
     const lease = budget.lease(),
       rows = new Map<string, Row>(),
       tasks = new Set<AbortController>(),
@@ -290,7 +289,9 @@ export function mountConversationView(
     status.setAttribute("role", "status");
     const refresh = actionButton(labels.refresh ?? "Refresh");
     const older = actionButton(labels.older ?? "Load older");
-    const forward = options.transport.newer;
+    const candidate = options.transport.newer;
+    const forward = candidate && Number.isSafeInteger(candidate.limit) && candidate.limit >= 2 ? candidate : undefined;
+    const refreshHint = labels.newerFailed ?? "Unable to continue. Refresh the timeline.";
     const newer = actionButton(labels.newer ?? "Show newer activity");
     newer.hidden = true;
     let atEnd = false;
@@ -344,7 +345,6 @@ export function mountConversationView(
       for (const row of rows.values()) destroyRow(row);
       rows.clear();
       list.replaceChildren();
-      threadOrder = [];
     };
     const destroy = () => {
       if (!active) return;
@@ -877,24 +877,20 @@ export function mountConversationView(
       readContinue.hidden = readOp?.status !== "pending";
       if (readOp) readStatus.textContent = statusText(readOp.status);
       older.hidden = current.nextCursor === null;
-      newer.hidden = !forward || !Number.isSafeInteger(forward.limit) || forward.limit < 2 || !current.anchorId || atEnd;
+
       latest.hidden = current.anchorId === null && current.newEntries.length === 0;
       const latestLabel = labels.latest ?? "Show new content";
       latest.textContent = current.newEntries.length
         ? `${latestLabel} (${current.newEntries.length})`
         : latestLabel;
-      const byId = new Map(
-        current.entries.map((item) => [item.entry.id, item]),
-      );
-      const order =
-        surface.kind === "thread"
-          ? [
-              ...threadOrder.filter((id) => byId.has(id)),
-              ...current.entries
-                .map((x) => x.entry.id)
-                .filter((id) => !threadOrder.includes(id)),
-            ]
-          : current.entries.map((x) => x.entry.id);
+      // The reducer already orders threads oldest first and main newest first.
+      const order = current.entries.map(item => item.entry.id);
+      const boundary = current.entries.at(surface.kind === "thread" ? -1 : 0)?.entry;
+      newer.hidden = !forward || !current.anchorId || atEnd;
+      if (!newer.hidden && boundary?.contentState !== "visible") {
+        newer.hidden = true;
+        status.textContent = refreshHint;
+      }
       // A thread has one read position and lists oldest first, so its unread
       // rows run from the first unread entry on; an unloaded one is older than
       // every row of an unanchored window. Main read positions differ per
@@ -921,7 +917,7 @@ export function mountConversationView(
         }
       let previous: ChildNode | null = null;
       for (const [index, id] of order.entries()) {
-        const item = byId.get(id)!;
+        const item = current.entries[index]!;
         const companion = current.companions.find((x) => x.entryId === id);
         let row = rows.get(id);
         if (!row) {
@@ -1124,10 +1120,6 @@ export function mountConversationView(
           state !== result.value
         )
           return;
-        threadOrder =
-          surface.kind === "thread"
-            ? result.value.sync.baseline.map((x) => x.entry.id)
-            : [];
         attempts = 0;
         render();
         if (
@@ -1331,12 +1323,6 @@ export function mountConversationView(
             (item) => !before.has(item.entry.id),
           ),
         );
-        if (surface.kind === "thread") {
-          const added = parsed.value.page.page.entries
-            .map((x) => x.entry.id)
-            .filter((id) => !before.has(id));
-          threadOrder = [...added, ...threadOrder];
-        }
         render();
       } catch (e) {
         if (active && !c.signal.aborted) {
@@ -1543,7 +1529,7 @@ export function mountConversationView(
         const child = rows.get(parentEntryId)?.thread;
         return child ? child.advance({ signal }) : { status: "unavailable" };
       }
-      if (!forward || !Number.isSafeInteger(forward.limit) || forward.limit < 2) return { status: "unsupported" };
+      if (!forward) return { status: "unsupported" };
       if (atEnd) return { status: "end" };
       if (pageAbort || loadAbort || readOp || readBusy) return { status: "blocked" };
       if (state?.phase !== "live" || !state.anchorId) return { status: "unavailable" };
@@ -1567,16 +1553,19 @@ export function mountConversationView(
         }
       };
       signal.addEventListener("abort", cancel, { once: true });
-      const stale = () => !active || c.signal.aborted || state !== base;
+      // Stream frames can change state while this request still belongs
+      // to the same access generation. Only discard their page data.
+      const cancelled = () => !active || c.signal.aborted || pageAbort !== c;
       try {
         const reply = await forward.load(surface, id, base.sync.checkpoint, c.signal);
-        if (stale()) return { status: "cancelled" };
+        if (cancelled()) return { status: "cancelled" };
         const next = applyConversationPage(base, reply.page, base.generation,
           { newerFrom: id, limit: forward.limit, hasNewer: reply.hasNewer });
         if (next.phase === "revoked") {
           revoke();
           return { status: "unavailable" };
         }
+        if (state !== base) return { status: "cancelled" };
         if (next.phase !== "live") throw Error();
         if (blocked()) return { status: "blocked" };
         if (next === base) {
@@ -1591,7 +1580,6 @@ export function mountConversationView(
         }
         state = next;
         atEnd = !reply.hasNewer;
-        if (thread) threadOrder = next.sync.baseline.map(item => item.entry.id);
         render();
         notifyEntries(next.sync.baseline);
         if (!active || c.signal.aborted || state !== next) return { status: "cancelled" };
@@ -1599,9 +1587,10 @@ export function mountConversationView(
         status.textContent = atEnd ? labels.newerEnd ?? "No newer activity." : "";
         return { status: "shown", changed: false };
       } catch (error) {
-        if (stale()) return { status: "cancelled" };
+        if (cancelled()) return { status: "cancelled" };
         fail(error);
-        if (active) status.textContent = labels.newerFailed ?? "Unable to continue. Refresh the timeline.";
+        if (state !== base) return { status: "cancelled" };
+        status.textContent = refreshHint;
         return { status: !active || (error as {targetUnavailable?: boolean})?.targetUnavailable ? "unavailable" : "failed" };
       } finally {
         signal.removeEventListener("abort", cancel);

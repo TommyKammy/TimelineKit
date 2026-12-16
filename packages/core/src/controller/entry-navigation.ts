@@ -1,11 +1,5 @@
 import type { NewerOptions, NewerResult, NewerNavigation, EntryTarget, RevealOptions, RevealResult, TimelineNavigation } from './types.js';
-import { codePointLength, hasControlCharacters, hasOnlyValidUnicode } from '../internal/json.js';
-import { LIMITS } from '../model.js';
-
-function validId(id: string): boolean {
-  return typeof id === 'string' && !!id && codePointLength(id) <= LIMITS.identifierCharsMax &&
-    hasOnlyValidUnicode(id) && !hasControlCharacters(id);
-}
+import { isIdentifier as validId } from '../internal/identity.js';
 
 /** One return point per navigation sequence. Store identifiers and offsets only. */
 export function createEntryNavigation<P extends Partial<EntryTarget>>(

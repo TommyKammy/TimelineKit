@@ -18,16 +18,7 @@ export const token = (v: unknown): v is string =>
   hasOnlyValidUnicode(v) &&
   !hasControlCharacters(v) &&
   utf8ByteLength(v) <= LIMITS.cursorBytesMax;
-export const identifier = (v: unknown): v is string =>
-  typeof v === 'string' &&
-  v.length > 0 &&
-  hasOnlyValidUnicode(v) &&
-  [...v].length <= LIMITS.identifierCharsMax &&
-  !hasControlCharacters(v);
-export const sameScope = (a: ReadonlyScope, b: ReadonlyScope) =>
-  a.tenantId === b.tenantId &&
-  a.subject.type === b.subject.type &&
-  a.subject.id === b.subject.id;
+export { isIdentifier as identifier, sameScope } from '../internal/identity.js';
 export function parseScope(value: unknown): ReadonlyScope {
   const parsed = validateV2OperationLookup({
     schemaVersion: 2,
