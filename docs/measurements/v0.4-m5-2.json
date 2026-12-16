@@ -1,0 +1,245 @@
+{
+  "date": "2026-12-16",
+  "timelineKitBase": "239a77bf1527c6b9610a7cc2f85ba25912dd01a2",
+  "proodMain": "ac81545ea096d498dbd676a327e89261f5c863f2",
+  "nobita": "d8ea07e97ce31a320ef426c399196e0fe53af403",
+  "browsers": {
+    "chrome": "159.0.8154.59",
+    "chromium": "159.0.8154.6",
+    "firefox": "159.0",
+    "webkit": "27.2"
+  },
+  "chromeSoak": {
+    "iterations": 5001,
+    "elapsedMs": 304092,
+    "peakEntries": 7,
+    "peakBytes": 7992,
+    "p95": 5.8,
+    "after": {
+      "entries": 6,
+      "bytes": 5768,
+      "streams": 1,
+      "starts": 10005,
+      "closed": 10004,
+      "timers": 0,
+      "urls": 0,
+      "visibility": 1,
+      "history": 1,
+      "losses": 0,
+      "held": false,
+      "settled": false
+    },
+    "end": {
+      "entries": 0,
+      "bytes": 0,
+      "streams": 0,
+      "starts": 10018,
+      "closed": 10018,
+      "timers": 0,
+      "urls": 0,
+      "visibility": 0,
+      "history": 0,
+      "losses": 1,
+      "held": true,
+      "settled": true
+    }
+  },
+  "session100": {
+    "chrome": {
+      "iterations": 100,
+      "elapsedMs": 1154,
+      "peakEntries": 7,
+      "peakBytes": 7990,
+      "p95": 6,
+      "after": {
+        "entries": 6,
+        "bytes": 5766,
+        "streams": 1,
+        "starts": 203,
+        "closed": 202,
+        "timers": 0,
+        "urls": 0,
+        "visibility": 1,
+        "history": 1,
+        "losses": 0,
+        "held": false,
+        "settled": false
+      },
+      "end": {
+        "entries": 0,
+        "bytes": 0,
+        "streams": 0,
+        "starts": 216,
+        "closed": 216,
+        "timers": 0,
+        "urls": 0,
+        "visibility": 0,
+        "history": 0,
+        "losses": 1,
+        "held": true,
+        "settled": true
+      }
+    },
+    "chromium": {
+      "iterations": 100,
+      "elapsedMs": 1068,
+      "peakEntries": 7,
+      "peakBytes": 8030,
+      "p95": 5.8,
+      "after": {
+        "entries": 6,
+        "bytes": 5806,
+        "streams": 1,
+        "starts": 207,
+        "closed": 206,
+        "timers": 0,
+        "urls": 0,
+        "visibility": 1,
+        "history": 1,
+        "losses": 0,
+        "held": false,
+        "settled": false
+      },
+      "end": {
+        "entries": 0,
+        "bytes": 0,
+        "streams": 0,
+        "starts": 220,
+        "closed": 220,
+        "timers": 0,
+        "urls": 0,
+        "visibility": 0,
+        "history": 0,
+        "losses": 1,
+        "held": true,
+        "settled": true
+      }
+    },
+    "firefox": {
+      "iterations": 100,
+      "elapsedMs": 1625,
+      "peakEntries": 7,
+      "peakBytes": 8034,
+      "p95": 9,
+      "after": {
+        "entries": 6,
+        "bytes": 5810,
+        "streams": 1,
+        "starts": 203,
+        "closed": 202,
+        "timers": 0,
+        "urls": 0,
+        "visibility": 1,
+        "history": 1,
+        "losses": 0,
+        "held": false,
+        "settled": false
+      },
+      "end": {
+        "entries": 0,
+        "bytes": 0,
+        "streams": 0,
+        "starts": 216,
+        "closed": 216,
+        "timers": 0,
+        "urls": 0,
+        "visibility": 0,
+        "history": 0,
+        "losses": 1,
+        "held": true,
+        "settled": true
+      }
+    },
+    "webkit": {
+      "iterations": 100,
+      "elapsedMs": 1426,
+      "peakEntries": 7,
+      "peakBytes": 8040,
+      "p95": 8,
+      "after": {
+        "entries": 6,
+        "bytes": 5816,
+        "streams": 1,
+        "starts": 203,
+        "closed": 202,
+        "timers": 0,
+        "urls": 0,
+        "visibility": 1,
+        "history": 1,
+        "losses": 0,
+        "held": false,
+        "settled": false
+      },
+      "end": {
+        "entries": 0,
+        "bytes": 0,
+        "streams": 0,
+        "starts": 216,
+        "closed": 216,
+        "timers": 0,
+        "urls": 0,
+        "visibility": 0,
+        "history": 0,
+        "losses": 1,
+        "held": true,
+        "settled": true
+      }
+    }
+  },
+  "attachmentLifecycle": {
+    "chromium": {
+      "starts": 8,
+      "aborts": 8,
+      "created": 4,
+      "revoked": 4
+    },
+    "firefox": {
+      "starts": 8,
+      "aborts": 8,
+      "created": 4,
+      "revoked": 4
+    },
+    "webkit": {
+      "starts": 8,
+      "aborts": 8,
+      "created": 4,
+      "revoked": 4
+    }
+  },
+  "chromeSummaryAxe": {
+    "version": "4.12.1",
+    "tags": [
+      "wcag2a",
+      "wcag2aa",
+      "wcag21a",
+      "wcag21aa",
+      "wcag22aa"
+    ],
+    "locales": [
+      "en",
+      "ja"
+    ],
+    "states": [
+      "weekly",
+      "firstEntry"
+    ],
+    "schemes": [
+      "light",
+      "dark"
+    ],
+    "viewports": [
+      "320px",
+      "640px at CSS zoom 2 with forced colors"
+    ],
+    "scans": 16,
+    "passesPerScan": 24,
+    "violations": 0,
+    "incomplete": 0
+  },
+  "gzipBytes": {
+    "initial": 60922,
+    "reply": 86215,
+    "history": 193413,
+    "historyDelta": 161828
+  }
+}

@@ -481,6 +481,25 @@ async function verifySummary(page, options, changeId, replyId, update) {
   assert.equal((await page.evaluate(() => summaryTest.standard.restorePosition())).status, 'shown');
   assert.deepEqual(await page.evaluate(() => summaryTest.standard.controller.getState().filter.eventTypes), ['comment.created']);
   assert.equal(await draft.inputValue(), 'keep this draft');
+  // Switching periods offline must clear the previous period's targets.
+  // A retry must ask for the selected period, not silently fall back to 24 h.
+  await page.context().setOffline(true);
+  try {
+    await panel.getByRole('button', { name: '7 days' }).press('Enter');
+    await panel.getByText(/Could not load/).waitFor();
+    assert.equal(await panel.locator('[role=status] button').count(), 0);
+    assert.equal(await draft.inputValue(), 'keep this draft');
+    assert.deepEqual(await page.evaluate(() => summaryTest.standard.controller.getState().filter.eventTypes), ['comment.created']);
+  } finally {
+    await page.context().setOffline(false);
+  }
+  const retry = page.waitForResponse(response => new URL(response.url()).pathname === '/api/timeline/summary');
+  await panel.getByRole('button', {name: 'Refresh'}).press('Enter');
+  const response = await retry;
+  assert.equal(new URL(response.url()).searchParams.get('periodHours'), '168');
+  assert.equal(response.status(), 200);
+  await change.waitFor();
+  assert.equal(await draft.inputValue(), 'keep this draft');
   await panel.getByText('Close').click();
   await page.evaluate(() => summaryTest.switchToConversation());
   await trigger.click();
@@ -492,7 +511,7 @@ async function verifySummary(page, options, changeId, replyId, update) {
   await panel.getByText(/^Replies [1-9]/).click();
   await page.waitForFunction(id => document.activeElement.dataset.entryId === id, replyId);
   assert.deepEqual(calls.filter(path => path.endsWith('/summary')), [
-    '/api/timeline/summary', '/api/timeline/summary', '/api/v2/timeline/summary', '/api/v2/timeline/summary',
+    ...Array(4).fill('/api/timeline/summary'), '/api/v2/timeline/summary', '/api/v2/timeline/summary',
   ]);
   assert.equal(await page.evaluate(() => editorRequests), 0);
   assert.equal(page.url(), url);

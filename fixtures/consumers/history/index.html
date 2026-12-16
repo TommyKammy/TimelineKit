@@ -14,7 +14,10 @@
     button[aria-pressed=true] { background: #154c80; color: white; font-weight: bold }
     section { min-width: 0; overflow-wrap: anywhere; padding: .5rem; border: 1px solid #859ab3; border-radius: .5rem }
     [role=status]:not(:empty) { padding: .4rem .2rem }
-    @media (forced-colors: active) { button[aria-pressed=true] { outline: 2px solid Highlight } }
+    @media (forced-colors: active) {
+      button[aria-pressed=true] { color: ButtonText; background: ButtonFace; text-decoration: underline }
+      button:focus-visible { outline: 2px solid Highlight; outline-offset: 2px }
+    }
     button:enabled:hover:not([aria-pressed=true]) { background: #edf5ff }
     @media (prefers-color-scheme: dark) {
       body { background: #141d28; color: #edf5ff }

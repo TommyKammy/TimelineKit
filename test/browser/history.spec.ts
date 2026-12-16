@@ -198,3 +198,101 @@ for (const code of ['UNAUTHENTICATED', 'FORBIDDEN', 'SESSION_EXPIRED', 'ACCESS_D
     await expect(page.locator('main li.entry')).toHaveCount(0);
   });
 }
+
+test('100 weekly summaries, jumps, newer pages and returns leave the original window intact', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/fixtures/consumers/history/index.html');
+  await expect(page.getByText('Comment 50', { exact: true })).toBeVisible();
+  const counts = await page.evaluate(async () => {
+    const { view, calls } = demo;
+    // Finish the fixture's initial deep link before capturing a new return point.
+    if ((await view.restorePosition()).status !== 'shown') throw Error('initial restore');
+    const rows = () => view.controller.getState().entries.map(row => row.id).join(',');
+    const original = rows();
+    const trigger = document.querySelector<HTMLButtonElement>('nav button')!;
+    const panel = document.querySelector('output')!;
+    const subscribe = view.controller.subscribe.bind(view.controller);
+    let listeners = 0;
+    view.controller.subscribe = listener => {
+      const off = subscribe(listener);
+      listeners++;
+      return () => { listeners--; off(); };
+    };
+    const waitFor = (text: string) => new Promise<void>(resolve => {
+      const check = () => {
+        if (!panel.textContent?.includes(text)) return;
+        observer.disconnect();
+        resolve();
+      };
+      const observer = new MutationObserver(check);
+      observer.observe(panel, { subtree: true, childList: true, characterData: true });
+      check();
+    });
+    const root = document.querySelector('main [data-timelinekit-mount]')!.shadowRoot!;
+    let baseline = 0;
+    for (let i = 0; i < 100; i++) {
+      trigger.click();
+      await waitFor('コメント 3');
+      panel.querySelector<HTMLButtonElement>('[aria-pressed=false]')!.click();
+      await waitFor('コメント 7');
+      panel.querySelector<HTMLButtonElement>('[role=status] button')!.click();
+      await waitFor('最初の履歴に移動しました');
+      const notices = [...panel.querySelectorAll('[role=status]')].filter(node =>
+        node.textContent?.includes('最初の履歴に移動しました'));
+      if (notices.length !== 1) throw Error('duplicate navigation announcement ' + i);
+      if (rows() !== 'row-48' || !view.findVisibleEntry('row-48')?.matches(':focus'))
+        throw Error('wrong weekly target ' + i + ' ' + rows());
+      if ((await view.showNewer()).status !== 'shown' || rows() !== 'row-50,row-49,row-48')
+        throw Error('newer ' + i + ': ' + rows());
+      if ((await view.restorePosition()).status !== 'shown' || rows() !== original)
+        throw Error('restore ' + i + ': ' + rows());
+      trigger.click();
+      const nodes = document.querySelectorAll('body *').length + root.querySelectorAll('*').length;
+      if (!i) baseline = nodes;
+      if (nodes !== baseline || panel.childElementCount || listeners || document.activeElement !== trigger)
+        throw Error('panel cleanup or focus ' + i);
+    }
+    return [24, 168, 'newer'].map(op => calls.filter(call => call === op).length);
+  });
+  expect(counts).toEqual([100, 100, 100]);
+});
+
+test('Escape during composition keeps the summary open at 200% zoom', async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 640, height: 900 });
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce', forcedColors: 'active' });
+  await page.goto('/fixtures/consumers/history/index.html');
+  await page.addStyleTag({ content: 'body { zoom: 2 }' });
+  await expect(page.getByText('Comment 50', { exact: true })).toBeVisible();
+  const trigger = page.getByRole('button', { name: '最近の変更' });
+  await trigger.press('Enter');
+  const day = page.getByRole('button', { name: '24時間', pressed: true });
+  await expect(day).toBeFocused();
+  await day.dispatchEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true });
+  await expect(day).toBeFocused();
+  // macOS WebKit uses Option+Tab to include buttons in keyboard traversal.
+  const advance = async (name: string) => {
+    const target = page.getByRole('button', { name });
+    if (browserName === 'webkit' && process.platform !== 'darwin') await target.focus();
+    else await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+    await expect(target).toBeFocused();
+  };
+  await advance('7日間');
+  await page.keyboard.press('Enter');
+  const week = page.getByRole('button', { name: '7日間', pressed: true });
+  await expect(week).toBeFocused();
+  if (await page.evaluate(() => matchMedia('(forced-colors: active)').matches)) {
+    // A persistent selection indicator must not hide the keyboard focus ring.
+    const outline = () => week.evaluate(node => getComputedStyle(node).outlineStyle);
+    const focused = await outline();
+    expect(focused).not.toBe('none');
+    await advance('再集計');
+    expect(await outline()).toBe('none');
+    await expect(week).toHaveCSS('text-decoration-line', 'underline');
+  }
+  const panel = page.locator('output');
+  await expect(panel.getByRole('status').filter({ hasText: 'コメント 7' })).toHaveCount(1);
+  expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(panel).toBeEmpty();
+});
