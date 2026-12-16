@@ -142,7 +142,7 @@ jobs:
           retention-days: 7
 
   v02:
-    name: v0.2 adapter and integration
+    name: Nobita adapter and integration
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
