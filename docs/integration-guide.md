@@ -1,5 +1,7 @@
 # 統合ガイド（T4 実 HTTP / 実 SQLite / 実ブラウザ）
 
+自作ツールのタスク詳細に「最近の変更」を組み込む場合は、[タスクペインへの組み込みガイド](embedding-guide.md) に、タブ切替、キーボードフォーカス、閲覧者変更、切戻しの確認手順をまとめています。
+
 T4 の統合例 `apps/integration` は、TimelineKit の element と plain composer を、参照永続ホスト（Node 組込 SQLite）へ **同一 origin の実 HTTP** で接続する縦断例です。Nobita と Draflow は使用しません。ITSM インシデントの担当者画面・利用者ポータル相当と、第 2 の `subject.type`（購買申請）を同じ core / element で表示します。
 
 この例は参照実装です。本番の認証・認可・可用性・監査・保持を提供しません。契約の正本は [contracts.md](contracts.md)、ホスト実装の指針は [Provider 実装ガイド](provider-implementation-guide.md)、参照ホストの設計と限界は [reference-host.md](reference-host.md) を参照してください。

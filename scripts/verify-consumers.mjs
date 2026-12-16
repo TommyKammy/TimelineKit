@@ -36,6 +36,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -689,6 +690,15 @@ try {
   };
   assert.equal(resolution.coreVersion, coreManifest.version);
   assert.equal(resolution.elementVersion, elementManifest.version);
+  // A correct top-level version can still mask a stale nested core after
+  // replacing tarballs. Resolve from the installed element's physical path.
+  const fromElement = createRequire(resolution['@timelinekit/element/package.json']);
+  const nestedCore = fromElement.resolve('@timelinekit/core/package.json');
+  assert.equal(
+    assertInsideConsumer(nestedCore, consumerDir, 'element -> core'),
+    resolution['@timelinekit/core/package.json'],
+    'the host and element must use the same installed core',
+  );
   report.resolution = resolution;
 
   const tscPath = path.join(root, 'node_modules', 'typescript', 'bin', 'tsc');

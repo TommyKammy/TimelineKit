@@ -101,6 +101,11 @@ preserve that point. Both history APIs recognize `FORBIDDEN` and
 
 ### Embedding in a task pane
 
+See the [task pane embedding guide](docs/embedding-guide.md) and the
+[tested Web Component example](examples/task-pane/discussion-mode.ts).
+When a summary jump changes tabs, preserve the focused row across dictionary
+updates. Skip display updates when returning to the same mode.
+
 Use `density: 'compact'` and `controls: { filter: false, refresh: false, details: false }`
 when the host supplies these controls. A trusted host can bind mentions in
 `onComposerMount({ textarea, container, signal })` and release them on abort.

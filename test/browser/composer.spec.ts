@@ -185,6 +185,10 @@ test.describe('T3 plain composer', () => {
     });
     await waitForComposer(page);
 
+    // Keep submit enabled with a committed prefix. An empty draft would
+    // suppress submission even if the composition guard were removed.
+    await page.locator(TEXTAREA).fill('本文');
+    await expect(page.locator(SUBMIT)).toBeEnabled();
     await page.evaluate(() => {
       const host = document.querySelector('#host-0 [data-timelinekit-mount]');
       const textarea = host?.shadowRoot?.querySelector('textarea');
@@ -193,7 +197,7 @@ test.describe('T3 plain composer', () => {
       }
       textarea.focus();
       textarea.dispatchEvent(new CompositionEvent('compositionstart', { data: '' }));
-      textarea.value = '変換中';
+      textarea.value += '変換中';
       textarea.dispatchEvent(
         new InputEvent('input', {
           bubbles: true,
@@ -210,6 +214,7 @@ test.describe('T3 plain composer', () => {
           isComposing: true,
         }),
       );
+      textarea.form!.requestSubmit();
       textarea.dispatchEvent(new CompositionEvent('compositionend', { data: '変換中' }));
       textarea.dispatchEvent(
         new InputEvent('input', {
@@ -219,7 +224,7 @@ test.describe('T3 plain composer', () => {
         }),
       );
     });
-    await expect(page.locator(TEXTAREA)).toHaveValue('変換中');
+    await expect(page.locator(TEXTAREA)).toHaveValue('本文変換中');
     expect(
       await page.evaluate(
         () => (window as unknown as { __tk: { submission: { submitCalls: unknown[] } } }).__tk.submission.submitCalls.length,
@@ -238,7 +243,7 @@ test.describe('T3 plain composer', () => {
       await page.evaluate(
         () => (window as unknown as { __tk: { submission: { submitCalls: { text: string }[] } } }).__tk.submission.submitCalls[0]?.text,
       ),
-    ).toBe('変換中');
+    ).toBe('本文変換中');
   });
 
   test('keeps composer focus, value, and selection through a list refresh', async ({ page }) => {

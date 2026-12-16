@@ -282,6 +282,27 @@ test.describe('host entry actions (issue #5)', () => {
     expect(await page.evaluate(() => window.__tk?.calls.length ?? -1)).toBe(callsBefore);
   });
 
+  test('a read-only viewer cannot reuse the previous viewer’s Edit action on a shared comment', async ({ page }) => {
+    await openFixture(page);
+    await setupWithActions(page, 'setupElement');
+    const pane = page.locator('#timeline-0');
+    const edit = pane.getByRole('button', { name: /^Edit/ }).first();
+    await expect(edit).toBeVisible();
+    const oldEdit = await edit.elementHandle();
+    await page.evaluate(() => {
+      const timeline = document.querySelector('timeline-kit')!;
+      const h = window.__tk!;
+      h.setEntries(h.entries.filter(e => e.id === 'evt_t2_comment_1'));
+      timeline.readonly = true;
+      timeline.setContext({ scope: timeline.context!.scope, viewerKey: 'reader' });
+    });
+    await expect(pane.locator('[part~="entry"]')).toHaveCount(1);
+    await expect(pane.locator('[part~="comment"]')).toContainText('画面が固まります');
+    await expect(pane.locator('[part~="entry-action"]')).toHaveCount(0);
+    await oldEdit.evaluate(node => (node as HTMLButtonElement).click());
+    expect((await actionLog(page)).selected).toEqual([]);
+  });
+
   test('a resolver that sets readonly cannot leave an edit button behind', async ({ page }) => {
     await openFixture(page);
     await setupWithActions(page, 'setupElement');
