@@ -1,6 +1,6 @@
 {
   "name": "@timelinekit/nobita-adapter",
-  "version": "0.4.0",
+  "version": "0.5.0-rc.1",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -43,7 +43,7 @@
   "peerDependencies": {
     "@nobita/core": "0.1.0",
     "@nobita/element": "0.1.0",
-    "@timelinekit/core": "0.4.0"
+    "@timelinekit/core": "0.5.0-rc.1"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

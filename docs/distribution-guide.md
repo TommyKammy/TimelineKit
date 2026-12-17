@@ -6,6 +6,10 @@
 
 [正式版の検証記録](measurements/v0.4-m5-4.md)には、任意の Nobita アダプターを含む配布物の再ビルド手順とProodでの切戻し結果を掲載しています。
 
+### v0.5.0-rc.1 を試す場合
+
+このソースから作成するローカル配布物は `0.5.0-rc.1` です。以下の正式版の例を使う場合は、core、element、`pnpm.overrides` のファイル名をすべて RC に揃えます。任意の Nobita アダプターも同じ RC の core を必要とします。[再ビルド手順と試験結果](measurements/v0.5-m5-3.md) と [RC の SHA-256](measurements/v0.5.0-rc.1.sha256) を参照してください。
+
 ## 1. 配布物
 
 | パッケージ | 公開 entry | 内容 |
