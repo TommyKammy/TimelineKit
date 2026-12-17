@@ -134,13 +134,13 @@ Cumulative production fixture totals (combined gzip of emitted JS/CSS), not inst
 |---|---:|---:|---|
 | A pure core | 6,141 B | 10 KiB | PASS (4,099 B under) |
 | B core + controller | 16,621 B | 20 KiB | PASS (3,859 B under) |
-| C element + plain composer | 39,470 B | 45 KiB | PASS (6,610 B under) |
+| C element + plain composer | 39,802 B | 45 KiB | PASS (6,278 B under) |
 
 `pnpm verify:bundles` compares gzip and Brotli bytes, so it needs the official nodejs.org Node 26.13.0 build; the measurement files record the zlib and Brotli versions it requires.
 
 ## Documentation (Japanese)
 
-- [v0.5 development plan](docs/v0.5-development-plan.md) · [M0 storage](docs/measurements/v0.5-m0.md) · [M1 bundles and browser tests](docs/measurements/v0.5-m1.md) · [M2 host navigation](docs/measurements/v0.5-m2.md) · [M3 personal bookmarks](docs/measurements/v0.5-m3.md)
+- [v0.5 development plan](docs/v0.5-development-plan.md) · [M0 storage](docs/measurements/v0.5-m0.md) · [M1 bundles and browser tests](docs/measurements/v0.5-m1.md) · [M2 host navigation](docs/measurements/v0.5-m2.md) · [M3 personal bookmarks](docs/measurements/v0.5-m3.md) · [M3-1 return to latest](docs/measurements/v0.5-m3-1.md)
 - [v0.4 plan](docs/v0.4-development-plan.md) · [v0.3 plan](docs/v0.3-development-plan.md)
 - [Public contracts](docs/contracts.md), [integration guide](docs/integration-guide.md), [reference host](docs/reference-host.md)
 - [Distribution](docs/distribution-guide.md), [compatibility](docs/compatibility.md), [release notes](docs/release-notes-v0.1.md)

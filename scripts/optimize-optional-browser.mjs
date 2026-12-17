@@ -79,10 +79,10 @@ function indexPropertyKeys(code, { entryWithoutImporters = false } = {}) {
 }
 
 export function sharePropertyKeys(code, options, minSavings = 30) {
-  return renderKeys(code, indexPropertyKeys(code, options), minSavings, false, false, options?.primitives);
+  return renderKeys(code, indexPropertyKeys(code, options), minSavings, 0, false, options?.primitives);
 }
 
-function renderKeys(code, index, minSavings, spread = false, lastUse = false, primitives = false) {
+function renderKeys(code, index, minSavings, spread = 0, lastUse = false, primitives = false) {
   if (!index) return code;
   const { accesses, used } = index;
   const declarations = [], edits = [];
@@ -93,12 +93,11 @@ function renderKeys(code, index, minSavings, spread = false, lastUse = false, pr
     ? index.last ??= [...accesses].sort((a, b) => a[1].at(-1).start - b[1].at(-1).start)
     : index.first ??= [...accesses].sort((a, b) => a[1][0].start - b[1][0].start);
   for (const [key, refs] of ordered) {
-    // Closely clustered keys often compress well as-is. Discount them over
-    // half a DEFLATE window in the spread candidates (input is ASCII).
+    // Discount clustered references. On ASCII input their span is in bytes.
     const span = refs.at(-1).end - refs[0].start;
     if (key.expression && !primitives) continue;
     const length = key.expression?.length ?? key.length;
-    const weight = spread ? (length - 2) * Math.min(1, span / 16384) : length - 3;
+    const weight = spread ? (length - 2) * Math.min(1, span / spread) : length - 3;
     if (weight * (refs.length - 1) <= minSavings) continue;
     let id;
     do {
@@ -147,12 +146,16 @@ export async function optimizeOptionalBrowser(source, options) {
   const index = indexPropertyKeys(best, options);
   if (!index) return best;
   const seen = new Set([best]);
-  const candidates = [[30], [60], [21, true], [45, true, true]];
-  if (best.length > 262144 && !options?.entryWithoutImporters)
-    candidates.push([21, true, false, true], [18, true, false, true]);
+  const halfWindow = 16384;
+  const candidates = [[30], [60], [21, halfWindow], [45, halfWindow, true]];
+  if (best.length > 262144 && !options?.entryWithoutImporters) {
+    // In a monolith, prefer aliases reused across multiple DEFLATE windows.
+    candidates.push([21, halfWindow, false, true], [18, halfWindow, false, true],
+      [18, 65536, false, true], [14, 131072, false, true]);
+  }
   if (best.length >= 32768 && best.length <= 262144) {
-    candidates.push([40], [30, false, true]);
-    if (options?.entryWithoutImporters) candidates.push([40, false, true]);
+    candidates.push([40], [30, 0, true]);
+    if (options?.entryWithoutImporters) candidates.push([40, 0, true]);
   }
   for (const args of candidates) {
     const shared = renderKeys(best, index, ...args);

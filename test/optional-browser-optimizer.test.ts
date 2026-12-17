@@ -167,6 +167,23 @@ describe('static property sharing', () => {
     expect(sharePropertyKeys(input, {}, 40)).not.toBe(input);
   });
 
+  it('preserves distant and clustered keys across multiple compression windows', async () => {
+    const { optimizeOptionalBrowser, minifyWithTerser } = await optimizer();
+    const rows = Array.from({ length: 12 }, (_, index) =>
+      '{sharedPosition:input.sharedPosition,local' + index + ':input.local' + index +
+      '??null,payload:"' + 'x'.repeat(24576) + index + '"}');
+    const source = 'export function positions(input){return [' + rows.join(',') + ']}';
+    const input = await minifyWithTerser(source);
+    expect(input.length).toBeGreaterThan(262144);
+    const output = await optimizeOptionalBrowser(source);
+    expect(gzipSync(output).length).toBeLessThanOrEqual(gzipSync(input).length);
+    const url = 'data:text/javascript;base64,' + Buffer.from(output).toString('base64');
+    const { positions } = await import(/* @vite-ignore */ url);
+    expect(positions({ sharedPosition: 5, local3: 0 })).toEqual(rows.map((_, index) => ({
+      sharedPosition: 5, ['local' + index]: index === 3 ? 0 : null, payload: 'x'.repeat(24576) + index,
+    })));
+  });
+
   it('can omit marginal aliases without changing the public object keys', async () => {
     const { sharePropertyKeys } = await optimizer();
     const source = 'export const rows=[' + '{frequentProperty:1,rareProperty:2},'.repeat(6) + '];';
