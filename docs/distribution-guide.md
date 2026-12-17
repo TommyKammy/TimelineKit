@@ -1,10 +1,10 @@
 # 配布ガイド（T4 / P01–P03）
 
-[GitHub Release v0.5.0](https://github.com/TommyKammy/TimelineKit/releases/tag/v0.5.0) の配布物、または同じソースから作ったローカルtarballを使います。core と element は両方とも `0.5.0` に揃えてください。全パッケージは MIT ライセンスで `private: true` を維持し、npm には公開していません。[移行手順と変更点](release-notes-v0.5.0.md)も参照してください。
+[GitHub Release v0.5.1](https://github.com/TommyKammy/TimelineKit/releases/tag/v0.5.1) の配布物、または同じソースから作ったローカルtarballを使います。core と element は両方とも `0.5.1` に揃えてください。全パッケージは MIT ライセンスで `private: true` を維持し、npm には公開していません。[移行手順と変更点](release-notes-v0.5.1.md)も参照してください。
 
 公開契約の一覧は [contracts.md](contracts.md)、受入の追跡は [acceptance-tracking.md](acceptance-tracking.md)、サイズ実測は [bundle measurements](measurements/bundle.md) を参照してください。
 
-[正式版の検証記録](measurements/v0.5-m5-4.md)には、任意の Nobita アダプターを含む配布物の再ビルド手順と Prood での実配信結果を掲載しています。
+[正式版の検証記録](measurements/v0.5.1.md)には、任意の Nobita アダプターを含む配布物の再ビルド手順と Prood での実配信結果を掲載しています。
 
 [v0.4.0 からの移行手順](migrations/v0.5.0.md)では、しおりの保存契約、段階導入、切戻しについて説明します。
 
@@ -28,19 +28,19 @@
 
 `package.json` の `exports` に列挙した entry だけが公開契約です。`dist` 内部の深い import、`src`、`fixtures`、`test` は利用できません。ESM のみで、型宣言（`.d.ts`）を併置します。CJS / UMD は提供しません。
 
-### v0.5.0 の配布物
+### v0.5.1 の配布物
 
 | パッケージ | tarball | サイズ |
 |---|---|---:|
-| `@timelinekit/core` | `timelinekit-core-0.5.0.tgz` | 143,312 B |
-| `@timelinekit/element` | `timelinekit-element-0.5.0.tgz` | 100,554 B |
-| `@timelinekit/nobita-adapter`（任意） | `timelinekit-nobita-adapter-0.5.0.tgz` | 96,223 B |
+| `@timelinekit/core` | `timelinekit-core-0.5.1.tgz` | 143,312 B |
+| `@timelinekit/element` | `timelinekit-element-0.5.1.tgz` | 101,391 B |
+| `@timelinekit/nobita-adapter`（任意） | `timelinekit-nobita-adapter-0.5.1.tgz` | 96,225 B |
 
-公式 Node.js 26.13.0 と pnpm 10.34.9 で作成しました。3ファイルと `SHA256SUMS` を同じディレクトリに置き、`shasum -a 256 -c SHA256SUMS` を実行します。個別に取得する場合も[固定値](measurements/v0.5.0.sha256) と照合してください。
+公式 Node.js 26.13.0 と pnpm 10.34.9 で作成しました。3ファイルと `SHA256SUMS` を同じディレクトリに置き、`shasum -a 256 -c SHA256SUMS` を実行します。個別に取得する場合も[固定値](measurements/v0.5.1.sha256) と照合してください。
 
 - `dist` には `.js`、`.d.ts`、`.js.map`、`.d.ts.map` が含まれます。source map は `sourcesContent` を持たず、元ソース本文を同梱しません。
 - `files` は core が `["dist", "schema"]`、element が `["dist"]` です。
-- `workspace:*` は pack 時に実バージョンへ変換されます。element tarball の `dependencies` は `"@timelinekit/core": "0.5.0"` です。
+- `workspace:*` は pack 時に実バージョンへ変換されます。element tarball の `dependencies` は `"@timelinekit/core": "0.5.1"` です。
 - `private: true`、`license: "MIT"`、`publishConfig` なし、`publish` script なしを検証します。npm への publish は行いません。
 - MIT適用後の実tarballは各package直下の `LICENSE` を同梱し、root本文とのbyte一致を両Nodeで確認済みです。`files` whitelistは変更していません。
 - 標準 CSS は独立した `.css` asset ではなく、`TIMELINE_CSS` という JavaScript 文字列として同梱されます。外部 font / image / icon font / CDN URL はありません。
@@ -81,12 +81,12 @@ consumer の `package.json`:
   "private": true,
   "type": "module",
   "dependencies": {
-    "@timelinekit/core": "file:./vendor/timelinekit-core-0.5.0.tgz",
-    "@timelinekit/element": "file:./vendor/timelinekit-element-0.5.0.tgz"
+    "@timelinekit/core": "file:./vendor/timelinekit-core-0.5.1.tgz",
+    "@timelinekit/element": "file:./vendor/timelinekit-element-0.5.1.tgz"
   },
   "pnpm": {
     "overrides": {
-      "@timelinekit/core": "file:./vendor/timelinekit-core-0.5.0.tgz"
+      "@timelinekit/core": "file:./vendor/timelinekit-core-0.5.1.tgz"
     }
   }
 }
@@ -97,7 +97,7 @@ cd /tmp/tk-consumer
 pnpm install --ignore-scripts --offline
 ```
 
-`pnpm.overrides` は**ローカル tarball からの導入用**です。element tarball は `@timelinekit/core` を `0.5.0` として宣言しますが、どちらも未公開のため registry から解決できません。そのため、element が使う core を同じローカル core tarball へ向けます。両パッケージを同時に公開する通常の registry 導入では、この override は不要です。override は core の公開契約を変えず、consumer の依存解決だけをローカルに向けます。
+`pnpm.overrides` は**ローカル tarball からの導入用**です。element tarball は `@timelinekit/core` を `0.5.1` として宣言しますが、どちらも未公開のため registry から解決できません。そのため、element が使う core を同じローカル core tarball へ向けます。両パッケージを同時に公開する通常の registry 導入では、この override は不要です。override は core の公開契約を変えず、consumer の依存解決だけをローカルに向けます。
 
 ### P01: Node（DOM 不要）
 
@@ -181,7 +181,7 @@ pnpm verify:bundles    # 再ビルドして記録済みのサイズ・SHA-256 �
 - すべての fixture で外部 runtime import は 0 です。
 - 詳細、artifact ごとの SHA-256、圧縮 level、除外条件は [bundle measurements](measurements/bundle.md) を参照してください。
 
-[v0.5.1 向けの計測記録](measurements/v0.5.1-size.md)に、任意構成の単一ファイルと分割時のサイズ、Prood での実配信比較を掲載しています。
+[v0.5.1 の開発時の計測記録](measurements/v0.5.1-size.md)に、任意構成の単一ファイルと分割時のサイズ、Prood での実配信比較を掲載しています。
 
 ## 4. コマンド一覧
 
