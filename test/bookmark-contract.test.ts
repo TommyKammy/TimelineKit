@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { TimelineProvider } from '@timelinekit/core/controller';
-import { bookmarkFeatures } from '@timelinekit/core/controller/bookmark';
+import { bookmarkFeatures, readBookmark } from '@timelinekit/core/controller/bookmark';
 import { bookmarkAction } from '@timelinekit/element/bookmark';
 import { validateTimelinePage } from '@timelinekit/core';
 import { readFileSync } from 'node:fs';
@@ -37,4 +37,23 @@ describe('optional bookmark contracts', () => {
     }
     expect(save).not.toHaveBeenCalled();
   });
+});
+
+it('validates private wire data before using a revision or a navigation target', () => {
+  const scope = { tenantId: 't', subject: { type: 'task', id: '1' } };
+  const target = { entryId: 'a', projectionVersion: 1 };
+  const snapshot = { scope, target, revision: 1, accessVersion: 'auth' };
+  const read = (value: unknown) => readBookmark(value, scope, 'auth');
+  const hostile = { get entryId(): never { throw Error('getter'); }, projectionVersion: 1 };
+  expect(read(snapshot)).toEqual(snapshot);
+  expect(read(snapshot).target).not.toBe(target);
+  for (const value of [{ ...snapshot, revision: 0 }, { ...snapshot, revision: 1.5 },
+    { ...snapshot, accessVersion: 'other' }, { ...snapshot, scope: { ...scope, tenantId: 'other' } },
+    { ...snapshot, target: { ...target, text: 'not stored' } },
+    { ...snapshot, target: { ...target, projectionVersion: -1 } },
+    { ...snapshot, target: { ...target, parentEntryId: 'root' } }])
+    expect(() => read(value)).toThrow();
+  expect(() => read({ ...snapshot, target: hostile })).toThrow(expect.objectContaining({ code: 'CONTRACT_INVALID' }));
+  expect(() => readBookmark({ ...snapshot, target: { ...target, parentEntryId: 'a' } }, scope, 'auth', true))
+    .toThrow();
 });

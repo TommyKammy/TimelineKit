@@ -19,7 +19,7 @@ import { ja } from '@timelinekit/element/locales/ja';
 import type { TimelineController } from '@timelinekit/core/controller';
 
 // @ts-ignore Explicit .ts specifier: Vite serves the browser-safe source.
-import { createHttpTimelineProvider } from '../../examples/host/src/http-provider.ts';
+import { createHttpTimelineProvider, createBookmarkRequest } from '../../examples/host/src/http-provider.ts';
 import {
   RECORDS,
   RECORD_IDS,
@@ -75,6 +75,8 @@ const appHeading = element<HTMLElement>('app-heading');
 const recordViewer = element<HTMLElement>('record-viewer');
 const metaSubject = element<HTMLElement>('meta-subject');
 const metaViewer = element<HTMLElement>('meta-viewer');
+const useBookmarks = new URLSearchParams(location.search).get('bookmarks') === '1';
+const bookmarkBar = element<HTMLElement>('bookmarks');
 const mount = element<HTMLElement>('timeline-mount');
 const details = element<HTMLElement>('entry-details');
 const detailsId = element<HTMLElement>('entry-details-id');
@@ -213,6 +215,73 @@ function accessChanged(): void {
   });
 }
 
+// Explicit demo opt-in. Fetch the optional modules only after a toolbar or row action.
+function bookmarkActions(session: Session) {
+  let view: TimelineInstance;
+  let active: ReturnType<typeof import('@timelinekit/element/bookmark').mountBookmarkControls> | undefined;
+  const writable = session.roleId === 'agent';
+  const open = document.createElement('button');
+  open.textContent = 'しおり';
+  open.type = 'button';
+  async function load() {
+    if (active) return active;
+    const state = view.controller.getState();
+    const { accessVersion, context, generations } = state;
+    if (view.signal.aborted || !accessVersion || open.hasAttribute('aria-busy')) return;
+    open.setAttribute('aria-busy', 'true');
+    try {
+      const { mountBookmarkControls, bindHostNavigation, bindBookmarkStore } = await import('./src/bookmarks.ts');
+      const current = view.controller.getState();
+      if (view.signal.aborted || current.generations.access !== generations.access ||
+          current.accessVersion !== accessVersion) return;
+      const navigation = bindHostNavigation(view, {
+        signal: view.signal, getMode: () => true, modeFor: () => true, applyMode() {},
+      });
+      const auth = writable ? { csrfToken: session.csrfToken } : {};
+      const store = bindBookmarkStore({ baseUrl, scope: context.scope, ...auth },
+        createBookmarkRequest(baseUrl, auth.csrfToken));
+      const focused = open.matches(':focus');
+      bookmarkBar.replaceChildren();
+      active = mountBookmarkControls(bookmarkBar, {
+        store, scope: context.scope, accessVersion, navigation, locale: 'ja',
+        signal: navigation.signal, allowChanges: writable,
+        onAccessLost() { view.controller.invalidate({ reason: 'access' }); setStatus('閲覧権限を確認してください。'); },
+      });
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.textContent = '元の表示に戻る';
+      back.onclick = () => void navigation.restorePosition();
+      bookmarkBar.append(back);
+      navigation.signal.addEventListener('abort', () => {
+        active = undefined;
+        if (!view.signal.aborted) bookmarkBar.replaceChildren(open);
+      }, { once: true });
+      if (focused) active.resume.focus({ preventScroll: true });
+      return active;
+    } catch {
+      if (!view.signal.aborted && view.controller.getState().generations.access === generations.access)
+        setStatus('しおりを読み込めませんでした。もう一度開いてください。');
+    } finally {
+      open.removeAttribute('aria-busy');
+    }
+  }
+  const entryActions: import('@timelinekit/element').TimelineEntryActionsResolver = entry =>
+    writable && entry.family === 'comment' && entry.contentState === 'visible' && entry.audience === 'participants'
+      ? [{ id: 'bookmark', label: 'ここにしおり', async onSelect({ entryId, projectionVersion }) {
+          await (await load())?.save({ entryId, projectionVersion });
+        } }] : [];
+  return { entryActions, connect(instance: TimelineInstance) {
+    view = instance;
+    open.onclick = () => void load();
+    bookmarkBar.replaceChildren(open);
+    bookmarkBar.hidden = false;
+    view.signal.addEventListener('abort', () => {
+      bookmarkBar.replaceChildren();
+      bookmarkBar.hidden = true;
+    }, { once: true });
+  } };
+}
+
 function startTimeline(nextSession: Session): void {
   destroyTimeline();
   session = nextSession;
@@ -226,9 +295,12 @@ function startTimeline(nextSession: Session): void {
   const provider = createHttpTimelineProvider({
     baseUrl,
     csrfToken: nextSession.csrfToken,
+    newer: useBookmarks,
   });
 
+  const bookmarks = useBookmarks ? bookmarkActions(nextSession) : null;
   timeline = createTimeline(mount, {
+    ...(bookmarks && { entryActions: bookmarks.entryActions }),
     provider,
     context: {
       scope: scopeFor(RECORDS[recordId]),
@@ -248,6 +320,7 @@ function startTimeline(nextSession: Session): void {
     },
   });
   controller = timeline.controller;
+  bookmarks?.connect(timeline);
 
   events = new EventSource(`${basePath}events`);
   events.addEventListener('ready', () => {

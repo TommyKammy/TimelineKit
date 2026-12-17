@@ -57,7 +57,7 @@ const EXPECTED_RUNTIME_EXPORTS = {
       'createEntryNavigation',
       'resolveEntryUrl',
     ],
-    './controller/bookmark': ['bookmarkFeatures'],
+    './controller/bookmark': ['bookmarkFeatures', 'readBookmark'],
     './controller/history': ['historyFeatures'],
     './controller/activity-summary': ['readActivitySummary'],
     './v2': [
@@ -152,7 +152,7 @@ const EXPECTED_RUNTIME_EXPORTS = {
     ],
     './define': [],
     './navigation': ['bindHostNavigation', 'captureEntryFocus'],
-    './bookmark': ['bookmarkAction'],
+    './bookmark': ['bookmarkAction', 'mountBookmarkControls'],
     './history': ['mountHistoryPeriods', 'mountActivitySummary'],
     './locales/ja': ['ja'],
   },

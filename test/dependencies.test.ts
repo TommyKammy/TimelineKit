@@ -254,6 +254,7 @@ describe('dependency direction', () => {
           specifier.startsWith('.') ||
           specifier === '@timelinekit/core' ||
           specifier === '@timelinekit/core/controller' ||
+          (file === 'packages/element/src/bookmark.ts' && specifier === '@timelinekit/core/controller/bookmark') ||
           specifier === '@timelinekit/core/controller/history' ||
           specifier === '@timelinekit/core/controller/activity-summary';
         expect(

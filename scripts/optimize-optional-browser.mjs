@@ -28,6 +28,9 @@ export async function minifyWithTerser(source) {
 // constants. obj.field becomes obj[key] with key === "field". No key is
 // renamed. Avoid cyclic imports (bindings might be used before initialization)
 // and eval (which can observe new bindings). Input is already minified ASCII.
+// Objects keep primitive aliases distinct from property names and string literals.
+const nullValue = { expression: 'null' };
+const undefinedValue = { expression: 'void 0' };
 function indexPropertyKeys(code, { entryWithoutImporters = false } = {}) {
   if (code.startsWith('#!') || /[^\x00-\x7f]/.test(code)) return;
   const program = parseAst(code);
@@ -36,7 +39,7 @@ function indexPropertyKeys(code, { entryWithoutImporters = false } = {}) {
   const accesses = new Map();
   function record(key, start, end, literal = false) {
     // Plain ASCII. Do not decode escapes or rewrite quoted directives.
-    if (!/^[a-zA-Z0-9$-][\w .:/-]{3,90}$/.test(key)) return;
+    if (typeof key === 'string' && !/^[a-zA-Z0-9$-][\w .:/-]{3,90}$/.test(key)) return;
     if (!accesses.has(key)) accesses.set(key, []);
     accesses.get(key).push({ start, end, literal });
   }
@@ -47,6 +50,14 @@ function indexPropertyKeys(code, { entryWithoutImporters = false } = {}) {
       return;
     }
     if (node.type === 'Identifier') used.add(node.name);
+    // Only exact constant expressions, never a key, a delete operand or
+    // an arbitrary void expression (its argument may have side effects).
+    if (parent?.key !== node && parent?.operator !== 'delete') {
+      if (node.type === 'Literal' && node.value === null && code.slice(node.start, node.end) === 'null')
+        record(nullValue, node.start, node.end, true);
+      if (node.type === 'UnaryExpression' && node.operator === 'void' && code.slice(node.start, node.end) === 'void 0')
+        record(undefinedValue, node.start, node.end, true);
+    }
     if (node.type === 'MemberExpression' && !node.computed && node.property.type === 'Identifier') {
       const { name, start, end } = node.property;
       if (code[start - 1] === '.' && code.slice(start, end) === name) {
@@ -68,10 +79,10 @@ function indexPropertyKeys(code, { entryWithoutImporters = false } = {}) {
 }
 
 export function sharePropertyKeys(code, options, minSavings = 30) {
-  return renderKeys(code, indexPropertyKeys(code, options), minSavings);
+  return renderKeys(code, indexPropertyKeys(code, options), minSavings, false, false, options?.primitives);
 }
 
-function renderKeys(code, index, minSavings, spread = false, lastUse = false) {
+function renderKeys(code, index, minSavings, spread = false, lastUse = false, primitives = false) {
   if (!index) return code;
   const { accesses, used } = index;
   const declarations = [], edits = [];
@@ -85,7 +96,9 @@ function renderKeys(code, index, minSavings, spread = false, lastUse = false) {
     // Closely clustered keys often compress well as-is. Discount them over
     // half a DEFLATE window in the spread candidates (input is ASCII).
     const span = refs.at(-1).end - refs[0].start;
-    const weight = spread ? (key.length - 2) * Math.min(1, span / 16384) : key.length - 3;
+    if (key.expression && !primitives) continue;
+    const length = key.expression?.length ?? key.length;
+    const weight = spread ? (length - 2) * Math.min(1, span / 16384) : length - 3;
     if (weight * (refs.length - 1) <= minSavings) continue;
     let id;
     do {
@@ -93,7 +106,7 @@ function renderKeys(code, index, minSavings, spread = false, lastUse = false) {
       id = alphabet[Math.floor(i / alphabet.length)] + alphabet[i % alphabet.length];
       i++;
     } while (used.has(id));
-    declarations.push(id + '=' + JSON.stringify(key));
+    declarations.push(id + '=' + (key.expression ?? JSON.stringify(key)));
     for (const ref of refs) edits.push({ ...ref, id });
   }
   if (!edits.length) return code;
@@ -128,12 +141,15 @@ export async function optimizeOptionalBrowser(source, options) {
   const best = compactSize < size ? compact : code;
   // Parse once and retain every previous candidate. Medium-size viewer
   // chunks benefit from a middle threshold and dense last-use ordering.
-  // Avoid the extra minification passes on monoliths and tiny controls.
+  // On large self-contained modules also try sharing null and undefined.
+  // Mangle only in that pass so compression cannot inline the constants.
   let output = best, bytes = Math.min(size, compactSize);
   const index = indexPropertyKeys(best, options);
   if (!index) return best;
   const seen = new Set([best]);
   const candidates = [[30], [60], [21, true], [45, true, true]];
+  if (best.length > 262144 && !options?.entryWithoutImporters)
+    candidates.push([21, true, false, true], [18, true, false, true]);
   if (best.length >= 32768 && best.length <= 262144) {
     candidates.push([40], [30, false, true]);
     if (options?.entryWithoutImporters) candidates.push([40, false, true]);
@@ -142,7 +158,10 @@ export async function optimizeOptionalBrowser(source, options) {
     const shared = renderKeys(best, index, ...args);
     if (seen.has(shared)) continue;
     seen.add(shared);
-    for (const candidate of [shared, compactBundle(shared)]) {
+    const smaller = args[3] ? minifySync('bundle.mjs', shared, {
+      module: true, compress: false, mangle: true, codegen: { asciiOnly: true },
+    }).code : compactBundle(shared);
+    for (const candidate of [shared, smaller]) {
       const length = gzipSync(candidate).length;
       if (length < bytes) {
         output = candidate;

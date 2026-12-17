@@ -47,6 +47,7 @@ const storage = {
 const scope = { tenantId: "t", subject: { type: "ticket", id: "1" } };
 const host = createReferenceTimelineHost({
   databasePath: join(temp, "host.sqlite"),
+  bookmarks: { canChange: () => true },
   attachmentStorage: storage,
   attachmentScanner: {
     async scan() {
@@ -132,7 +133,9 @@ let browser;
 try {
   await writeFile(
     join(temp, "entry.js"),
-    `import * as api from ${JSON.stringify(root + "/adapters/nobita/dist/conversation.js")};import * as search from ${JSON.stringify(root + "/adapters/nobita/dist/search.js")};import {createConversationHttpClient} from ${JSON.stringify(root + "/examples/host/src/conversation-http-client.ts")};import {createAttachmentHttpClient} from ${JSON.stringify(root + "/examples/host/src/attachments-http-client.ts")};globalThis.api={...api,...search,createConversationHttpClient,createAttachmentHttpClient};`,
+    `import * as api from ${JSON.stringify(root + "/adapters/nobita/dist/conversation.js")};import * as search from ${JSON.stringify(root + "/adapters/nobita/dist/search.js")};import {createConversationHttpClient} from ${JSON.stringify(root + "/examples/host/src/conversation-http-client.ts")};import {createAttachmentHttpClient} from ${JSON.stringify(root + "/examples/host/src/attachments-http-client.ts")};import {createBookmarkHttpStore} from ${JSON.stringify(root + "/examples/host/src/bookmark-http-client.ts")};
+    import {mountBookmarkControls} from ${JSON.stringify(root + "/packages/element/dist/bookmark.js")};
+    globalThis.api={...api,...search,createConversationHttpClient,createAttachmentHttpClient,createBookmarkHttpStore,mountBookmarkControls};`,
   );
   const bundle = await build({
     entryPoints: [join(temp, "entry.js")],
@@ -220,6 +223,15 @@ try {
             onContentChange: (change) => globalThis.search?.invalidate(change),
           },
         );
+        globalThis.enableBookmarks = () => {
+          const controls = api.mountBookmarkControls(document.body.appendChild(document.createElement("nav")), {
+            scope, accessVersion: version, conversation: true, allowChanges: true,
+            signal: new AbortController().signal, navigation: view, onAccessLost: view.revokeAccess,
+            store: api.createBookmarkHttpStore({ scope, conversation: true, csrfToken: csrf }),
+          });
+          view.registerSensitive(controls);
+          return controls;
+        };
         globalThis.mountSearch = () => {
           const searchTransport = api.createSearchHttpTransport({
             scope,
@@ -318,6 +330,23 @@ try {
   if (await oldestReply.count()) throw Error("unread target was already loaded");
   await readerThread.getByRole("button", { name: "Jump to unread" }).click();
   await pages[2].waitForFunction((id) => document.activeElement?.dataset.entryId === id, anchorId);
+  // A personal position does not require comment-write permission.
+  const reader = pages[2];
+  const writes = [];
+  reader.on("request", req => { if (req.method() === "POST") writes.push(new URL(req.url()).pathname); });
+  await reader.evaluate(async target => {
+    const marks = enableBookmarks();
+    await marks.save(target);
+  }, { parentEntryId: entryId, entryId: anchorId, projectionVersion: 1 });
+  await reader.getByText("Saved", { exact: true }).waitFor({ timeout: 5000 });
+  await readerThread.getByRole("button", { name: "Show new content", exact: true }).click();
+  await readerThread.getByText("older reply 31", { exact: true }).waitFor();
+  await reader.getByRole("button", { name: "Resume bookmark" }).click();
+  await reader.getByText("Resumed", { exact: true }).waitFor({ timeout: 5000 });
+  if (!await oldestReply.evaluate(row => row === document.activeElement)) throw Error("bookmark focus");
+  if (writes.join() !== "/api/v2/timeline/bookmark") throw Error("unexpected writes " + writes);
+  await reader.getByRole("button", { name: "Remove bookmark" }).click();
+  await reader.getByText("Removed", { exact: true }).waitFor({ timeout: 5000 });
   await readerThread.getByRole("button", { name: "Show new content", exact: true }).click();
   await readerThread.getByText("older reply 31", { exact: true }).waitFor();
   await pages[0]
@@ -723,6 +752,7 @@ try {
       lostReserveRecoveredSameSnapshot: true,
       olderSearchAnchor: true,
       unloadedUnreadJump: true,
+      personalReplyBookmark: true,
       lostPagePreservedDraft: true,
       revoked: true,
       repeatedLifecycle: lifecycleResult,

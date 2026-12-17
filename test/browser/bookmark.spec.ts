@@ -36,7 +36,7 @@ test('a return point lasts one connection, a host bookmark survives reload', asy
   await expect(rows.first()).toContainText('コメント 3');
   await open.press('Enter');
   await rows.nth(1).getByRole('button', { name: /ここにしおり/ }).press('Enter');
-  await expect(page.locator('output')).toHaveText('保存しました');
+  await expect(page.locator('nav output')).toHaveText('保存しました');
   const resume = page.getByRole('button', { name: 'しおりから再開' });
   await resume.press('Enter');
   await expect(rows.first()).toBeFocused();
@@ -102,4 +102,72 @@ test('an old save acknowledgement cannot repopulate the toolbar after access los
   await expect(page.locator('nav button')).toHaveCount(0);
   await page.evaluate(() => bookmarkDemo.release());
   await expect(page.locator('output')).toBeEmpty();
+});
+
+test('read-only resume revalidates, reports edits, and does not redirect on a lost target', async ({ page }) => {
+  await page.goto(fixture);
+  const observations = await page.evaluate(async () => {
+    const url = '/packages/element/src/bookmark.ts';
+    const { mountBookmarkControls }: typeof import('@timelinekit/element/bookmark') =
+      await import(/* @vite-ignore */ url);
+    const scope = { tenantId: 't', subject: { type: 'issue', id: '1' } };
+    const target = { entryId: 'comment', projectionVersion: 2 };
+    const bar = document.createElement('div');
+    document.body.append(bar);
+    const calls: unknown[] = [];
+    const connection = new AbortController();
+    const controls = mountBookmarkControls(bar, {
+      scope, signal: connection.signal, accessVersion: 'v',
+      store: {
+        async read() { return { scope, target, accessVersion: 'v', revision: 1 }; },
+        async update() { calls.push('unexpected write'); throw Error(); },
+      },
+      navigation: { async revealEntry(position, options) {
+        calls.push([position, options?.revalidate, options?.clearFilter]);
+        return calls.length === 1 ? { status: 'shown', changed: true } : { status: 'unavailable' };
+      } },
+      onAccessLost() { calls.push('revoked'); },
+    });
+    await controls.save(target);
+    const labels = [...bar.querySelectorAll('button:not([hidden])')].map(b => b.textContent);
+    const results = [];
+    for (let i = 0; i < 2; i++) {
+      controls.resume.click();
+      await new Promise(requestAnimationFrame);
+      results.push(bar.querySelector('output')?.textContent);
+    }
+    connection.abort();
+    return { calls, labels, results, residual: bar.childElementCount };
+  });
+  expect(observations).toEqual({
+    calls: Array(2).fill([{ entryId: 'comment', projectionVersion: 2 }, true, true]),
+    labels: ['Resume bookmark'], results: ['Edited since bookmarking', 'Not available'], residual: 0,
+  });
+});
+
+test('a stale conflict read cannot revoke the next connection', async ({ page }) => {
+  await page.goto(fixture);
+  expect(await page.evaluate(async () => {
+    const url = '/packages/element/src/bookmark.ts';
+    const { mountBookmarkControls }: typeof import('@timelinekit/element/bookmark') =
+      await import(/* @vite-ignore */ url);
+    const scope = { tenantId: 't', subject: { type: 'issue', id: '1' } };
+    const connection = new AbortController();
+    let reads = 0, revoked = 0;
+    const controls = mountBookmarkControls(document.createElement('div'), {
+      scope, signal: connection.signal, accessVersion: 'v', allowChanges: true,
+      store: {
+        async read() {
+          if (++reads === 1) return { scope, accessVersion: 'v', target: null, revision: 0 };
+          connection.abort();
+          throw { code: 'ACCESS_DENIED' };
+        },
+        async update() { throw { code: 'IDEMPOTENCY_CONFLICT' }; },
+      },
+      navigation: { async revealEntry() { throw Error('unexpected'); } },
+      onAccessLost() { revoked++; },
+    });
+    await controls.save({ entryId: 'a', projectionVersion: 3 });
+    return { reads, revoked };
+  })).toEqual({ reads: 2, revoked: 0 });
 });

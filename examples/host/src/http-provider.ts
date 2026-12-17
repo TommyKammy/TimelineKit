@@ -280,17 +280,8 @@ function readTimelinePage(value: unknown): TimelinePage {
   return value as TimelinePage;
 }
 
-/**
- * Create an HTTP provider.
- *
- * Node/service mode: pass `sessionToken`; Cookie and Origin are set explicitly.
- * Browser mode: omit `sessionToken`; the browser attaches the host cookie
- * (`credentials: 'include'`) and sets Origin itself. Only `csrfToken` is needed
- * for posting.
- */
-export function createHttpTimelineProvider(
-  options: HttpTimelineProviderOptions,
-): CommentingTimelineProvider & HistoryProvider {
+// Keep bounded reads, abort handling and wire errors identical for v1 list and bookmark requests.
+function createTransport(options: HttpTimelineProviderOptions) {
   if (options === null || typeof options !== 'object') {
     throw new TypeError('options must be an object');
   }
@@ -606,6 +597,36 @@ export function createHttpTimelineProvider(
       throw providerError('CONTRACT_INVALID');
     }
   }
+
+  return { url, csrf, baseHeaders, requestJson };
+}
+
+/** Same-origin browser binding for the optional bookmark store. No session token is exposed. */
+export function createBookmarkRequest(baseUrl: string, csrfToken?: string) {
+  const { url: endpoint, requestJson } = createTransport({ baseUrl });
+  const path = endpoint('api/timeline/bookmark').pathname;
+  return (url: string, method: 'GET' | 'POST', body: string | undefined, signal: AbortSignal) => {
+    const target = new URL(url);
+    if (target.origin !== location.origin || target.pathname !== path) throw providerError('CONTRACT_INVALID');
+    const init = body === undefined ? {} : {
+      headers: { 'x-timeline-csrf': csrfToken ?? '', 'content-type': 'application/json' }, body,
+    };
+    return requestJson(target, { method, ...init, redirect: 'error' }, signal, 16384);
+  };
+}
+
+/**
+ * Create an HTTP provider.
+ *
+ * Node/service mode: pass `sessionToken`; Cookie and Origin are set explicitly.
+ * Browser mode: omit `sessionToken`; the browser attaches the host cookie
+ * (`credentials: 'include'`) and sets Origin itself. Only `csrfToken` is needed
+ * for posting.
+ */
+export function createHttpTimelineProvider(
+  options: HttpTimelineProviderOptions,
+): CommentingTimelineProvider & HistoryProvider {
+  const { url, csrf, baseHeaders, requestJson } = createTransport(options);
 
   async function fetchWindow(request: TimelineListRequest & { entryId?: string }, newer: boolean) {
     const target = url(newer ? 'api/timeline/newer' : 'api/timeline');

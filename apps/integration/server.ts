@@ -405,6 +405,9 @@ try {
     logLevel: 'warn',
     resolve: {
       alias: [
+        { find: '@timelinekit/core/controller/bookmark', replacement: `${repoRoot}packages/core/src/controller/bookmark.ts` },
+        { find: '@timelinekit/element/bookmark', replacement: `${repoRoot}packages/element/src/bookmark.ts` },
+        { find: '@timelinekit/element/navigation', replacement: `${repoRoot}packages/element/src/navigation.ts` },
         {
           find: '@timelinekit/core/controller',
           replacement: `${repoRoot}packages/core/src/controller/index.ts`,

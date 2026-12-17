@@ -82,12 +82,42 @@ export async function verifyBookmarkBrowser(build, temp) {
           await enter('しおりを外す');
           await page.getByText('解除しました', { exact: true }).waitFor();
           await enter('しおりから再開');
-          await page.getByText('しおりはありません', { exact: true }).waitFor();
-          assert.deepEqual(await calls(), ['list', 'read', 'around', 'around', 'read', 'clear', 'read']);
+          await page.getByText(/しおりはありません/).waitFor();
+          assert.deepEqual(await calls(), ['list', 'read', 'around', 'around', 'clear', 'read']);
         }
       }
       assert.deepEqual(errors, []);
     } finally { await browser.close(); }
   }
+  return { ...sizes, initialRequests: initial.size, lazyRequests: all.size - initial.size,
+    integration: await measureIntegration(build, temp) };
+}
+
+// The isolated fixture uses a test store. Also budget the actual HTTP binding
+// and its transitive imports in the integration app against the same ceiling.
+async function measureIntegration(build, temp) {
+  const result = await build({
+    entryPoints: [resolve(import.meta.dirname, '../../../apps/integration/main.ts')],
+    alias: { '@timelinekit/element': join(temp, 'node_modules/@timelinekit/element/dist') },
+    bundle: true, splitting: true, platform: 'browser', format: 'esm', minify: true,
+    outdir: join(temp, 'bookmark-host'), write: false, metafile: true,
+  });
+  const outputs = result.metafile.outputs;
+  const main = Object.keys(outputs).find(file => basename(file) === 'main.js');
+  const { initial, all, modules } = traceOutputs(outputs, main);
+  for (const entry of ['bookmark', 'navigation']) {
+    const path = modules.get('@timelinekit/element/dist/' + entry + '.js');
+    assert(path && !initial.has(path), 'integration eagerly includes ' + entry);
+  }
+  const sizes = { initial: 0, lazy: 0, initialBr: 0, lazyBr: 0,
+    initialRequests: initial.size, lazyRequests: all.size - initial.size };
+  for (const path of all) {
+    const source = result.outputFiles.find(file => file.path === resolve(path)).text;
+    const body = await optimizeOptionalBrowser(source);
+    const phase = initial.has(path) ? 'initial' : 'lazy';
+    sizes[phase] += gzipSync(body).length;
+    sizes[phase + 'Br'] += brotliCompressSync(body).length;
+  }
+  assert(sizes.lazy > 0 && sizes.lazy <= 4096, 'integration bookmark lazy gzip ' + sizes.lazy);
   return sizes;
 }

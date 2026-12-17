@@ -37,6 +37,41 @@ await navigation.restorePosition();
 - **接続を終える条件**　手動タブ変更、閲覧者変更、要素の切断前には `connection.abort()` を呼びます。接続の中断で購読を解除し、同じ接続の移動元を破棄します。接続を維持して移動元だけを消す場合は `navigation.resetNavigation()` を使います。`createTimeline` では `view.destroy()` でも中断します。
 - **v2 の会話ビュー**　親と返信を持つ[会話ビュー](../adapters/nobita/src/conversation-view.ts)は固有の移動・復帰 API を使います。標準ビューのコントローラーや `findVisibleEntry` を仮定するヘルパーは直接適用しません。[検索パネル](../adapters/nobita/src/search.ts)から標準ビューの行に移動するときは上記のバインドを使用できます。
 
+## 自分用のしおりを組み込む
+
+v0.5 開発版の任意機能です。[参照アプリ](../apps/integration/main.ts) は `?bookmarks=1` の場合だけ有効にします。専用の JS は「しおり」またはコメントの「ここにしおり」の初回操作で読み込みます。保存先の読取は再開、保存、解除を実行するまで行いません。ホストが機能を明示的に提供し、v1 で `listAround` が利用可能な場合に有効化してください。
+
+```ts
+import { bookmarkFeatures } from '@timelinekit/core/controller/bookmark';
+import { mountBookmarkControls } from '@timelinekit/element/bookmark';
+
+const features = bookmarkFeatures(provider, store, canChangePersonalSettings);
+if (features.resume) {
+  const controls = mountBookmarkControls(toolbar, {
+    scope, accessVersion, store, navigation, signal: navigation.signal,
+    allowChanges: features.save, locale: 'ja',
+    onAccessLost: discardTimelineAndDrafts,
+  });
+  const existing = timeline.entryActions;
+  timeline.entryActions = (entry, context) => {
+    const actions = existing?.(entry, context) ?? [];
+    const action = controls.action(entry);
+    return action ? [...actions, action] : actions;
+  };
+  navigation.signal.addEventListener('abort', () => {
+    timeline.entryActions = existing;
+  }, { once: true });
+}
+```
+
+- `scope` と `accessVersion` は一覧を取得した接続の値に固定します。操作中の切替では旧接続を中断し、待機中の UI 初期化も世代で照合します。失権時はホストが一覧、下書き、詳細、復帰点を破棄します。再開時は絞り込みを解除する旨をボタンで事前に伝えます。
+- 保存は表示中の参加者向けコメントでだけ許可します。編集権限と個人設定の更新権限を分離し、閲覧専用の場合は更新権限を渡しません。別の位置への上書きは確認します。独自の確認画面は `confirmReplace` で指定できます。応答を見失った場合は「保存結果を確認」で同じ操作を再送します。
+- [参照ホスト](../examples/host/src/bookmark-storage.ts) は作成時に `bookmarks: { canChange(viewerKey, scope) { … } }` を指定すると有効になります。`GET` と `POST` は v1 では `/api/timeline/bookmark`、v2 では `/api/v2/timeline/bookmark` です。本人はセッションから決めます。保存には CSRF トークン、`accessVersion`、`expectedRevision`、`operationId` と `target` が必要です。解除時は `target: null` を送ります。本文や個人名を載せません。
+- [単独の HTTP クライアント](../examples/host/src/bookmark-http-client.ts) には `{ scope, baseUrl, csrfToken }` を渡します。参照アプリでは代わりに [既存の通信処理](../examples/host/src/http-provider.ts) を `bindBookmarkStore` に渡し、読取処理の重複を省きます。読取専用ではトークンを省略できます。
+- [v2 の動作例](../adapters/nobita/test/m7-http-browser.mjs) ではクライアントと操作部の両方で `conversation: true` を指定し、`navigation: view`、`onAccessLost: view.revokeAccess` を渡して `view.registerSensitive(controls)` に登録します。保存はホストの行ボタンから `controls.save({ entryId, parentEntryId, projectionVersion })` を呼びます。親 ID は返信の場合だけ渡します。親が削除済みでも閲覧可能な返信は対象です。非開示の親や返信は再開できません。
+
+[受け入れ試験と配布サイズ](measurements/v0.5-m3.md)
+
 ## 「最近の変更」から移動して戻る
 
 1. ホストで初期の表示設定と絞り込みを揃えます。例では「コメントのみ」のときに `data-comments-only` を付け、`filter = { eventTypes: ['comment.created'] }` を指定します。この属性はホストが管理します。

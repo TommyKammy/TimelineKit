@@ -98,12 +98,12 @@ export function writeStatusError(status: number): HostError {
 }
 
 /** Same-origin root and immutable scope shared by the v2 reference clients. */
-export function scopedRoutes(options: { baseUrl?: string; scope: ReadonlyScope }) {
+export function scopedRoutes(options: { baseUrl?: string; scope: ReadonlyScope }, allowPrefix = false) {
   const origin = typeof location === 'undefined' ? options.baseUrl : location.origin;
   if (!origin) throw error('CONTRACT_INVALID');
   const base = new URL(options.baseUrl ?? origin, origin);
   if (base.origin === 'null' || base.origin !== new URL(origin).origin ||
-      base.pathname !== '/' || base.search || base.hash || base.username || base.password)
+      (allowPrefix ? !base.pathname.endsWith('/') : base.pathname !== '/') || base.search || base.hash || base.username || base.password)
     throw error('CONTRACT_INVALID');
   const scope = Object.freeze({
     tenantId: options.scope.tenantId,
