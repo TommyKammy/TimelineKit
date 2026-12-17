@@ -2,7 +2,7 @@
 
 対象は `<timeline-kit>` または `createTimeline` を使い、ホストが「コメントのみ」「すべての活動」を切り替える画面です。Prood では、集計から最初の活動に移動した直後にホストが辞書を差し替え、フォーカスのある行が DOM から外れました。**移動の成功と、ホストの描画完了後のフォーカスを別々に確認します。**
 
-[動作例](../examples/task-pane/discussion-mode.ts) は v0.5 開発版の任意入口 `@timelinekit/element/navigation` を使います。公開済みの v0.4.0 を使用中の場合は [v0.4 向けの例](https://github.com/TommyKammy/TimelineKit/blob/9a6eba03233a1b532bac6743fc06dd319ab36b32/examples/task-pane/discussion-mode.ts) を参照してください。従来のホスト側のフォーカス復元は共通ヘルパーと二重に実行しないでください。
+[動作例](../examples/task-pane/discussion-mode.ts) は v0.5.0の任意入口 `@timelinekit/element/navigation` を使います。公開済みの v0.4.0 を使用中の場合は [v0.4 向けの例](https://github.com/TommyKammy/TimelineKit/blob/9a6eba03233a1b532bac6743fc06dd319ab36b32/examples/task-pane/discussion-mode.ts) を参照してください。従来のホスト側のフォーカス復元は共通ヘルパーと二重に実行しないでください。
 
 ## 複数の操作で移動元を共有する
 
@@ -55,7 +55,7 @@ v0.5 M3-1 以降の標準 UI は、「最新を表示」を押したときだけ
 
 ## 自分用のしおりを組み込む
 
-v0.5 開発版の任意機能です。[参照アプリ](../apps/integration/main.ts) は `?bookmarks=1` の場合だけ有効にします。専用の JS は「しおり」またはコメントの「ここにしおり」の初回操作で読み込みます。保存先の読取は再開、保存、解除を実行するまで行いません。ホストが機能を明示的に提供し、v1 で `listAround` が利用可能な場合に有効化してください。
+v0.5.0の任意機能です。[参照アプリ](../apps/integration/main.ts) は `?bookmarks=1` の場合だけ有効にします。専用の JS は「しおり」またはコメントの「ここにしおり」の初回操作で読み込みます。保存先の読取は再開、保存、解除を実行するまで行いません。ホストが機能を明示的に提供し、v1 で `listAround` が利用可能な場合に有効化してください。
 
 ```ts
 import { bookmarkFeatures } from '@timelinekit/core/controller/bookmark';

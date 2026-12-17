@@ -1,6 +1,6 @@
 {
   "name": "@timelinekit/core",
-  "version": "0.5.0-rc.1",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "TimelineKit pure contracts: JSON DTO types, limits, validation result contracts, and JSON Schemas",
