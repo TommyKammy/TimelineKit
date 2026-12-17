@@ -167,6 +167,23 @@ describe('static property sharing', () => {
     expect(sharePropertyKeys(input, {}, 40)).not.toBe(input);
   });
 
+  it('preserves null, undefined and public fields in a split viewer entry', async () => {
+    const { optimizeOptionalBrowser, minifyWithTerser } = await optimizer();
+    const rows = Array.from({ length: 900 }, (_, i) =>
+      '{bookmarkRevision:input.bookmarkRevision,missing:null,empty:void 0,index:' + i + '}');
+    const source = 'export function view(input){return [' + rows.join(',') + ']}';
+    const input = await minifyWithTerser(source);
+    expect(input.length).toBeGreaterThan(32768);
+    expect(input.length).toBeLessThan(262144);
+    const output = await optimizeOptionalBrowser(source, { entryWithoutImporters: true });
+    expect(gzipSync(output).length).toBeLessThanOrEqual(gzipSync(input).length);
+    const url = 'data:text/javascript;base64,' + Buffer.from(output).toString('base64');
+    const { view } = await import(/* @vite-ignore */ url);
+    expect(view({ bookmarkRevision: 7 })).toStrictEqual(rows.map((_, index) => ({
+      bookmarkRevision: 7, missing: null, empty: undefined, index,
+    })));
+  });
+
   it('preserves distant and clustered keys across multiple compression windows', async () => {
     const { optimizeOptionalBrowser, minifyWithTerser } = await optimizer();
     const rows = Array.from({ length: 12 }, (_, index) =>

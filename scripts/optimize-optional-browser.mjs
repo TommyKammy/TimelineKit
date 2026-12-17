@@ -154,7 +154,9 @@ export async function optimizeOptionalBrowser(source, options) {
       [18, 65536, false, true], [14, 131072, false, true]);
   }
   if (best.length >= 32768 && best.length <= 262144) {
-    candidates.push([40], [30, 0, true]);
+    // Split viewer chunks also reuse primitive values. Try both a single
+    // DEFLATE window (last use) and two windows (first use).
+    candidates.push([40], [30, 0, true], [40, 32768, true, true], [50, 65536, false, true]);
     if (options?.entryWithoutImporters) candidates.push([40, 0, true]);
   }
   for (const args of candidates) {

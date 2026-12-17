@@ -105,10 +105,13 @@ export function mountBookmarkControls(container: HTMLElement, options: BookmarkO
     message(checking);
     try {
       if (!pending) {
+        const root = group.getRootNode() as Document | ShadowRoot;
+        const focused = root.activeElement;
         const snapshot = target === undefined || !known ? await read() : known;
         if (signal.aborted || !snapshot) return;
         const saved = snapshot.target;
         if (target === undefined) {
+          if (root.activeElement !== focused && doc.activeElement !== doc.body) return message('');
           if (!saved) return message(writable ? hint : empty);
           const result = await navigation.revealEntry(saved, { signal, clearFilter: true, revalidate: true });
           if (signal.aborted) return;
@@ -150,6 +153,7 @@ export function mountBookmarkControls(container: HTMLElement, options: BookmarkO
       } else message(pending ? unknown : failed);
     } finally {
       busy = false;
+      if (!pending && retry.matches(':focus')) resume.focus({ preventScroll: true });
       retry.hidden = !pending;
     }
   }

@@ -275,11 +275,18 @@ for (const kind of ['setupElement', 'setupFunctional'] as const) {
       const aborted = request.aborted;
       const restored = !!view.findVisibleEntry(first.id);
       await view.revealEntry({entryId: 'anchor'});
+      const other = document.createElement('input');
+      document.body.append(other);
+      const loading = view.showNewer();
+      other.focus();
+      release();
+      statuses.push((await loading).status);
+      const keptFocus = document.activeElement === other;
       h.provider.listNewer = async () => { throw { code: 'ACCESS_DENIED' }; };
       await view.showNewer();
-      return { statuses, aborted, restored, anchor: !!view.findVisibleEntry('anchor'), late: !!view.findVisibleEntry('late') };
+      return { statuses, aborted, restored, keptFocus, anchor: !!view.findVisibleEntry('anchor'), late: !!view.findVisibleEntry('late') };
     });
-    expect(result).toEqual({statuses: ['unsupported','shown','shown','cancelled'], aborted: true, restored: true,
+    expect(result).toEqual({statuses: ['unsupported','shown','shown','cancelled','shown'], aborted: true, restored: true, keptFocus: true,
       anchor: false, late: false});
   });
 }
