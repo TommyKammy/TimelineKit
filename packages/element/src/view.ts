@@ -49,6 +49,8 @@ import { createTranslator, type Translate } from './i18n.js';
 import { TimelineComposer } from './composer.js';
 import { buildTimelineStatus } from './status.js';
 
+const rowKey = (entry: Pick<TimelineEntry, 'id' | 'projectionVersion'>) => `${entry.id}\u0000${entry.projectionVersion}`;
+
 /**
  * Event types that have a standard representation. Any other authorized
  * `eventType` (and no host renderer) falls back to the authorized `summary`
@@ -102,7 +104,6 @@ type Position = Partial<EntryTarget> & {
 };
 
 type Row = {
-  readonly key: string;
   readonly entry: TimelineEntry;
   readonly li: HTMLLIElement;
   readonly dayKey: string;
@@ -241,10 +242,12 @@ export class TimelineView {
   readonly #rows = new Map<string, Row>();
   readonly #expand = new WeakMap<HTMLElement, () => void>();
   readonly #newer = createElement('button', 'load-newer');
+  #latest: { scroller: HTMLElement; top: number } | undefined;
   readonly navigation = createEntryNavigation<Position>(
     () => this.#position(),
     (target, options, restore) => this.#move(target, options, restore),
     async options => {
+      this.#latest = undefined;
       const controller = this.#controller;
       if (!controller) return { status: 'cancelled' };
       const anchor = controller.getState().entries[0]?.id;
@@ -400,9 +403,12 @@ export class TimelineView {
     this.#loadOlderButton.addEventListener('click', () => {
       this.#run(() => this.#controller?.loadMore());
     });
-    this.#latestButton.addEventListener('click', () => {
-      this.#run(() => this.#controller?.refresh());
-    });
+    const reset = this.navigation.reset;
+    this.navigation.reset = () => {
+      this.#latest = undefined;
+      reset();
+    };
+    this.#latestButton.onclick = () => this.#run(() => this.#showLatest());
     this.#filterSelect.addEventListener('change', () => {
       const value = this.#filterSelect.value;
       if (value === MULTIPLE_FILTER_VALUE) {
@@ -645,6 +651,8 @@ export class TimelineView {
       this.#resumePending = true;
       return;
     }
+    // Check before reconciliation: replacing a window can itself change scrollTop.
+    if (this.#latest && this.#latest.scroller.scrollTop !== this.#latest.top) this.#latest = undefined;
     const serial = (this.#renderSerial += 1);
     // Group reconciliation may move a focused row between date sections. Keep
     // the legal, still-connected focus target; never restore focus to a row
@@ -698,7 +706,7 @@ export class TimelineView {
     const desired: Row[] = [];
     const seen = new Set<string>();
     for (const entry of state.entries) {
-      const key = `${entry.id}\u0000${entry.projectionVersion}`;
+      const key = rowKey(entry);
       if (seen.has(key)) {
         continue;
       }
@@ -760,8 +768,45 @@ export class TimelineView {
   findVisibleEntry(entryId: string): HTMLElement | null {
     const entry = this.#controller?.getState().entries.find(item => item.id === entryId);
     if (entry?.contentState !== 'visible') return null;
-    const row = this.#rows.get(`${entry.id}\u0000${entry.projectionVersion}`);
-    return row && this.#listEl.contains(row.li) ? row.li : null;
+    const row = this.#rows.get(rowKey(entry))?.li;
+    return row && this.#listEl.contains(row) ? row : null;
+  }
+
+  /** Only explicit latest navigation moves the viewport. An ordinary refresh
+   * has the same data semantics but must leave the reader where they are. */
+  async #showLatest(): Promise<void> {
+    const controller = this.#controller;
+    if (!controller) return;
+    const { list } = controller.getState().generations;
+    const scroller = this.#scrollParent();
+    const focused = this.#deepActiveElement() === this.#latestButton;
+    const request = { scroller, top: scroller.scrollTop };
+    this.#latest = request;
+    // Loading can collapse host panels. Let native scroll anchoring settle
+    // before measuring whether the user scrolled while the response was pending.
+    const refresh = controller.refresh();
+    request.top = scroller.scrollTop;
+    await refresh;
+    if (this.#latest !== request) return;
+    this.#latest = undefined;
+
+    // refresh also resolves on failure and supersession. The view subscribes
+    // synchronously, so the matching ready page has already been rendered.
+    const state = controller.getState();
+    if (this.#controller !== controller || state.generations.list !== list + 1 ||
+        state.phase !== 'ready' || state.stale || state.error) return;
+    const entry = state.entries.find(item => item.contentState === 'visible');
+    const row = entry && this.#rows.get(rowKey(entry))?.li;
+    const active = this.#deepActiveElement();
+    if (!row?.isConnected || (active && active !== document.body && active !== this.#latestButton)) return;
+    const style = getComputedStyle(scroller);
+    const height = Math.min(scroller.clientHeight, innerHeight) -
+      (parseFloat(style.scrollPaddingTop) || 0) - (parseFloat(style.scrollPaddingBottom) || 0);
+    row.scrollIntoView({ block: row.offsetHeight > height ? 'start' : 'nearest', behavior: 'instant' });
+    if (focused) {
+      row.tabIndex = -1;
+      row.focus({ preventScroll: true });
+    }
   }
 
   #scrollParent(): HTMLElement {
@@ -782,7 +827,7 @@ export class TimelineView {
     const focus = this.#deepActiveElement();
     let first: Position | undefined;
     for (const entry of state.entries) {
-      const row = this.#rows.get(`${entry.id}\u0000${entry.projectionVersion}`);
+      const row = this.#rows.get(rowKey(entry));
       if (!row || entry.contentState !== 'visible') continue;
       const { top, bottom } = row.li.getBoundingClientRect();
       const point = { entryId: entry.id, top: top - edge, filter: state.filter,
@@ -799,6 +844,7 @@ export class TimelineView {
     restore?: Position,
   ): Promise<RevealResult> {
     const controller = this.#controller;
+    this.#latest = undefined;
     const { entryId, projectionVersion } = target;
     if (!controller || this.#destroyed || options.signal.aborted) return { status: 'cancelled' };
     const firstPage = async (restore: Position): Promise<RevealResult> => {
@@ -1170,7 +1216,6 @@ export class TimelineView {
     let destroyed = false;
     let actionRevision = 0;
     return {
-      key: `${entry.id}\u0000${entry.projectionVersion}`,
       entry,
       li,
       dayKey: dayKey(
