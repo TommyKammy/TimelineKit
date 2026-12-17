@@ -93,7 +93,15 @@ if (features.resume) {
 1. ホストで初期の表示設定と絞り込みを揃えます。例では「コメントのみ」のときに `data-comments-only` を付け、`filter = { eventTypes: ['comment.created'] }` を指定します。この属性はホストが管理します。
 2. 認証済みの Provider で `historyFeatures(provider, pageSize).summary` を確認します。利用者がボタンを押した時点で初めて `@timelinekit/element/history` を読み込みます。読込後に接続、コントローラー、アクセス世代が同じことを確認します。
 3. 集計からの移動は、パネルから受け取った `revalidate`、`clearFilter`、`signal` をそのまま `revealEntry` に渡します。表示済みの行でも再認可が必要です。成功時だけ最初の移動元モードを記録し、すべての活動に切り替えます。ここで `filter` を再設定すると追加の取得が走るため、絞り込みは SDK に任せます。
-4. 「元の表示に戻る」では `restorePosition()` が `shown` を返してから移動元モードを復元します。現在と同じモードなら `controls` と `dictionary` の代入を省きます。必要な再認可や履歴の再取得は省きません。
+4. 「元の表示に戻る」では `await navigation.restorePosition()` を呼びます。`bindHostNavigation` が元の絞り込みと行位置を復元し、モードが異なるときだけ `applyMode` を呼びます。`controls`、`dictionary`、表示属性の変更はこの中で完了させます。結果が `shown` または復帰元の消失を示す `unavailable` なら、`await` の直後に復帰ボタンを隠せます。
+
+### 再描画後の表示位置を確認する
+
+[Issue #27](https://github.com/TommyKammy/TimelineKit/issues/27) の修正を含む版では、復帰後の次の描画フレームで、同じスクロール領域内の元の行を ID から探し直します。領域上端からの相対位置が 1 CSS px 以上ずれていれば、その差だけを一度補正します。この処理による再取得や再フォーカスはありません。手動スクロール、別の移動、キャンセル、閲覧権限の変更、行の消失があれば補正を見送ります。
+
+ホストはスクロール領域を維持し、遅延描画がある場合は DOM への反映まで `applyMode` で待ってください。次のフレームより後のレイアウト変化は追跡しません。公開済みの v0.5.0 で WebKit の位置ずれを回避する場合は、復帰中に限り辞書更新の直前と直後に `void toolbar.offsetHeight` でレイアウトを確定します。
+
+[回帰試験](../test/browser/host-navigation.spec.ts) では、集計ボタンにフォーカスを置いたまま離れたコメントを中央に表示し、先頭への移動と復帰を行います。辞書更新と復帰ボタンの非表示が反映された後に、ボタンへのフォーカス、コメントの可視性、移動前との位置の差（2 CSS px 未満）を別々に確認します。
 
 ### Web Component と集計パネルの接続
 

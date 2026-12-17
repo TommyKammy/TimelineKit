@@ -97,6 +97,10 @@ export type TimelineDispatch = <K extends TimelineDomEventName>(
 let viewSerial = 0;
 let bodySerial = 0;
 
+// Internal handoff for a single host-bound restore. The public result stays
+// serializable and no DOM references are kept on the saved position.
+export type RestoreLayout = { align?: () => void };
+
 type Position = Partial<EntryTarget> & {
   filter: TimelineControllerState['filter'];
   top: number;
@@ -242,12 +246,13 @@ export class TimelineView {
   readonly #rows = new Map<string, Row>();
   readonly #expand = new WeakMap<HTMLElement, () => void>();
   readonly #newer = createElement('button', 'load-newer');
-  #latest: { scroller: HTMLElement; top: number } | undefined;
+  // Only the last scroll operation may still adjust the viewport.
+  #pendingScroll: { scroller: HTMLElement; top: number } | RestoreLayout | undefined;
   readonly navigation = createEntryNavigation<Position>(
     () => this.#position(),
     (target, options, restore) => this.#move(target, options, restore),
     async options => {
-      this.#latest = undefined;
+      this.#pendingScroll = undefined;
       const controller = this.#controller;
       if (!controller) return { status: 'cancelled' };
       const canFocus = this.#trackFocus();
@@ -406,7 +411,7 @@ export class TimelineView {
     });
     const reset = this.navigation.reset;
     this.navigation.reset = () => {
-      this.#latest = undefined;
+      this.#pendingScroll = undefined;
       reset();
     };
     this.#latestButton.onclick = () => this.#run(() => this.#showLatest());
@@ -554,6 +559,11 @@ export class TimelineView {
     if (this.#destroyed) {
       return;
     }
+    // WebKit can clamp scrollTop to the temporarily empty list when a
+    // control change and a row rebuild share one layout. Isolate that
+    // rebuild only while the host is restoring the presentation.
+    const restoring = this.#pendingScroll && 'align' in this.#pendingScroll;
+    if (restoring) void this.#root.offsetHeight;
     this.#settings = settings;
     this.#translate = createTranslator(settings.dictionary);
     this.#suspended = true;
@@ -578,6 +588,7 @@ export class TimelineView {
         this.render(latest);
       }
     }
+    if (restoring) void this.#root.offsetHeight;
   }
 
   destroy(): void {
@@ -653,7 +664,8 @@ export class TimelineView {
       return;
     }
     // Check before reconciliation: replacing a window can itself change scrollTop.
-    if (this.#latest && this.#latest.scroller.scrollTop !== this.#latest.top) this.#latest = undefined;
+    const pending = this.#pendingScroll;
+    if (pending && 'scroller' in pending && pending.scroller.scrollTop !== pending.top) this.#pendingScroll = undefined;
     const serial = (this.#renderSerial += 1);
     // Group reconciliation may move a focused row between date sections. Keep
     // the legal, still-connected focus target; never restore focus to a row
@@ -782,14 +794,14 @@ export class TimelineView {
     const scroller = this.#scrollParent();
     const focused = this.#deepActiveElement() === this.#latestButton;
     const request = { scroller, top: scroller.scrollTop };
-    this.#latest = request;
+    this.#pendingScroll = request;
     // Loading can collapse host panels. Let native scroll anchoring settle
     // before measuring whether the user scrolled while the response was pending.
     const refresh = controller.refresh();
     request.top = scroller.scrollTop;
     await refresh;
-    if (this.#latest !== request) return;
-    this.#latest = undefined;
+    if (this.#pendingScroll !== request) return;
+    this.#pendingScroll = undefined;
 
     // refresh also resolves on failure and supersession. The view subscribes
     // synchronously, so the matching ready page has already been rendered.
@@ -851,11 +863,11 @@ export class TimelineView {
 
   async #move(
     target: EntryTarget | Position,
-    options: RevealOptions & { signal: AbortSignal },
+    options: RevealOptions & { signal: AbortSignal; restoreLayout?: RestoreLayout },
     restore?: Position,
   ): Promise<RevealResult> {
     const controller = this.#controller;
-    this.#latest = undefined;
+    this.#pendingScroll = undefined;
     const { entryId, projectionVersion } = target;
     if (!controller || this.#destroyed || options.signal.aborted) return { status: 'cancelled' };
     const canFocus = this.#trackFocus();
@@ -897,8 +909,23 @@ export class TimelineView {
     row.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     if (restore) {
       const scroller = this.#scrollParent();
-      const edge = scroller === document.documentElement ? 0 : scroller.getBoundingClientRect().top;
-      scroller.scrollBy({ top: row.getBoundingClientRect().top - edge - restore.top, behavior: 'instant' });
+      const align = (anchor: HTMLElement) => {
+        const edge = scroller === document.documentElement ? 0 : scroller.getBoundingClientRect().top;
+        const top = anchor.getBoundingClientRect().top - edge - restore.top;
+        if (Math.abs(top) >= 1) scroller.scrollBy({ top, behavior: 'instant' });
+      };
+      align(row);
+      const layout = options.restoreLayout;
+      if (layout) {
+        this.#pendingScroll = layout;
+        const top = scroller.scrollTop;
+        layout.align = () => {
+          if (this.#pendingScroll !== layout) return;
+          this.#pendingScroll = undefined;
+          const anchor = this.findVisibleEntry(entryId);
+          if (anchor?.isConnected && scroller.scrollTop === top && scroller === this.#scrollParent()) align(anchor);
+        };
+      }
     }
     const focus = restore?.focus?.deref();
     if (options.focus !== false && !options.signal.aborted)
