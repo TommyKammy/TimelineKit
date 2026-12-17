@@ -1,0 +1,435 @@
+{
+  "date": "2026-12-17",
+  "timelineKitBase": "8b60d9b509ed303b43ca436be6c9fdaed00659bc",
+  "proodMain": "b9c44ee7eaee11b0ad070218bcc481e0884f6545",
+  "nobita": "d8ea07e97ce31a320ef426c399196e0fe53af403",
+  "browsers": {
+    "chrome": "159.0.8154.59",
+    "chromium": "159.0.8154.6",
+    "firefox": "159.0",
+    "webkit": "27.2"
+  },
+  "chromeSoak": {
+    "iterations": 5001,
+    "elapsedMs": 304782,
+    "peakEntries": 7,
+    "peakBytes": 7992,
+    "p95": 5.9,
+    "after": {
+      "entries": 6,
+      "bytes": 5768,
+      "streams": 1,
+      "starts": 10005,
+      "closed": 10004,
+      "timers": 0,
+      "urls": 0,
+      "visibility": 1,
+      "history": 1,
+      "losses": 0,
+      "held": false,
+      "settled": false
+    },
+    "end": {
+      "entries": 0,
+      "bytes": 0,
+      "streams": 0,
+      "starts": 10018,
+      "closed": 10018,
+      "timers": 0,
+      "urls": 0,
+      "visibility": 0,
+      "history": 0,
+      "losses": 1,
+      "held": true,
+      "settled": true
+    }
+  },
+  "navigation": {
+    "chrome": {
+      "iterations": 100,
+      "elapsedMs": 1004,
+      "peakEntries": 7,
+      "peakBytes": 7990,
+      "p95": 5,
+      "after": {
+        "entries": 6,
+        "bytes": 5766,
+        "streams": 1,
+        "starts": 203,
+        "closed": 202,
+        "timers": 0,
+        "urls": 0,
+        "visibility": 1,
+        "history": 1,
+        "losses": 0,
+        "held": false,
+        "settled": false
+      },
+      "end": {
+        "entries": 0,
+        "bytes": 0,
+        "streams": 0,
+        "starts": 216,
+        "closed": 216,
+        "timers": 0,
+        "urls": 0,
+        "visibility": 0,
+        "history": 0,
+        "losses": 1,
+        "held": true,
+        "settled": true
+      }
+    },
+    "chromium": {
+      "iterations": 100,
+      "elapsedMs": 911,
+      "peakEntries": 7,
+      "peakBytes": 8030,
+      "p95": 4.7,
+      "after": {
+        "entries": 6,
+        "bytes": 5806,
+        "streams": 1,
+        "starts": 203,
+        "closed": 202,
+        "timers": 0,
+        "urls": 0,
+        "visibility": 1,
+        "history": 1,
+        "losses": 0,
+        "held": false,
+        "settled": false
+      },
+      "end": {
+        "entries": 0,
+        "bytes": 0,
+        "streams": 0,
+        "starts": 220,
+        "closed": 220,
+        "timers": 0,
+        "urls": 0,
+        "visibility": 0,
+        "history": 0,
+        "losses": 1,
+        "held": true,
+        "settled": true
+      }
+    },
+    "firefox": {
+      "iterations": 100,
+      "elapsedMs": 1406,
+      "peakEntries": 7,
+      "peakBytes": 8034,
+      "p95": 8,
+      "after": {
+        "entries": 6,
+        "bytes": 5810,
+        "streams": 1,
+        "starts": 203,
+        "closed": 202,
+        "timers": 0,
+        "urls": 0,
+        "visibility": 1,
+        "history": 1,
+        "losses": 0,
+        "held": false,
+        "settled": false
+      },
+      "end": {
+        "entries": 0,
+        "bytes": 0,
+        "streams": 0,
+        "starts": 216,
+        "closed": 216,
+        "timers": 0,
+        "urls": 0,
+        "visibility": 0,
+        "history": 0,
+        "losses": 1,
+        "held": true,
+        "settled": true
+      }
+    },
+    "webkit": {
+      "iterations": 100,
+      "elapsedMs": 1241,
+      "peakEntries": 7,
+      "peakBytes": 8040,
+      "p95": 7,
+      "after": {
+        "entries": 6,
+        "bytes": 5816,
+        "streams": 1,
+        "starts": 203,
+        "closed": 202,
+        "timers": 0,
+        "urls": 0,
+        "visibility": 1,
+        "history": 1,
+        "losses": 0,
+        "held": false,
+        "settled": false
+      },
+      "end": {
+        "entries": 0,
+        "bytes": 0,
+        "streams": 0,
+        "starts": 216,
+        "closed": 216,
+        "timers": 0,
+        "urls": 0,
+        "visibility": 0,
+        "history": 0,
+        "losses": 1,
+        "held": true,
+        "settled": true
+      }
+    }
+  },
+  "bookmarkSoak": {
+    "chrome": {
+      "cycles": 100,
+      "resumeWithDriverP95ms": 37,
+      "reads": 102,
+      "writes": 200,
+      "around": 200,
+      "newer": 100,
+      "nodesAfterRemoval": [
+        153
+      ]
+    },
+    "chromium": {
+      "cycles": 100,
+      "resumeWithDriverP95ms": 40,
+      "reads": 102,
+      "writes": 200,
+      "around": 200,
+      "newer": 100,
+      "nodesAfterRemoval": [
+        153
+      ]
+    },
+    "firefox": {
+      "cycles": 100,
+      "resumeWithDriverP95ms": 40,
+      "reads": 102,
+      "writes": 200,
+      "around": 200,
+      "newer": 100,
+      "nodesAfterRemoval": [
+        153
+      ]
+    },
+    "webkit": {
+      "cycles": 100,
+      "resumeWithDriverP95ms": 47,
+      "reads": 102,
+      "writes": 200,
+      "around": 200,
+      "newer": 100,
+      "nodesAfterRemoval": [
+        153
+      ]
+    }
+  },
+  "macOS": {
+    "version": "27.2.1",
+    "input": "Japanese Romaji",
+    "fields": {
+      "standard": {
+        "updates": 9,
+        "committed": "日本語",
+        "posts": 0
+      },
+      "reply": {
+        "updates": 9,
+        "committed": "日本語",
+        "posts": 0
+      },
+      "search": {
+        "updates": 9,
+        "committed": "日本語",
+        "posts": 0
+      },
+      "bookmarkIME": {
+        "updates": 9,
+        "committed": "日本語",
+        "posts": 0,
+        "focusDuringDelayedRead": true,
+        "anchorRequests": 0
+      }
+    },
+    "voiceOverCaptions": [
+      "save",
+      "resume with filter notice",
+      "destination row",
+      "newer",
+      "return",
+      "resume after return",
+      "remove",
+      "removed"
+    ],
+    "restored": true
+  },
+  "bookmarkAxe": {
+    "version": "4.12.1",
+    "states": [
+      "open",
+      "save",
+      "resume"
+    ],
+    "colorScheme": [
+      "light",
+      "dark"
+    ],
+    "forcedColors": [
+      "active",
+      "none"
+    ],
+    "widthsPx": [
+      320,
+      390,
+      640
+    ],
+    "zoomAt640": 2,
+    "cases": 36,
+    "passesPerCase": 22,
+    "violations": 0,
+    "incomplete": 0,
+    "overflow": 0
+  },
+  "tests": {
+    "unit": 1048,
+    "browser": {
+      "passed": 622,
+      "skipped": 2
+    },
+    "integrationWithSoak": {
+      "passed": 94,
+      "skipped": 2
+    },
+    "chromeBookmark": 7
+  },
+  "sdk": {
+    "node": "v26.13.0",
+    "zlib": "1.3.2.1-motley-456ae73",
+    "standardGzipLevel9": [
+      6141,
+      16621,
+      39859
+    ],
+    "plainGzip": 31795,
+    "configurations": {
+      "off": {
+        "bytes": 192856,
+        "delta": 161061,
+        "br": 162202
+      },
+      "navigation": {
+        "bytes": 193706,
+        "delta": 161911,
+        "br": 162820
+      },
+      "bookmark": {
+        "bytes": 195467,
+        "delta": 163672,
+        "br": 164378
+      }
+    },
+    "splitGzip": {
+      "initial": 60959,
+      "reply": 86095,
+      "other": 43693,
+      "total": 190747
+    },
+    "splitBrotli": {
+      "initial": 53701,
+      "reply": 74883,
+      "other": 38372,
+      "total": 166956
+    },
+    "bookmark": {
+      "initial": 36029,
+      "lazy": 3782,
+      "lazyBr": 3302,
+      "initialRequests": 3,
+      "lazyRequests": 4,
+      "integration": {
+        "initial": 40812,
+        "lazy": 3638,
+        "initialBr": 35908,
+        "lazyBr": 3207,
+        "initialRequests": 2,
+        "lazyRequests": 1
+      }
+    },
+    "summaryGzip": 2607
+  },
+  "prood": {
+    "temporaryPackages": [
+      {
+        "name": "@timelinekit/core",
+        "version": "0.5.0-m5-1.local.2",
+        "tarball": "timelinekit-core-0.5.0-m5-1.local.2.tgz",
+        "bytes": 143323,
+        "sha256": "92a557133becb5e080f40e1ce3782d4edd5b208075353ea9a27e363cc650cd3e"
+      },
+      {
+        "name": "@timelinekit/element",
+        "version": "0.5.0-m5-1.local.2",
+        "tarball": "timelinekit-element-0.5.0-m5-1.local.2.tgz",
+        "bytes": 100563,
+        "sha256": "ad7209c2f37f5359e81b2a25f5a770eddfa6c69e6b2c35e8f7db11d02cc1fdbd"
+      }
+    ],
+    "databases": [
+      "SQLite",
+      "PostgreSQL 16.13",
+      "PostgreSQL 18.7"
+    ],
+    "perDatabase": {
+      "contracts": 13,
+      "e2e": 23,
+      "mixedVersionSkipped": 2
+    },
+    "trials": 4,
+    "verifiedAssets": 54,
+    "delivery": {
+      "shell": {
+        "gzip": 140526,
+        "brotli": 119240,
+        "requests": 32
+      },
+      "list": {
+        "gzip": 198492,
+        "brotli": 170670,
+        "requests": 42
+      },
+      "search": {
+        "gzip": 203910,
+        "brotli": 175560,
+        "requests": 44
+      },
+      "comments": {
+        "gzip": 277928,
+        "brotli": 240248,
+        "requests": 49
+      },
+      "expanded": {
+        "gzip": 280624,
+        "brotli": 242614,
+        "requests": 50
+      },
+      "personal": {
+        "gzip": 283280,
+        "brotli": 244914,
+        "requests": 51
+      },
+      "coldResume": {
+        "gzip": 3894,
+        "brotli": 3434,
+        "requests": 2
+      }
+    }
+  }
+}

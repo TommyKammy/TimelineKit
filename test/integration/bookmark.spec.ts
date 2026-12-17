@@ -1,5 +1,5 @@
 import { test, expect, waitForTimeline } from './support/fixtures.js';
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 
 const save = (page: Page) => page.getByRole('button', { name: /ここにしおり/ });
 const status = (page: Page) => page.locator('#bookmarks output');
@@ -118,10 +118,114 @@ test('an offline read can retry, a denial clears the view, draft and private con
   await expect(page.locator('#timeline-mount textarea')).toHaveCount(0);
 });
 
+async function holdResume(page: Page) {
+  let capture!: (route: Route) => void;
+  const pending = new Promise<Route>(resolve => { capture = resolve; });
+  await page.route(path, route => capture(route), { times: 1 });
+  await control(page, 'しおりから再開').press('Enter');
+  const route = await pending;
+  expect(route.request().method()).toBe('GET');
+  const response = await route.fetch();
+  expect(response.status()).toBe(200);
+  return () => route.fulfill({ response });
+}
+
+test('typing while resume is pending keeps the composition or selection and cancels the jump', async ({
+  env, page, browserName,
+}) => {
+  await open(page, env.appUrl);
+  await save(page).last().click();
+  await expect(status(page)).toHaveText('保存しました');
+  const draft = page.locator('#timeline-mount textarea');
+  const unexpected: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (request.method() === 'POST' || url.searchParams.has('entryId')) unexpected.push(url.pathname);
+  });
+  const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : undefined;
+  try {
+    const deliver = await holdResume(page);
+    await draft.focus();
+    if (cdp) {
+      await cdp.send('Input.imeSetComposition', { text: 'にほんご', selectionStart: 4, selectionEnd: 4 });
+    } else {
+      await page.keyboard.insertText('にほんご');
+      await draft.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(1, 3));
+    }
+    await deliver();
+    await expect(status(page)).toBeEmpty();
+    await expect(draft).toBeFocused();
+    await expect(draft).toHaveValue('にほんご');
+    if (cdp) {
+      await cdp.send('Input.insertText', { text: '日本語' });
+      await expect(draft).toHaveValue('日本語');
+    } else {
+      expect(await draft.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([1, 3]);
+    }
+    expect(unexpected).toEqual([]);
+  } finally {
+    await cdp?.detach();
+  }
+});
+
+test('offline resume preserves the draft and a late read cannot jump after revocation', async ({ env, page }) => {
+  await open(page, env.appUrl);
+  const draft = page.locator('#timeline-mount textarea');
+  const resume = control(page, 'しおりから再開');
+  await save(page).last().click();
+  await expect(status(page)).toHaveText('保存しました');
+  await draft.fill('再開しても残す下書き');
+  const requests: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/timeline/bookmark')) requests.push(request.method());
+    if (url.pathname.endsWith('/timeline') && url.searchParams.has('entryId')) requests.push('anchor');
+  });
+  await page.context().setOffline(true);
+  try {
+    await resume.press('Enter');
+    await expect(status(page)).toContainText('通信に失敗');
+    await expect(draft).toHaveValue('再開しても残す下書き');
+  } finally {
+    await page.context().setOffline(false);
+  }
+  expect(requests).not.toContain('POST');
+  expect(requests).not.toContain('anchor');
+  requests.length = 0;
+  await resume.press('Enter');
+  await expect(status(page)).toHaveText('再開しました');
+  await control(page, '元の表示に戻る').press('Enter');
+  await expect(resume).toBeFocused();
+  await expect(draft).toHaveValue('再開しても残す下書き');
+  expect(requests).toEqual(['GET', 'anchor', 'anchor']);
+
+  // Hold a real authorized snapshot until the server has revoked the viewer.
+  requests.length = 0;
+  const deliver = await holdResume(page);
+  try {
+    await env.action('set-access', { role: 'agent', record: 'incident', read: [], comment: [] });
+    await expect(resume).toHaveCount(0);
+    await expect(page.locator('[part~=entry]')).toHaveCount(0);
+    await expect(draft).toHaveCount(0);
+  } finally {
+    await deliver();
+  }
+  await expect(status(page)).toHaveCount(0);
+  await expect(page.locator('[part~=entry]')).toHaveCount(0);
+  await env.action('set-access', {
+    role: 'agent', record: 'incident', read: ['participants', 'internal'], comment: ['participants', 'internal'],
+  });
+  await expect(draft).toHaveValue('');
+  await expect(save(page)).toHaveCount(2);
+  await expect(resume).toHaveCount(0);
+  expect(requests).toEqual(['GET']);
+});
+
 if (process.env.TIMELINEKIT_BOOKMARK_SOAK === '1') {
   test('100 explicit save, resume, advance, return and remove cycles', async ({ env, page }) => {
     test.setTimeout(180_000);
     const timings: number[] = [];
+    const sizes = new Set<number>();
     let reads = 0, writes = 0, around = 0, newer = 0;
     page.on('request', request => {
       const url = new URL(request.url());
@@ -136,7 +240,15 @@ if (process.env.TIMELINEKIT_BOOKMARK_SOAK === '1') {
     const row = page.locator('[part~=comment]').filter({ hasText: '画面が固まって' });
     const resume = control(page, 'しおりから再開');
     for (let i = 0; i < 100; i++) {
-      if (i === 50) await open(page, env.appUrl);
+      if (i === 50) {
+        await env.action('set-access', { role: 'agent', record: 'incident', read: [], comment: [] });
+        await expect(resume).toHaveCount(0);
+        await expect(page.locator('[part~=entry]')).toHaveCount(0);
+        await env.action('set-access', {
+          role: 'agent', record: 'incident', read: ['participants', 'internal'], comment: ['participants', 'internal'],
+        });
+        await open(page, env.appUrl);
+      }
       await row.getByRole('button', { name: /ここにしおり/ }).press('Enter');
       await expect(status(page)).toHaveText('保存しました');
       const before = { reads, around };
@@ -154,12 +266,14 @@ if (process.env.TIMELINEKIT_BOOKMARK_SOAK === '1') {
       await control(page, 'しおりを外す').press('Enter');
       await expect(status(page)).toHaveText('解除しました');
       await expect(save(page)).toHaveCount(2);
+      sizes.add(await page.locator('#bookmarks *, #timeline-mount *').count());
     }
+    expect(sizes.size).toBe(1);
     expect(writes).toBe(200);
     // Both resume and return re-fetch a window. Count the two separately from newer.
     expect(around).toBe(200);
     expect(reads).toBe(102);
     expect(newer).toBe(100);
-    console.log({ resumeWithDriverP95ms: timings.sort((a, b) => a - b)[94], reads, writes, around, newer });
+    console.log({ browser: test.info().project.name, nodes: [...sizes], resumeWithDriverP95ms: timings.sort((a, b) => a - b)[94], reads, writes, around, newer });
   });
 }

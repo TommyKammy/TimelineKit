@@ -204,6 +204,25 @@ export async function verifySession({ browser, engine, host, server, scope, auth
         lease.release();
       }
     }), [true, false, 8 * 1024 * 1024]);
+    // Fill the remaining slots beside the live surfaces. A failed replacement
+    // must preserve both the accepted IDs and their byte accounting.
+    assert.deepEqual(await page.evaluate(() => {
+      const { budget } = sessionTest.view;
+      const before = budget.usage();
+      const ids = Array.from({ length: 500 - before.entries }, (_, i) => 'slot-' + i);
+      const lease = budget.lease();
+      try {
+        return [
+          lease.replace(ids, ids.length),
+          lease.replace([...ids, 'overflow'], ids.length + 1),
+          budget.usage().entries,
+          budget.usage().bytes - before.bytes,
+        ];
+      } finally {
+        lease.release();
+      }
+    }), [true, false, 500, 500 - baseline.entries]);
+    assert.equal((await stats()).entries, baseline.entries);
     const open = await page.evaluate(() => {
       const roots = [...document.querySelectorAll('main summary')].map(item => item.closest('li').dataset);
       return roots.map(({ entryId, audience }) => sessionTest.view.openThread(entryId, audience));
