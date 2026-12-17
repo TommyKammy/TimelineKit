@@ -247,7 +247,7 @@ export class TimelineView {
   readonly #expand = new WeakMap<HTMLElement, () => void>();
   readonly #newer = createElement('button', 'load-newer');
   // Only the last scroll operation may still adjust the viewport.
-  #pendingScroll: { scroller: HTMLElement; top: number } | RestoreLayout | undefined;
+  #pendingScroll: { scroller: HTMLElement; top: number; restore?: RestoreLayout } | undefined;
   readonly navigation = createEntryNavigation<Position>(
     () => this.#position(),
     (target, options, restore) => this.#move(target, options, restore),
@@ -559,11 +559,13 @@ export class TimelineView {
     if (this.#destroyed) {
       return;
     }
-    // WebKit can clamp scrollTop to the temporarily empty list when a
-    // control change and a row rebuild share one layout. Isolate that
-    // rebuild only while the host is restoring the presentation.
-    const restoring = this.#pendingScroll && 'align' in this.#pendingScroll;
+    // WebKit can clamp scrollTop while a focused row is detached. Treat
+    // only the synchronous rebuild as layout drift, never a scroll made
+    // before it starts or while awaiting the host's next frame.
+    const pending = this.#pendingScroll;
+    const restoring = pending?.restore?.align;
     if (restoring) void this.#root.offsetHeight;
+    const held = restoring && pending.scroller.scrollTop === pending.top;
     this.#settings = settings;
     this.#translate = createTranslator(settings.dictionary);
     this.#suspended = true;
@@ -588,7 +590,12 @@ export class TimelineView {
         this.render(latest);
       }
     }
-    if (restoring) void this.#root.offsetHeight;
+    if (restoring) {
+      // Reading scrollTop alone may return the old value until WebKit
+      // lays out the replacement rows.
+      void this.#root.offsetHeight;
+      if (held) pending.top = pending.scroller.scrollTop;
+    }
   }
 
   destroy(): void {
@@ -665,7 +672,7 @@ export class TimelineView {
     }
     // Check before reconciliation: replacing a window can itself change scrollTop.
     const pending = this.#pendingScroll;
-    if (pending && 'scroller' in pending && pending.scroller.scrollTop !== pending.top) this.#pendingScroll = undefined;
+    if (pending && !pending.restore && pending.scroller.scrollTop !== pending.top) this.#pendingScroll = undefined;
     const serial = (this.#renderSerial += 1);
     // Group reconciliation may move a focused row between date sections. Keep
     // the legal, still-connected focus target; never restore focus to a row
@@ -917,13 +924,12 @@ export class TimelineView {
       align(row);
       const layout = options.restoreLayout;
       if (layout) {
-        this.#pendingScroll = layout;
-        const top = scroller.scrollTop;
+        const pending = this.#pendingScroll = { scroller, top: scroller.scrollTop, restore: layout };
         layout.align = () => {
-          if (this.#pendingScroll !== layout) return;
+          if (this.#pendingScroll !== pending) return;
           this.#pendingScroll = undefined;
           const anchor = this.findVisibleEntry(entryId);
-          if (anchor?.isConnected && scroller.scrollTop === top && scroller === this.#scrollParent()) align(anchor);
+          if (anchor?.isConnected && scroller.scrollTop === pending.top && scroller === this.#scrollParent()) align(anchor);
         };
       }
     }

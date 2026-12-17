@@ -228,7 +228,9 @@ test('blocked navigation, repeated teardown and stale resets leave the next conn
   expect(result).toEqual(['blocked', 0, 'shown', 2, 0, true]);
 });
 
-for (const action of ['restore', 'scroll', 'cancel', 'reset', 'input', 'move', 'viewer', 'remove'] as const) {
+for (const action of [
+  'restore', 'no trigger', 'scroll before redraw', 'scroll', 'cancel', 'reset', 'input', 'move', 'viewer', 'remove',
+] as const) {
   test('restore across a host redraw and toolbar resize: ' + action, async ({ page }) => {
     await openFixture(page);
     const actual = await page.evaluate(async action => {
@@ -273,6 +275,10 @@ for (const action of ['restore', 'scroll', 'cancel', 'reset', 'input', 'move', '
         signal: new AbortController().signal, getMode: () => comments, modeFor: () => false,
         async applyMode(next) {
           comments = next;
+          if (next && action === 'scroll before redraw') {
+            await frame();
+            pane.scrollTop = 120;
+          }
           view.controls = { filter: !next };
           view.dictionary = { 'timeline.label': next ? 'Comments' : 'Activity' };
           if (!next) return;
@@ -287,7 +293,8 @@ for (const action of ['restore', 'scroll', 'cancel', 'reset', 'input', 'move', '
           }
         },
       });
-      bucket.focus();
+      // Programmatic navigation can start with only the document body focused.
+      if (action !== 'no trigger') bucket.focus();
       row().scrollIntoView({ block: 'center', behavior: 'instant' });
       const before = top();
       const jump = await nav.revealEntry({ entryId: 'position-0' });
@@ -310,6 +317,7 @@ for (const action of ['restore', 'scroll', 'cancel', 'reset', 'input', 'move', '
       return { before, after: top(), scroll, finalScroll: pane.scrollTop, reads,
         visible: top() >= pane.getBoundingClientRect().top && top() < pane.getBoundingClientRect().bottom,
         stopped: nav.signal.aborted, removed: !view.findVisibleEntry(reads[1]!),
+        anchorFocused: view.findVisibleEntry(reads[1]!)?.matches(':focus'),
         moved: view.findVisibleEntry('position-46')?.matches(':focus'),
         focused: document.activeElement === bucket, statuses: [jump.status, restored.status],
         draft: [input.matches(':focus'), input.value, input.selectionStart, input.selectionEnd] };
@@ -317,15 +325,16 @@ for (const action of ['restore', 'scroll', 'cancel', 'reset', 'input', 'move', '
     expect(actual.statuses).toEqual(['shown', 'shown']);
     expect(actual.reads).toHaveLength(2);
     if (action === 'input') expect(actual.draft).toEqual([true, '変換中', 1, 2]);
+    else if (action === 'no trigger') expect(actual.anchorFocused).toBe(true);
     else if (action === 'move') expect(actual.moved).toBe(true);
     else expect(actual.focused).toBe(true);
     if (action === 'viewer') expect(actual.stopped).toBe(true);
     if (action === 'remove') expect(actual.removed).toBe(true);
-    if (action === 'restore') {
+    if (action === 'restore' || action === 'no trigger') {
       expect(actual.visible).toBe(true);
       expect(Math.abs(actual.after - actual.before)).toBeLessThan(2);
     } else {
-      if (action === 'scroll') expect(actual.scroll).toBe(120);
+      if (action === 'scroll' || action === 'scroll before redraw') expect(actual.scroll).toBe(120);
       expect(actual.finalScroll).toBe(actual.scroll);
     }
   });

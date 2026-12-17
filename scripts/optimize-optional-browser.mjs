@@ -2,7 +2,7 @@
 import { lstat, readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+import { brotliCompressSync, constants, deflateRawSync, gzipSync } from 'node:zlib';
 import { minify } from 'terser';
 import { minifySync } from 'rolldown/experimental';
 import { parseAst } from 'rolldown/parseAst';
@@ -126,6 +126,51 @@ function renderKeys(code, index, minSavings, spread = 0, lastUse = false, primit
   return result + code.slice(offset);
 }
 
+// A module's top-level function declarations are initialized before evaluation.
+// Group them near each other so similar code can share a DEFLATE window.
+// Keep every executable statement in order, including all initializers.
+function groupFunctions(code, body, span) {
+  let output = '', start = 0, end = 0, functions = '', statements = '';
+  function flush() {
+    const original = code.slice(start, end);
+    let best = original;
+    if (functions && statements) {
+      const dictionary = Buffer.from(output.slice(-32768));
+      const size = text => deflateRawSync(text, { dictionary }).length;
+      let bytes = size(best);
+      for (const candidate of [functions + statements, statements + functions]) {
+        if (candidate === original) continue;
+        const length = size(candidate);
+        if (length < bytes) {
+          best = candidate;
+          bytes = length;
+        }
+      }
+    }
+    output += best;
+    start = end;
+    functions = statements = '';
+  }
+  let boundary = span;
+  for (const node of body) {
+    // Only reorder compact ASCII output with unambiguous statement
+    // boundaries. Preserve directives, comments and module edges verbatim.
+    if (node.start !== end) return code;
+    if (node.start >= boundary) {
+      flush();
+      boundary = (Math.floor(node.start / span) + 1) * span;
+    }
+    const text = code.slice(node.start, node.end);
+    if (node.type === 'FunctionDeclaration') functions += text;
+    else if (text.endsWith(';') && (node.type === 'VariableDeclaration' ||
+      (node.type === 'ExpressionStatement' && node.expression.type !== 'Literal'))) statements += text;
+    else return code;
+    end = node.end;
+  }
+  flush();
+  return output + code.slice(end);
+}
+
 export async function optimizeOptionalBrowser(source, options) {
   const code = await minifyWithTerser(source);
   // Oxc can further simplify the bundled editor. Keep the smaller gzip
@@ -170,6 +215,21 @@ export async function optimizeOptionalBrowser(source, options) {
       const length = gzipSync(candidate).length;
       if (length < bytes) {
         output = candidate;
+        bytes = length;
+      }
+    }
+  }
+  if (output.length > 262144 && !options?.entryWithoutImporters) {
+    // Dictionary estimates only rank local choices. Keep the existing
+    // artifact unless the complete file actually shrinks.
+    const original = output;
+    const { body } = parseAst(original);
+    for (const span of [40960, 81920]) {
+      const grouped = groupFunctions(original, body, span);
+      if (grouped === original) continue;
+      const length = gzipSync(grouped).length;
+      if (length < bytes) {
+        output = grouped;
         bytes = length;
       }
     }
