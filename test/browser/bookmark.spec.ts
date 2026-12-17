@@ -234,3 +234,36 @@ test('retry hands keyboard focus back before hiding itself after a confirmed wri
   await expect(page.locator('nav output')).toHaveText('保存しました');
   await expect(page.getByRole('button', { name: 'しおりから再開' })).toBeFocused();
 });
+
+test('bookmark controls retain keyboard focus and fit at 200% with forced colors', async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 640, height: 900 });
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce', forcedColors: 'active' });
+  await page.goto(fixture);
+  await page.addStyleTag({ content: 'body { zoom: 2 }' });
+  const row = page.locator('[part~=comment]').first();
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const resume = button('しおりから再開');
+  const remove = button('しおりを外す');
+  const toolbar = page.locator('nav');
+  await expect(row).toBeVisible();
+  await button('しおり').press('Enter');
+  await expect(resume).toBeFocused();
+  await expect(resume).toHaveAccessibleDescription('絞り込みを解除して移動します');
+  await row.getByRole('button', { name: /ここにしおり/ }).press('Space');
+  await expect(toolbar.getByRole('status')).toHaveText('保存しました');
+  await resume.press('Enter');
+  await expect(row).toBeFocused();
+  await expect(toolbar.getByRole('status')).toHaveText('再開しました');
+  await button('元の表示に戻る').press('Enter');
+  await expect(resume).toBeFocused();
+  await expect(resume).not.toHaveCSS('outline-style', 'none');
+  // macOS WebKit includes buttons in traversal with Option+Tab.
+  if (browserName === 'webkit' && process.platform !== 'darwin') await remove.focus();
+  else await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+  await expect(remove).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(toolbar.getByRole('status')).toHaveText('解除しました');
+  await expect(remove).toBeFocused();
+  expect(await toolbar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
