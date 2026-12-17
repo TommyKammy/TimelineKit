@@ -4,9 +4,9 @@ TimelineKit renders the conversation and activity history of a business record �
 
 The host owns authentication, authorization, persistence, and paging cursors. TimelineKit renders the authorized projections it is given; the included Node/SQLite reference host is an evaluation example, not production infrastructure.
 
-> **npm status:** not published. Both packages are private and MIT licensed. The current source builds [v0.5.0-rc.1](docs/measurements/v0.5-m5-3.md) for local testing. The latest stable release is [v0.4.0](https://github.com/TommyKammy/TimelineKit/releases/tag/v0.4.0).
+> Both packages are private and MIT licensed. Download the [v0.5.0 release archives](https://github.com/TommyKammy/TimelineKit/releases/tag/v0.5.0) or build them with `pnpm pack`. TimelineKit is not published to npm.
 
-[v0.4.0 release notes and migration](docs/release-notes-v0.4.0.md) · [Verification and Prood rollback](docs/measurements/v0.4-m5-4.md) (Japanese)
+[v0.5.0 release notes](docs/release-notes-v0.5.0.md) · [Migration from v0.4.0](docs/migrations/v0.5.0.md) · [Verification report](docs/measurements/v0.5-m5-4.md) (Japanese)
 
 ## Packages
 
@@ -98,6 +98,12 @@ before applying the new filter. This cancels pending navigation and forgets
 the previous return point. Closing or disabling the summary alone should
 preserve that point. Both history APIs recognize `FORBIDDEN` and
 `UNAUTHENTICATED` as access loss. See the [M5-1 verification report](docs/measurements/v0.4-m5-1.md).
+
+Version 0.5.0 adds [personal bookmarks and shared navigation](docs/embedding-guide.md).
+Use `@timelinekit/element/navigation` to share a return point across panels.
+The optional `@timelinekit/element/bookmark` controls use a host-provided
+`BookmarkStore` from `@timelinekit/core/controller/bookmark`. The host checks
+access again when resuming. The standard timeline needs no new storage.
 
 ### Embedding in a task pane
 
