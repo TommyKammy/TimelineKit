@@ -4,7 +4,8 @@ import type { TimelineKitElement } from '@timelinekit/element';
 const fixture = '/fixtures/consumers/bookmark/index.html';
 declare const bookmarkDemo: {
   timeline: TimelineKitElement;
-  store: { update(change: unknown): Promise<void> };
+  store: { read(): Promise<unknown>; update(change: unknown): Promise<unknown> };
+  calls: string[];
   release(): void;
   revoke(): void;
 };
@@ -170,4 +171,66 @@ test('a stale conflict read cannot revoke the next connection', async ({ page })
     await controls.save({ entryId: 'a', projectionVersion: 3 });
     return { reads, revoked };
   })).toEqual({ reads: 2, revoked: 0 });
+});
+
+test('reveal and restore preserve focus moved to another input during fetch', async ({ page }) => {
+  await page.goto(fixture);
+  await expect(page.locator('[part~=comment]').first()).toBeVisible();
+  expect(await page.evaluate(async () => {
+    const el = bookmarkDemo.timeline;
+    const input = document.createElement('textarea');
+    const trigger = document.querySelector('nav button') as HTMLButtonElement;
+    document.body.append(input);
+    const results = [];
+    for (const back of [false, true]) {
+      trigger.focus();
+      const pending = back ? el.restorePosition() : el.revealEntry({ entryId: 'comment-1' }, { revalidate: true });
+      input.focus();
+      input.value = '入力中';
+      input.setSelectionRange(1, 2);
+      results.push([(await pending).status, document.activeElement === input, input.selectionStart, input.selectionEnd]);
+    }
+    return results;
+  })).toEqual(Array(2).fill(['shown', true, 1, 2]));
+});
+
+test('moving focus during a bookmark read cancels the jump before fetching history', async ({ page }) => {
+  await page.goto(fixture);
+  const row = page.locator('[part~=comment]').first();
+  await expect(row).toBeVisible();
+  await page.getByRole('button', { name: 'しおり', exact: true }).click();
+  await row.getByRole('button', { name: /ここにしおり/ }).click();
+  await expect(page.locator('nav output')).toHaveText('保存しました');
+  await page.evaluate(() => {
+    const read = bookmarkDemo.store.read;
+    bookmarkDemo.store.read = async () => {
+      await new Promise<void>(resolve => { bookmarkDemo.release = resolve; });
+      return read();
+    };
+  });
+  await page.getByRole('button', { name: 'しおりから再開' }).press('Enter');
+  const filter = page.locator('timeline-kit select').first();
+  await filter.focus();
+  await page.evaluate(() => bookmarkDemo.release());
+  await expect(page.locator('nav output')).toBeEmpty();
+  await expect(filter).toBeFocused();
+  expect(await page.evaluate(() => bookmarkDemo.calls)).not.toContain('around');
+});
+
+test('retry hands keyboard focus back before hiding itself after a confirmed write', async ({ page }) => {
+  await page.goto(fixture);
+  const row = page.locator('[part~=comment]').first();
+  await expect(row).toBeVisible();
+  await page.getByRole('button', { name: 'しおり', exact: true }).click();
+  await page.evaluate(() => {
+    const update = bookmarkDemo.store.update;
+    bookmarkDemo.store.update = async () => {
+      bookmarkDemo.store.update = update;
+      throw Error();
+    };
+  });
+  await row.getByRole('button', { name: /ここにしおり/ }).click();
+  await page.getByRole('button', { name: '保存結果を確認' }).press('Enter');
+  await expect(page.locator('nav output')).toHaveText('保存しました');
+  await expect(page.getByRole('button', { name: 'しおりから再開' })).toBeFocused();
 });

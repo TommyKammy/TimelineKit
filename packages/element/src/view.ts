@@ -250,13 +250,14 @@ export class TimelineView {
       this.#latest = undefined;
       const controller = this.#controller;
       if (!controller) return { status: 'cancelled' };
+      const canFocus = this.#trackFocus();
       const anchor = controller.getState().entries[0]?.id;
       const result = await controller.showNewer(options);
       if (this.#destroyed || options.signal.aborted || this.#controller !== controller)
         return { status: 'cancelled' };
       if ((result.status === 'shown' || result.status === 'end') && anchor) {
         const row = this.findVisibleEntry(anchor);
-        if (row) {
+        if (row && canFocus()) {
           row.tabIndex = -1;
           row.scrollIntoView({ block: 'nearest' });
           if (!this.#composerHost.contains(this.#deepActiveElement())) row.focus({ preventScroll: true });
@@ -838,6 +839,16 @@ export class TimelineView {
     return first ?? (state.phase === 'ready' ? { filter: state.filter, top: 0 } : undefined);
   }
 
+  // A removed trigger may leave focus on body. A newly focused control
+  // belongs to the user, including an input inside another shadow tree.
+  #trackFocus() {
+    const before = this.#deepActiveElement();
+    return () => {
+      const now = this.#deepActiveElement();
+      return !now || now === document.body || now === before;
+    };
+  }
+
   async #move(
     target: EntryTarget | Position,
     options: RevealOptions & { signal: AbortSignal },
@@ -847,13 +858,14 @@ export class TimelineView {
     this.#latest = undefined;
     const { entryId, projectionVersion } = target;
     if (!controller || this.#destroyed || options.signal.aborted) return { status: 'cancelled' };
+    const canFocus = this.#trackFocus();
     const firstPage = async (restore: Position): Promise<RevealResult> => {
       // The original window may be empty or its first visible row gone.
       const status = await controller.loadAround(null, restore.filter, options.signal);
       if (options.signal.aborted || this.#destroyed) return { status: 'cancelled' };
       if (status !== 'ready') return { status };
       const focus = restore.focus?.deref();
-      (focus?.isConnected ? focus : this.#filterSelect).focus({ preventScroll: true });
+      if (canFocus()) (focus?.isConnected ? focus : this.#filterSelect).focus({ preventScroll: true });
       return entryId === undefined ? { status: 'shown', changed: false } : { status: 'unavailable' };
     };
     if (entryId === undefined) return restore ? firstPage(restore) : { status: 'unavailable' };
@@ -879,6 +891,8 @@ export class TimelineView {
       this.#expand.get(button)?.();
     this.#root.querySelector('.navigation-target')?.classList.remove('navigation-target');
     if (options.highlight !== false && !restore) row.classList.add('navigation-target');
+    const shown = { status: 'shown', changed: !!projectionVersion && entry.projectionVersion > projectionVersion } as const;
+    if (!canFocus()) return shown;
     row.tabIndex = -1;
     row.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     if (restore) {
@@ -889,7 +903,7 @@ export class TimelineView {
     const focus = restore?.focus?.deref();
     if (options.focus !== false && !options.signal.aborted)
       (focus?.isConnected ? focus : row).focus({ preventScroll: true });
-    return { status: 'shown', changed: !!projectionVersion && entry.projectionVersion > projectionVersion };
+    return shown;
   }
 
   #renderFilter(state: TimelineControllerState): void {
