@@ -503,6 +503,27 @@ export async function createReferenceHostServer(
     const method = request.method ?? 'GET';
     const path = url.pathname;
 
+    if (path === '/api/timeline/bookmark' || path === '/api/v2/timeline/bookmark') {
+      const session = authenticate(request);
+      const conversation = path.startsWith('/api/v2/');
+      if (method === 'GET') {
+        requireSameOriginRead(request);
+        assertAllowedQuery(url.searchParams, new Set(['tenantId', 'subjectType', 'subjectId']));
+        sendJson(response, 200, host.getBookmark(session.token, queryScope(url.searchParams), conversation));
+        return;
+      }
+      if (method === 'POST') {
+        requireOrigin(request);
+        requireCsrf(request, session);
+        assertAllowedQuery(url.searchParams, new Set());
+        if (request.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json')
+          invalid('expected JSON');
+        const change = await readJsonBody(request, 16384);
+        sendJson(response, 200, host.updateBookmark(session.token,
+          change as Parameters<typeof host.updateBookmark>[1], conversation));
+        return;
+      }
+    }
     if ((path === '/api/timeline/summary' || path === '/api/v2/timeline/summary') && method === 'GET') {
       const session = authenticate(request);
       requireSameOriginRead(request);

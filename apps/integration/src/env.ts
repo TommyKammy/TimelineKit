@@ -339,8 +339,10 @@ export async function createIntegrationEnvironment(
     return clock;
   };
 
+  // The demo grants personal bookmarks separately from posting/editing.
+  const bookmarks = { canChange: (viewer: string) => viewer === ROLES.agent.viewerKey };
   let host: ReferenceTimelineHost = createReferenceTimelineHost({
-    databasePath,
+    databasePath, bookmarks,
     now,
   });
   let normalServer: ReferenceHostServer | null = null;
@@ -677,7 +679,7 @@ export async function createIntegrationEnvironment(
     await normalServer?.close();
     normalServer = null;
     host.close();
-    host = createReferenceTimelineHost({ databasePath, now });
+    host = createReferenceTimelineHost({ databasePath, now, bookmarks });
     loginControlSessions();
     await startServers();
     listDelayNextMs = 0;

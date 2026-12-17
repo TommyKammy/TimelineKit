@@ -343,3 +343,12 @@ select {
     animation-duration: 0.01ms !important;
   }
 }
+
+#bookmarks:not([hidden]), #bookmarks span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+#bookmarks:not([hidden]) { margin-block-end: .75rem; }
+#bookmarks output { overflow-wrap: anywhere; }

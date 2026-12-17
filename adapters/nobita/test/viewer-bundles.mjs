@@ -146,7 +146,8 @@ export async function buildFullWithViewer(build, temp, packedCore, links, histor
   const navigation = mode === 'off' ? '' :
     "import * as nav from '@timelinekit/element/navigation';globalThis.timelineNavigation=nav;";
   const bookmark = mode === 'bookmark' ?
-    "import * as store from '@timelinekit/core/controller/bookmark';import * as mark from '@timelinekit/element/bookmark';globalThis.bookmarkKit={store,mark};" : '';
+    "import * as store from '@timelinekit/core/controller/bookmark';import * as mark from '@timelinekit/element/bookmark';globalThis.bookmarkKit={store,mark};" +
+    `import * as client from ${JSON.stringify(resolve(links, '../bookmark-http-client.ts'))};globalThis.bookmarkClient=client;` : '';
   await writeFile(entry, original + `import * as viewer from '${adapter}/viewer';globalThis.viewer=viewer;` + host + extra + navigation + bookmark);
   const result = await build({
     entryPoints: [entry], bundle: true, format: 'esm', platform: 'browser',

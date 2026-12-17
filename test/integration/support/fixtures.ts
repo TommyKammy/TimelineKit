@@ -146,7 +146,7 @@ async function controlRequest(
   return (await response.json()) as Record<string, unknown>;
 }
 
-async function waitForTimeline(page: Page): Promise<void> {
+export async function waitForTimeline(page: Page): Promise<void> {
   await expect(page.locator('#app-panel')).toBeVisible();
   await expect(page.locator('#app-panel')).toHaveAttribute(
     'data-events',

@@ -193,6 +193,21 @@ describe('static property sharing', () => {
     expect(summary(input)).toEqual(fields.map(key => ({ [key]: key === 'activitySummaryBinding7' ? 42 : 'unset', tag: key })));
   });
 
+  it('shares literal null and void 0 without rewriting property keys, delete or side effects', async () => {
+    const { sharePropertyKeys } = await optimizer();
+    const source = [
+      'export function run(aa){let n=0;const obj={null:1,VOID:2};class A{null(){return 3}}',
+      'const data=[', 'null,void 0,'.repeat(50), '];',
+      'return [aa,obj.null,obj.VOID,new A().null(),delete null,delete void 0,void n++,n,data]}',
+    ].join('');
+    const code = sharePropertyKeys(source, { primitives: true });
+    expect(code.length).toBeLessThan(source.length);
+    const url = 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
+    const { run } = await import(/* @vite-ignore */ url);
+    expect(run(42)).toEqual([42, 1, 2, 3, true, true, undefined, 1,
+      Array.from({ length: 100 }, (_, i) => i % 2 ? undefined : null)]);
+  });
+
   it('keeps receivers, property spelling, optional chains and shadowed locals intact', async () => {
     const { sharePropertyKeys } = await optimizer();
     const source = [

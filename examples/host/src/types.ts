@@ -1,3 +1,4 @@
+import type { BookmarkChange, BookmarkSnapshot } from '@timelinekit/core/controller/bookmark';
 import type { HistoryProvider, ActivitySummary, ConversationSummary, SummaryRequest } from '@timelinekit/core/controller/history';
 /**
  * Public types for the T3 reference persistent host.
@@ -17,7 +18,7 @@ import type {
   Audience,
   EntryFamily,
   PlainBody,
-  Scope,
+  Scope, ReadonlyScope,
   StructuredBody,
   SubmissionStatus,
   TimelineEntry,
@@ -114,6 +115,8 @@ export type SubmissionPolicyRejection = {
 };
 
 export type ReferenceHostOptions = {
+  /** Explicit personal-setting permission, independent of comment ownership. */
+  bookmarks?: { canChange(viewerKey: string, scope: ReadonlyScope): boolean };
   /** Absolute path or `:memory:`. Tests use a real file in the OS temp directory. */
   databasePath: string;
   /** Injectable clock. Must return epoch milliseconds. */
@@ -265,6 +268,8 @@ export interface ReferenceTimelineHost {
    */
   getSession(token: string): HostSession | null;
 
+  getBookmark(session: HostSession | string, scope: ReadonlyScope, conversation?: boolean): BookmarkSnapshot;
+  updateBookmark(session: HostSession | string, change: Omit<BookmarkChange, 'signal'>, conversation?: boolean): BookmarkSnapshot;
   getActivitySummary(session: HostSession | string, input: Omit<SummaryRequest, 'signal'>): ActivitySummary;
   conversationSummary(session: HostSession | string, input: Omit<SummaryRequest, 'signal'>): ConversationSummary;
   listNewer(session: HostSession | string, input: HostListInput & { entryId: string }): { page: TimelinePage; hasNewer: boolean };

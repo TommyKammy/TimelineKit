@@ -1,3 +1,5 @@
+// @ts-ignore Node type stripping requires explicit .ts.
+import { enableBookmarks, parseBookmarkChange, bookmarkInTransaction } from './bookmark-storage.ts';
 import type { HistoryProvider, ActivitySummary, ConversationSummary, SummaryRequest } from '@timelinekit/core/controller/history';
 /**
  * T3 reference persistent host (TK-11/TK-12/TK-13).
@@ -437,6 +439,9 @@ export function createReferenceTimelineHost(
   if (!!options.attachmentStorage !== !!options.attachmentScanner) {
     db.close();
     throw new TypeError('attachment storage and scanner must be configured together');
+  }
+  if (options.bookmarks) {
+    try { enableBookmarks(db); } catch (error) { db.close(); throw error; }
   }
   const uploads = options.attachmentStorage && options.attachmentScanner
     ? createAttachmentStorage({db,storage:options.attachmentStorage,scanner:options.attachmentScanner,now:clock})
@@ -1019,6 +1024,27 @@ export function createReferenceTimelineHost(
         capabilities,
       }),
     );
+  }
+
+  function bookmark(sessionInput: HostSession | string, input: unknown, conversation: boolean, write: boolean) {
+    const session = resolveSession(sessionInput);
+    const config = options.bookmarks;
+    if (!config) throw new HostError('ACCESS_DENIED');
+    const change = write ? parseBookmarkChange(input, conversation) : undefined;
+    const scope = change?.scope ?? readScope(input);
+    const transaction = write ? writeTransaction : readTransaction;
+    return transaction(db, () => {
+      const { key, acl, clause, accessVersion: version } = v2Context(session, scope);
+      const row = readScopeRow(key);
+      if (!row) throw new HostError('ACCESS_DENIED');
+      verifyScopeRow(row, scope);
+      if (write && (acl.read_participants !== 1 || config.canChange(session.viewerKey, scope) !== true))
+        throw new HostError('ACCESS_DENIED');
+      const accessVersion = conversation ? version :
+        computeAccessVersion(key, session.viewerKey, acl, row.last_position, clause);
+      return bookmarkInTransaction(db, key, session.viewerKey, conversation, acl.read_participants === 1,
+        { scope, accessVersion }, change);
+    });
   }
 
   // Classify only authorized rows. A reply remains readable under a deleted
@@ -3523,6 +3549,8 @@ export function createReferenceTimelineHost(
     createProvider,
     getSession,
     listPage,
+    getBookmark: (session, scope, conversation = false) => bookmark(session, scope, conversation, false),
+    updateBookmark: (session, change, conversation = false) => bookmark(session, change, conversation, true),
     getActivitySummary,
     conversationSummary: (session, input) => activitySummary(session, input, true),
     listNewer: (session, input) => listWindow(session, input, true),

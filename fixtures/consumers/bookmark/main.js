@@ -1,4 +1,4 @@
-// M0/M1 mock host. Fixed synthetic records and a single viewer only.
+// Offline tarball fixture. The integration app exercises the HTTP store.
 // Storage and delayed responses here are test fixtures, not an SDK store.
 import '@timelinekit/element/define';
 
@@ -49,7 +49,7 @@ globalThis.startBookmark = (first, legacy) => {
     async update({ target, expectedRevision }) {
       calls.push(target ? 'save' : 'clear');
       const revision = JSON.parse(sessionStorage.getItem(key))?.revision ?? 0;
-      if (revision !== expectedRevision) throw Error('conflict');
+      if (revision !== expectedRevision) throw { code: 'IDEMPOTENCY_CONFLICT' };
       sessionStorage.setItem(key, JSON.stringify({ target, revision: revision + 1 }));
       return { scope: first.scope, accessVersion: first.accessVersion, target, revision: revision + 1 };
     },
@@ -75,7 +75,7 @@ globalThis.startBookmark = (first, legacy) => {
         output.textContent = 'しおりを読み込めませんでした。もう一度開いてください。';
         return;
       }
-      const [{ bookmarkFeatures }, { bookmarkAction }, { bindHostNavigation }] = modules;
+      const [{ bookmarkFeatures }, { mountBookmarkControls }, { bindHostNavigation }] = modules;
       const features = bookmarkFeatures(provider, store, true);
       if (!features.resume) return;
       const stop = controller.subscribe(state => {
@@ -88,18 +88,6 @@ globalThis.startBookmark = (first, legacy) => {
       signal.addEventListener('abort', stop, { once: true });
       const focused = enable.matches(':focus');
       enable.remove();
-      async function change(target) {
-        const { revision } = await store.read({ scope: first.scope, signal });
-        if (!current()) return;
-        await store.update({ scope: first.scope, signal, operationId: crypto.randomUUID(), target, expectedRevision: revision });
-        if (current()) output.textContent = target ? '保存しました' : '解除しました';
-      }
-      if (features.save) timeline.entryActions = entry => {
-        if (!current()) return [];
-        const action = bookmarkAction(entry, 'ここにしおり', ({ entryId, projectionVersion }) =>
-          change({ entryId, projectionVersion }));
-        return action ? [action] : [];
-      };
       const navigation = bindHostNavigation(timeline, {
         signal,
         getMode: () => timeline.hasAttribute('data-resumed'),
@@ -109,17 +97,17 @@ globalThis.startBookmark = (first, legacy) => {
           timeline.dictionary = resumed ? { 'timeline.filterAll': 'すべての種別' } : undefined;
         },
       });
-      const resume = button('しおりから再開', async () => {
-        const { target } = await store.read({ scope: first.scope, signal });
-        if (!current()) return;
-        if (!target) { output.textContent = 'しおりはありません'; return; }
-        const result = await navigation.revealEntry(target, { revalidate: true, clearFilter: true, signal });
-        if (!current() || result.status !== 'shown') return;
-        output.textContent = '再開しました';
+      const controls = mountBookmarkControls(nav, {
+        navigation, store, signal: navigation.signal, scope: first.scope,
+        accessVersion: first.accessVersion, allowChanges: features.save, locale: 'ja',
+        onAccessLost() { connection.abort(); timeline.destroy(); nav.replaceChildren(); },
       });
+      timeline.entryActions = entry => {
+        const action = controls.action(entry);
+        return action ? [action] : [];
+      };
       button('元の表示に戻る', () => navigation.restorePosition());
-      if (features.save) button('しおりを外す', () => change(null));
-      if (focused) resume.focus({ preventScroll: true });
+      if (focused) controls.resume.focus({ preventScroll: true });
     });
   }
   globalThis.bookmarkDemo = { calls, store, timeline, revoke() { revoked = true; timeline.refresh(); } };
