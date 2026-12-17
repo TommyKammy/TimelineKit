@@ -113,8 +113,13 @@ try {
     },
   ]);
   const version = host.editProjection(session, scope, entryId).accessVersion;
+  let chooserCount = 0;
   async function newPage(kind) {
     const page = await context.newPage();
+    // Playwright enables native file chooser interception asynchronously on
+    // the first listener. Arm it before navigation, well before pressing Enter.
+    if (kind === 'conversation')
+      page.on('filechooser', () => { chooserCount++; });
     await page.goto(server.url);
     await page.setContent('<main id="host"></main>');
     await page.addScriptTag({
@@ -247,9 +252,13 @@ try {
   await page.keyboard.insertText('keyboard reply');
   const file = page.getByLabel('Attach files');
   await tabTo(page, file);
-  const chooser = page.waitForEvent('filechooser', { timeout: 5000 });
-  await page.keyboard.press('Enter');
-  const picker = await chooser;
+  const [picker] = await Promise.all([
+    page.waitForEvent('filechooser', { timeout: 5000 }),
+    page.keyboard.press('Enter'),
+  ]);
+  if (chooserCount !== 1 ||
+      !(await file.evaluate((input, chosen) => input === chosen, picker.element())))
+    throw Error('Enter must open exactly one chooser for the focused attachment input');
   await picker.setFiles([]);
   const replyButton = page.getByRole('button', { name: 'Reply', exact: true });
   await tabTo(page, replyButton);
