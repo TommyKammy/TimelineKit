@@ -1,5 +1,6 @@
 import type { EntryTarget, NewerNavigation, NewerResult, TimelineNavigation } from '@timelinekit/core/controller';
 import type { TimelineKitElement, TimelineInstance } from './contract.js';
+import type { RestoreLayout } from './view.js';
 
 type View = TimelineKitElement | TimelineInstance;
 const controllerOf = (view: View) => 'controller' in view ? view.controller : view.submissionController;
@@ -60,7 +61,9 @@ export function bindHostNavigation<M extends Mode>(
   const current = () => initial && initial === controllerOf(view) && initial.getState().generations.access === access;
   let origin: { mode: M; focus?: WeakRef<Element> } | undefined;
   let active: AbortController | undefined;
+  let frame = 0;
   const reset = () => {
+    if (frame) cancelAnimationFrame(frame);
     origin = undefined;
     active?.abort();
     if (current()) view.resetNavigation();
@@ -74,10 +77,11 @@ export function bindHostNavigation<M extends Mode>(
   }
 
   async function run<R extends NewerResult>(
-    move: (signal: AbortSignal) => Promise<R>, caller?: AbortSignal, target?: EntryTarget, back = false,
+    move: (signal: AbortSignal) => Promise<R>, caller?: AbortSignal, target?: EntryTarget, back?: RestoreLayout,
   ): Promise<R | { status: 'cancelled' }> {
     const cancelled = { status: 'cancelled' } as const;
     if (signal.aborted || caller?.aborted || !current()) return cancelled;
+    if (frame) cancelAnimationFrame(frame);
     const previous = active;
     const request = active = new AbortController();
     const task = AbortSignal.any([request.signal, signal, ...(caller ? [caller] : [])]);
@@ -123,11 +127,21 @@ export function bindHostNavigation<M extends Mode>(
       const fallback = lost && (now === doc.body || unmoved) ? host.fallbackFocus?.() : null;
       if (fallback?.isConnected) fallback.focus({ preventScroll: true });
       else if (refocus) refocus();
+      // The caller can still hide its return button after awaiting restorePosition.
+      const align = back?.align;
+      if (align && (now === focused || now === doc.body)) {
+        const focus = activeElement(doc);
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          if (!task.aborted && current() && focus === activeElement(doc)) align();
+        });
+      }
       return task.aborted ? cancelled : result;
     } catch (error) {
       if (task.aborted) return cancelled;
       throw error;
     } finally {
+      if (back) delete back.align;
       if (active === request) active = undefined;
     }
   }
@@ -136,6 +150,12 @@ export function bindHostNavigation<M extends Mode>(
     resetNavigation() { if (!signal.aborted) reset(); },
     revealEntry: (target, options) => run(s => view.revealEntry(target, { ...options, signal: s }), options?.signal, target),
     showNewer: options => run(s => view.showNewer({ ...options, signal: s }), options?.signal),
-    restorePosition: options => run(s => view.restorePosition({ signal: s }), options?.signal, undefined, true),
+    restorePosition(options) {
+      const restoreLayout: RestoreLayout = {};
+      return run(signal => {
+        const request = { signal, restoreLayout };
+        return view.restorePosition(request);
+      }, options?.signal, undefined, restoreLayout);
+    },
   };
 }

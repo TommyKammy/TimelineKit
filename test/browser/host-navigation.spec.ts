@@ -227,3 +227,106 @@ test('blocked navigation, repeated teardown and stale resets leave the next conn
   });
   expect(result).toEqual(['blocked', 0, 'shown', 2, 0, true]);
 });
+
+for (const action of ['restore', 'scroll', 'cancel', 'reset', 'input', 'move', 'viewer', 'remove'] as const) {
+  test('restore across a host redraw and toolbar resize: ' + action, async ({ page }) => {
+    await openFixture(page);
+    const actual = await page.evaluate(async action => {
+      const url = '/packages/element/src/navigation.ts';
+      const { bindHostNavigation }: typeof import('@timelinekit/element/navigation') = await import(/* @vite-ignore */ url);
+      const support = '/test/browser/support/page-harness.ts';
+      const harness: typeof import('./support/page-harness.js') = await import(/* @vite-ignore */ support);
+      const sample = harness.sampleEntries()[0]!;
+      const entries = Array.from({ length: 55 }, (_, i) => ({
+        ...sample, id: 'position-' + (54 - i),
+        source: { name: 'task', eventId: 'comment-' + i },
+        recordedAt: new Date(Date.UTC(2026, 11, 16, 12, -i)).toISOString(),
+      }));
+      const h = await harness.setupElement({ entries, pageSize: 50, commenting: true });
+      const view = h.element as TimelineKitElement;
+      const pane = h.container;
+      pane.style.cssText = 'height:500px;overflow:auto;overflow-anchor:none';
+      const toolbar = document.createElement('div');
+      const bucket = document.createElement('button');
+      const back = document.createElement('button');
+      bucket.textContent = 'Comments 55';
+      back.textContent = 'Return';
+      back.style.height = '58px';
+      back.hidden = true;
+      toolbar.append(bucket, back);
+      pane.prepend(toolbar);
+      const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      await frame();
+      const reads: string[] = [];
+      h.provider.listAround = async ({ scope, entryId }) => {
+        reads.push(entryId);
+        return { scope, accessVersion: 'access-t2', viewId: 'window-' + reads.length,
+          entries: entries.slice(entries.findIndex(entry => entry.id === entryId)).slice(0, 50), nextCursor: null,
+          capabilities: { commentAudiences: ['participants', 'internal'], maxCommentBytes: 16384 } };
+      };
+      let comments = true;
+      const caller = new AbortController();
+      const input = view.shadowRoot!.querySelector('textarea')!;
+      const row = () => view.findVisibleEntry('position-47')!;
+      const top = () => row().getBoundingClientRect().top;
+      const nav = bindHostNavigation(view, {
+        signal: new AbortController().signal, getMode: () => comments, modeFor: () => false,
+        async applyMode(next) {
+          comments = next;
+          view.controls = { filter: !next };
+          view.dictionary = { 'timeline.label': next ? 'Comments' : 'Activity' };
+          if (!next) return;
+          await frame();
+          if (action === 'scroll') pane.scrollTop = 120;
+          if (action === 'input') {
+            input.focus({ preventScroll: true });
+            input.dispatchEvent(new CompositionEvent('compositionstart'));
+            input.value = '変換中';
+            input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+            input.setSelectionRange(1, 2);
+          }
+        },
+      });
+      bucket.focus();
+      row().scrollIntoView({ block: 'center', behavior: 'instant' });
+      const before = top();
+      const jump = await nav.revealEntry({ entryId: 'position-0' });
+      back.hidden = false;
+      back.focus();
+      const restored = await nav.restorePosition({ signal: caller.signal });
+      // As in Prood, the host hides its return control only after the await.
+      back.hidden = true;
+      if (action === 'cancel') caller.abort();
+      if (action === 'reset') nav.resetNavigation();
+      if (action === 'move') await nav.revealEntry({ entryId: 'position-46' });
+      if (action === 'viewer') view.setContext({ ...view.context!, viewerKey: 'another' });
+      if (action === 'remove') {
+        h.setEntries(entries.filter(entry => entry.id !== reads[1]));
+        view.refresh();
+      }
+      const scroll = pane.scrollTop;
+      await frame();
+      await frame();
+      return { before, after: top(), scroll, finalScroll: pane.scrollTop, reads,
+        visible: top() >= pane.getBoundingClientRect().top && top() < pane.getBoundingClientRect().bottom,
+        stopped: nav.signal.aborted, removed: !view.findVisibleEntry(reads[1]!),
+        moved: view.findVisibleEntry('position-46')?.matches(':focus'),
+        focused: document.activeElement === bucket, statuses: [jump.status, restored.status],
+        draft: [input.matches(':focus'), input.value, input.selectionStart, input.selectionEnd] };
+    }, action);
+    expect(actual.statuses).toEqual(['shown', 'shown']);
+    expect(actual.reads).toHaveLength(2);
+    if (action === 'input') expect(actual.draft).toEqual([true, '変換中', 1, 2]);
+    else if (action === 'move') expect(actual.moved).toBe(true);
+    else expect(actual.focused).toBe(true);
+    if (action === 'viewer') expect(actual.stopped).toBe(true);
+    if (action === 'remove') expect(actual.removed).toBe(true);
+    if (action === 'restore') {
+      expect(actual.visible).toBe(true);
+      expect(Math.abs(actual.after - actual.before)).toBeLessThan(2);
+    } else {
+      if (action === 'scroll') expect(actual.scroll).toBe(120);
+      expect(actual.finalScroll).toBe(actual.scroll);
+    }
+  });
+}
