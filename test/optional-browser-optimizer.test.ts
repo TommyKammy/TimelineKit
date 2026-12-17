@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
+import { runInNewContext } from 'node:vm';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -199,6 +200,33 @@ describe('static property sharing', () => {
     expect(positions({ sharedPosition: 5, local3: 0 })).toEqual(rows.map((_, index) => ({
       sharedPosition: 5, ['local' + index]: index === 3 ? 0 : null, payload: 'x'.repeat(24576) + index,
     })));
+  });
+
+  it('groups hoisted declarations without moving calls or changing function references', async () => {
+    const { optimizeOptionalBrowser } = await optimizer();
+    // Put related functions farther apart than a 32 KiB DEFLATE window.
+    // Each call uses the function before its declaration and passes it on.
+    const terms = Array.from({ length: 48 }, (_, j) => 'value+' + j);
+    const rows = Array.from({ length: 9 }, (_, i) => {
+      const payload = String.fromCharCode(65 + i).repeat(35000);
+      return `record(fn${i},fn${i}(${i}),"${payload}");function fn${i}(value){return [${terms}]}`;
+    });
+    const source = rows.join('');
+    const baseline = await optimizeOptionalBrowser(source, { entryWithoutImporters: true });
+    const optimized = await optimizeOptionalBrowser(source);
+    expect(optimized.length).toBeGreaterThan(262144);
+    expect(gzipSync(optimized).length).toBeLessThan(gzipSync(baseline).length);
+    const calls: number[] = [];
+    runInNewContext(optimized, {
+      record(fn: (n: number) => number[], values: number[], payload: string) {
+        const i = calls.length;
+        expect(payload).toBe(String.fromCharCode(65 + i).repeat(35000));
+        expect(values).toEqual(terms.map((_, j) => i + j));
+        expect(fn(i + 1)).toEqual(terms.map((_, j) => i + j + 1));
+        calls.push(values[0]!);
+      },
+    });
+    expect(calls).toEqual(rows.map((_, i) => i));
   });
 
   it('can omit marginal aliases without changing the public object keys', async () => {

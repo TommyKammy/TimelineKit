@@ -59,7 +59,7 @@ export function bindHostNavigation<M extends Mode>(
   const lifetime = new AbortController();
   const signal = AbortSignal.any([host.signal, lifetime.signal, ...('signal' in view ? [view.signal] : [])]);
   const current = () => initial && initial === controllerOf(view) && initial.getState().generations.access === access;
-  let origin: { mode: M; focus?: WeakRef<Element> } | undefined;
+  let origin: { mode: M; focus: WeakRef<Element> | undefined } | undefined;
   let active: AbortController | undefined;
   let frame = 0;
   const reset = () => {
@@ -97,7 +97,7 @@ export function bindHostNavigation<M extends Mode>(
       // SDK consumes its return point even though the requested row is gone.
       if (result.status !== 'shown' && !(back && result.status === 'unavailable')) return result;
       if (back) origin = undefined;
-      else origin ??= { mode: before, ...(trigger && trigger !== doc.body ? { focus: new WeakRef(trigger) } : {}) };
+      else origin ??= { mode: before, focus: trigger && trigger !== doc.body ? new WeakRef(trigger) : undefined };
       // Advancing within a surface does not select a different presentation.
       const mode = target ? host.modeFor(target) : back ? point?.mode : undefined;
       if (mode === undefined) return result;

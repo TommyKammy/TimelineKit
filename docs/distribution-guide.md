@@ -171,7 +171,7 @@ pnpm verify:bundles    # 再ビルドして記録済みのサイズ・SHA-256 �
 |---|---|---:|---:|---:|
 | A pure core | `validateTimelineEntry`、`toEntryDisplayView`、`createTextPreview` | 6,141 B | 10 KiB | 4,099 B under |
 | B core + controller | A + `createTimelineController` の list / submit / status lookup | 16,621 B | 20 KiB | 3,859 B under |
-| C element + composer | `createTimeline`、`/define`、標準 CSS、`ja`、plain composer | 39,989 B | 45 KiB | 6,091 B under |
+| C element + composer | `createTimeline`、`/define`、標準 CSS、`ja`、plain composer | 40,009 B | 45 KiB | 6,071 B under |
 
 以前の Homebrew Node による計測は[旧記録](measurements/bundle-homebrew-node26-2026-11-30.md)に保存しています。圧縮ライブラリによって gzip サイズが変わるため、比較には表と同じ公式 Node ビルドを使ってください。
 
@@ -180,6 +180,8 @@ pnpm verify:bundles    # 再ビルドして記録済みのサイズ・SHA-256 �
 - CSS は独立 asset 0 で、JS 文字列として JS に含まれます。標準 icon は外部 asset ではなく、view 内の文字（矢印）だけです。
 - すべての fixture で外部 runtime import は 0 です。
 - 詳細、artifact ごとの SHA-256、圧縮 level、除外条件は [bundle measurements](measurements/bundle.md) を参照してください。
+
+[v0.5.1 向けの計測記録](measurements/v0.5.1-size.md)に、任意構成の単一ファイルと分割時のサイズ、Prood での実配信比較を掲載しています。
 
 ## 4. コマンド一覧
 

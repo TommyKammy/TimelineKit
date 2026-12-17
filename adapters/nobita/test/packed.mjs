@@ -107,9 +107,12 @@ try {
  const linkedDelta=linkedBytes-optimized['installed-plain'];
  if(linkedDelta>163840) throw Error(`Optional browser delta including host links ${linkedDelta} exceeds 163840 bytes`);
  const configurations = {};
+ let bookmarkGzip;
  for (const mode of ['off', 'navigation', 'bookmark']) {
    const output = await buildFullWithViewer(build,temp,packedCore,join(timeline,'examples/host/src/entry-links.ts'),true,mode);
-   const bytes = gzipSync(output).length;
+   const compressed = gzipSync(output);
+   const bytes = compressed.length;
+   if (mode === 'bookmark') bookmarkGzip = compressed;
    const delta = bytes - optimized['installed-plain'];
    configurations[mode] = { bytes, delta, br: precompressBrowserAsset(output).br.length };
    if (bytes > 196608 || delta > 163840) throw Error(mode + ' budget exceeded: ' + bytes + ' / ' + delta);
@@ -132,10 +135,13 @@ try {
   bundle:true,format:'esm',platform:'browser',minify:true,write:false,
  });
  browserServer=createServer((request,response)=>{
-  if(request.url==='/' || request.url==='/linked') {
+  if(request.url==='/' || request.url==='/linked' || request.url==='/bookmarks') {
    response.writeHead(200,{'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'"});
-   const script=request.url==='/linked'?'/linked.js':'/app.js';
+   const script=request.url==='/'?'/app.js':request.url+'.js';
    response.end('<!doctype html><div id="host"></div><div id="render"></div><script src="/monitor.js"></script><script type="module" src="'+script+'"></script>');
+  } else if(request.url==='/bookmarks.js') {
+   response.writeHead(200,{'content-type':'text/javascript; charset=utf-8','content-encoding':'gzip','content-length':bookmarkGzip.length});
+   response.end(bookmarkGzip);
   } else if(request.url==='/linked.js') {
    response.writeHead(200,{'content-type':'text/javascript; charset=utf-8','content-encoding':'br','content-length':sidecars.br.length});
    response.end(sidecars.br);
@@ -210,7 +216,46 @@ try {
      typeof globalThis.links?.createEntryUrl!=='function' ||
      Object.keys(globalThis.optional).length!==11) throw Error('Brotli full consumer failed');
  },brotli.linkedBytes);
+ // Load the exact, measured monolith (including navigation and bookmarks).
+ // The split viewer and linked consumer above never execute this combination.
+ await page.goto(new URL('/bookmarks',page.url()).href);
+ await page.evaluate(bytes => {
+  const resource = performance.getEntriesByName(new URL('/bookmarks.js', location.href).href)[0];
+  if (resource?.encodedBodySize !== bytes ||
+      typeof globalThis.timelineNavigation?.bindHostNavigation !== 'function' ||
+      typeof globalThis.bookmarkClient?.createBookmarkHttpStore !== 'function' ||
+      typeof globalThis.historyKit?.api?.historyFeatures !== 'function')
+    throw Error('Incomplete gzip bookmark consumer');
+  const scope = {tenantId:'t', subject:{type:'ticket', id:'1'}};
+  const accessVersion = 'test';
+  const target = {entryId:'first', projectionVersion:1};
+  const calls = [];
+  const controls = globalThis.bookmarkKit.mark.mountBookmarkControls(document.querySelector('#host'), {
+   scope, accessVersion, signal:new AbortController().signal,
+   store:{async read() {
+    calls.push('read');
+    return {scope, accessVersion, revision:1, target};
+   }},
+   navigation:{async revealEntry(entry, options) {
+    if (entry.entryId !== target.entryId || !options.revalidate || !options.clearFilter)
+     throw Error('Invalid resume target');
+    calls.push('reveal');
+    return {status:'shown', changed:false};
+   }},
+   onAccessLost() { throw Error('Unexpected access change'); },
+  });
+  if (calls.length) throw Error('Bookmark was prefetched');
+  globalThis.combined = {controls, calls};
+ },configurations.bookmark.bytes);
+ await page.getByRole('button', {name:'Resume bookmark'}).click();
+ await page.getByText('Resumed', {exact:true}).waitFor();
+ await page.evaluate(() => {
+  const {controls, calls} = globalThis.combined;
+  controls.destroy();
+  if (calls.join(',') !== 'read,reveal' || document.querySelector('#host').childElementCount ||
+      globalThis.violations.length) throw Error('Gzip bookmark resume failed');
+ });
  if(pageErrors.length) throw Error(JSON.stringify(pageErrors));
- console.log(JSON.stringify({linkedBrotliLoaded:true,sha,node:process.version,zlib:process.versions.zlib,noDuplicatePhysicalCoreModules:true,plainBundleExcludesNobita:true,optimizedFullBrowserLoaded:true,optimizedCspTrustedTypes:true,standardRegistration:true,browser:browser.version(),packedM3:true,packedM4:true,packedM5:true,packedM6:true,packedM7:true,viewerBrowsers,historyBrowser,bookmarkBrowser,configurations,metrics,brotli,gzipBest,gzip:{historyBytes,historyDelta,...sizes,terserOnly,allBytes,allDelta,linkedBytes,linkedDelta,delta:sizes.plus-sizes.plain,m3Delta:sizes["plus-m3"]-sizes.plain,m4Delta:sizes["plus-m4"]-sizes.plain,m5Delta:sizes["plus-m5"]-sizes.plain,m6Delta:sizes["plus-m6"]-sizes.plain,combinedDelta:sizes["plus-combined"]-sizes.plain,installedCombinedDelta:sizes["installed-combined"]-sizes["installed-plain"],installedFullDelta:sizes["installed-full"]-sizes["installed-plain"],optimizedPlain:optimized['installed-plain'],optimizedFull:optimized['installed-full'],optimizedFullDelta:optimizedDelta,optimizedBudget:163840,method:'esbuild minify, Node gzip default compression; TimelineKit element plus packed adapter; optimized values use static CSS minification and token substitution, Terser, optional Oxc minification and static property sharing'},result},null,2));
+ console.log(JSON.stringify({linkedBrotliLoaded:true,bookmarkGzipLoaded:true,sha,node:process.version,zlib:process.versions.zlib,noDuplicatePhysicalCoreModules:true,plainBundleExcludesNobita:true,optimizedFullBrowserLoaded:true,optimizedCspTrustedTypes:true,standardRegistration:true,browser:browser.version(),packedM3:true,packedM4:true,packedM5:true,packedM6:true,packedM7:true,viewerBrowsers,historyBrowser,bookmarkBrowser,configurations,metrics,brotli,gzipBest,gzip:{historyBytes,historyDelta,...sizes,terserOnly,allBytes,allDelta,linkedBytes,linkedDelta,delta:sizes.plus-sizes.plain,m3Delta:sizes["plus-m3"]-sizes.plain,m4Delta:sizes["plus-m4"]-sizes.plain,m5Delta:sizes["plus-m5"]-sizes.plain,m6Delta:sizes["plus-m6"]-sizes.plain,combinedDelta:sizes["plus-combined"]-sizes.plain,installedCombinedDelta:sizes["installed-combined"]-sizes["installed-plain"],installedFullDelta:sizes["installed-full"]-sizes["installed-plain"],optimizedPlain:optimized['installed-plain'],optimizedFull:optimized['installed-full'],optimizedFullDelta:optimizedDelta,optimizedBudget:163840,method:'esbuild minify, Node gzip default compression; TimelineKit element plus packed adapter; optimized values use static CSS minification and token substitution, Terser, optional Oxc minification and static property sharing'},result},null,2));
  if(Object.entries(result).some(([key,value])=>key!=='pasted' && !value)) process.exitCode=1;
 } finally {await browser?.close(); if(browserServer?.listening) await new Promise((resolve,reject)=>browserServer.close(error=>error?reject(error):resolve())); await rm(temp,{recursive:true,force:true});}
